@@ -24,7 +24,8 @@ adb_bin() { echo "${ADB:-$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe}"; }
 winpath() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 
 # Age of a file or folder in whole minutes.
-age_min() { echo $(( ( $(date +%s) - $(stat -c %Y "$1" 2>/dev/null || echo 0) ) / 60 )); }
+# A missing path is 0 minutes old: "not there" must never read as "very old".
+age_min() { local t; t=$(stat -c %Y "$1" 2>/dev/null) || { echo 0; return 0; }; echo $(( ( $(date +%s) - t ) / 60 )); }
 
 # Names become file and folder names: letters, digits, dot, dash, underscore only.
 valid_name() {
@@ -40,7 +41,7 @@ reclaim() {
     [ "$(age_min "$M")" -ge 1 ] && rmdir "$M" 2>/dev/null      # its holder died inside: let the next call in
     return 1
   fi
-  if "$@"; then rm -rf "$L"; rc=0; fi
+  if [ -d "$L" ] && "$@"; then rm -rf "$L"; rc=0; fi
   rmdir "$M" 2>/dev/null
   return $rc
 }

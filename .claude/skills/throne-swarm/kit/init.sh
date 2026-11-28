@@ -14,8 +14,12 @@ mkdir -p "$TS/shared/base" "$TS/shared/stand" "$TS/shared/devices" "$TS/shared/s
 # One init at a time makes the key: two at once would publish one call's password with the other's keystore.
 SIGN_OK() { [ -s "$TS/shared/signing/keystore.b64" ] && [ -s "$TS/shared/signing/pass" ]; }
 KL="$TS/shared/signing.lock"; old_keygen() { [ "$(age_min "$KL")" -ge 2 ]; }
-until SIGN_OK || mkdir "$KL" 2>/dev/null; do reclaim "$KL" old_keygen || sleep 2; done
-if ! SIGN_OK; then
+HAVE_KL=0
+until SIGN_OK; do
+  if mkdir "$KL" 2>/dev/null; then HAVE_KL=1; trap 'rmdir "$KL" 2>/dev/null || true' EXIT; break; fi
+  reclaim "$KL" old_keygen || sleep 2
+done
+if [ "$HAVE_KL" = 1 ] && ! SIGN_OK; then
   P=$(head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9'); KS="$TS/shared/signing/swarm.keystore"
   rm -f "$KS" "$TS/shared/signing/keystore.b64" "$TS/shared/signing/pass"     # leftovers of an interrupted run
   if keytool -genkeypair -keystore "$(winpath "$KS")" -storepass "$P" -keypass "$P" -alias swarm -keyalg RSA \
@@ -25,8 +29,8 @@ if ! SIGN_OK; then
   else
     echo "note: keytool failed or is missing, so local release builds are not possible" >&2
   fi
-  rmdir "$KL" 2>/dev/null
 fi
+if [ "$HAVE_KL" = 1 ]; then rmdir "$KL" 2>/dev/null || true; trap - EXIT; fi
 
 [ -f "$TS/shared/stand/README.md" ] || cat > "$TS/shared/stand/README.md" <<'EOF'
 # Shared stand notes

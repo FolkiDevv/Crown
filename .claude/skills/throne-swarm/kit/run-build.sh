@@ -36,11 +36,7 @@ rm -f "$OUT/$NAME/SHA"; echo "QUEUED: waiting for the build lock, the build has 
 stale_build_lock() { local b; b=$(docker ps --filter name=throne-build- --format '{{.Names}}') && [ -z "$b" ] && [ "$(age_min "$LOCK")" -ge 2 ]; }
 LOCK="$TS/shared/build.lock"; CNAME="throne-build-$NAME-$$"; TOKEN="$NAME $SHA $$ $(date +%H:%M:%S)"
 while ! mkdir "$LOCK" 2>/dev/null; do
-  # A docker error is not "no build runs". Two waiters must not both remove the lock: only the one whose mv wins does.
-  if B=$(docker ps --filter name=throne-build- --format '{{.Names}}') && [ -z "$B" ] && [ "$(age_min "$LOCK")" -ge 2 ] \
-     && mv "$LOCK" "$LOCK.stale.$$" 2>/dev/null; then
-    echo "removed a stale build lock ($(cat "$LOCK.stale.$$/owner" 2>/dev/null))"; rm -rf "$LOCK.stale.$$"; continue
-  fi
+  if reclaim "$LOCK" stale_build_lock; then echo "removed a stale build lock"; continue; fi
   echo "waiting for the build lock ($(cat "$LOCK/owner" 2>/dev/null))"; sleep 20
 done
 echo "$TOKEN" > "$LOCK/owner"

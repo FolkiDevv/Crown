@@ -54,7 +54,10 @@ case "${1:-}" in
     TS=$(swarm_home) || exit 1; SL="$TS/shared/emu-start.lock"; mkdir -p "$TS/shared"
     old_start() { [ "$(age_min "$SL")" -ge 10 ]; }
     until mkdir "$SL" 2>/dev/null; do reclaim "$SL" old_start || sleep 5; done
-    trap 'rmdir "$SL" 2>/dev/null' EXIT
+    trap 'rmdir "$SL" 2>/dev/null' EXIT; trap 'exit 1' INT TERM
+    # Another start of the same AVD may have finished while this one waited for the lock.
+    if s=$(serial_of "$AVD"); then wait_boot "$s" "$AVD" || exit 1; echo "$s"; exit 0; fi
+    if running | grep -Fxq "emulator-$P"; then echo "port $P is taken by another emulator: not starting $AVD" >&2; exit 3; fi
     [ "$(running | wc -l)" -lt "$MAX_RUNNING" ] || { echo "$MAX_RUNNING emulators already run on this host (some may belong to other sessions): not starting one more" >&2; exit 3; }
     nohup "$EMU" -avd "$AVD" -port "$P" -no-window -no-audio -no-boot-anim -no-snapshot-load >/dev/null 2>&1 &
     PID=$!; disown
@@ -65,7 +68,7 @@ case "${1:-}" in
     s=$(serial_of "$AVD") || s=""
     # An emulator on this AVD's port that does not answer with its name may be someone else's: never kill it.
     if [ -z "$s" ] && [ -n "$P" ] && running | grep -Fxq "emulator-$P"; then
-      echo "emulator-$P does not say which AVD it is: not touching it. If it is yours and frozen, tell the user" >&2; exit 3
+      echo "emulator-$P is not known to be $AVD (it says: '$(avd_of "emulator-$P")'): not touching it. If it is yours and frozen, tell the user" >&2; exit 3
     fi
     if [ -n "$s" ]; then
       A -s "$s" emu kill >/dev/null 2>&1
