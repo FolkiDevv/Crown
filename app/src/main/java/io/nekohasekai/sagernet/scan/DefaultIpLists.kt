@@ -50,13 +50,25 @@ object DefaultIpLists {
             .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
     }
 
+    /**
+     * Crown (touch point 23): rows per write transaction of a seed. Seeding runs at the start of the main process, also
+     * right after an update while the VPN service starts again; one transaction of the 7847 Iran resolvers held the
+     * database for up to 20 s there, past SQLite's busy timeout (2.5 s), and the service's own writes failed.
+     */
+    private const val SEED_CHUNK_ROWS = 100
+
     /** Ensure: the default list [name], put back with its seed when it is gone; -1 when it cannot be. */
     @JvmStatic
     fun ensure(name: String): Long {
-        find(name).let { if (it >= 0) return it }
-        val spec = specs.firstOrNull { it.name == name } ?: return -1L
+        val spec = specs.firstOrNull { it.name == name }
+        val existing = find(name)
+        // Crown (23): the header goes first and the entries follow in short transactions, so a seeding the process did
+        // not live to finish leaves the list without entries; it is seeded again (one emptied later stays empty).
+        if (existing >= 0 && (spec == null || !IpListsRepo.neverWritten(existing))) return existing
+        spec ?: return -1L
         val list = build(spec) ?: return -1L
-        return if (IpListsRepo.addIpList(list)) list.id else -1L
+        val id = if (existing >= 0) existing else IpList(name = spec.name).takeIf { IpListsRepo.addIpList(it) }?.id ?: return -1L
+        return if (IpListsRepo.replaceEntries(id, list.entries, SEED_CHUNK_ROWS)) id else -1L
     }
 
     /** EnsureAll: puts back every missing default list; returns how many it made. */
@@ -64,7 +76,9 @@ object DefaultIpLists {
     fun ensureAll(): Int {
         var created = 0
         for (spec in specs) {
-            if (find(spec.name) >= 0) continue
+            // Crown (23): also a list whose seeding was cut short.
+            val existing = find(spec.name)
+            if (existing >= 0 && !IpListsRepo.neverWritten(existing)) continue
             if (ensure(spec.name) >= 0) created++
         }
         return created
@@ -99,7 +113,7 @@ object DefaultIpLists {
         }
         if (!changed) return true
         if (!placed) migrated.addAll(ranges)
-        return IpListsRepo.replaceEntries(id, migrated)
+        return IpListsRepo.replaceEntries(id, migrated, SEED_CHUNK_ROWS) // Crown (23)
     }
 
     /**
@@ -126,7 +140,7 @@ object DefaultIpLists {
             if (entries.size != seed.count || digest(entries) != seed.digest) continue
             val spec = specs.firstOrNull { it.name == seed.name } ?: continue
             val fresh = build(spec)
-            if (fresh == null || !IpListsRepo.replaceEntries(id, fresh.entries)) ok = false
+            if (fresh == null || !IpListsRepo.replaceEntries(id, fresh.entries, SEED_CHUNK_ROWS)) ok = false // Crown (23)
         }
         return ok
     }
