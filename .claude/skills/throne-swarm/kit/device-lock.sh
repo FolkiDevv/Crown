@@ -38,6 +38,7 @@ case "${1:-}" in
     # that another lane took a moment ago.
     mine() { [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; }
     for _ in $(seq 1 50); do
+      [ -d "$L" ] || exit 0          # someone removed it while this call waited
       mine || { echo "not yours: held by $(cat "$L/owner" 2>/dev/null)" >&2; exit 1; }
       if reclaim "$L" mine; then echo "dropped"; exit 0; fi
       sleep 0.2
