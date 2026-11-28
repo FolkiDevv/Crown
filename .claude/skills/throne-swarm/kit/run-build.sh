@@ -12,6 +12,7 @@ KIT="$(cd "$(dirname "$0")" && pwd)"
 . "$KIT/lib.sh"
 [ $# -ge 3 ] || { sed -n 2,9p "$0" >&2; exit 2; }
 OUT=$1; REF=$2; NAME=$3; shift 3
+valid_name "$NAME" || exit 2
 TASKS="${*:-app:testOssDebugUnitTest app:assembleOssDebug}"
 REPO=$(crown_repo); TS=$(swarm_home)
 mkdir -p "$OUT" "$TS/shared"
@@ -19,7 +20,7 @@ OUT=$(cd "$OUT" && pwd)
 
 # Resolve the ref HERE, in the caller's worktree. "HEAD" or a branch name means something else inside the container's
 # clone of the main checkout, and that built the wrong commit before.
-SHA=$(git rev-parse --verify --quiet "$REF^{commit}") || { echo "not a commit in this worktree: $REF" >&2; exit 2; }
+SHA=$(git rev-parse --verify --quiet --end-of-options "$REF^{commit}") || { echo "not a commit in this worktree: $REF" >&2; exit 2; }
 if [ "$(git rev-parse HEAD)" = "$SHA" ] && [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "warning: uncommitted changes in this worktree are NOT in the build (only commit $SHA is)" >&2
 fi
@@ -28,19 +29,24 @@ fi
 # The lock is stale when no build container runs and it is older than 2 minutes (its owner died before starting one).
 LOCK="$TS/shared/build.lock"
 while ! mkdir "$LOCK" 2>/dev/null; do
-  if [ -z "$(docker ps --filter name=throne-build- --format '{{.Names}}')" ] && [ "$(age_min "$LOCK")" -ge 2 ]; then
-    echo "removing a stale build lock ($(cat "$LOCK/owner" 2>/dev/null))"; rm -rf "$LOCK"; continue
+  # A docker error is not "no build runs". Two waiters must not both remove the lock: only the one whose mv wins does.
+  if B=$(docker ps --filter name=throne-build- --format '{{.Names}}') && [ -z "$B" ] && [ "$(age_min "$LOCK")" -ge 2 ] \
+     && mv "$LOCK" "$LOCK.stale.$$" 2>/dev/null; then
+    echo "removed a stale build lock ($(cat "$LOCK.stale.$$/owner" 2>/dev/null))"; rm -rf "$LOCK.stale.$$"; continue
   fi
   echo "waiting for the build lock ($(cat "$LOCK/owner" 2>/dev/null))"; sleep 20
 done
 echo "$NAME $SHA $(date +%H:%M)" > "$LOCK/owner"
 trap 'rm -rf "$LOCK"' EXIT
 
+# The signing key goes only into a release build: a debug build and its tests have no use for it.
 SIGN=()
-if [ -s "$TS/shared/signing/keystore.b64" ]; then
-  SIGN=(-e "SIGNING_KEYSTORE_B64=$(cat "$TS/shared/signing/keystore.b64")"
-        -e "SIGNING_STORE_PASSWORD=$(cat "$TS/shared/signing/pass")" -e "SIGNING_KEY_ALIAS=swarm")
-fi
+case " $TASKS " in *Release*)
+  if [ -s "$TS/shared/signing/keystore.b64" ] && [ -s "$TS/shared/signing/pass" ]; then
+    SIGN=(-e "SIGNING_KEYSTORE_B64=$(cat "$TS/shared/signing/keystore.b64")"
+          -e "SIGNING_STORE_PASSWORD=$(cat "$TS/shared/signing/pass")" -e "SIGNING_KEY_ALIAS=swarm")
+  fi ;;
+esac
 
 # The 45-minute limit runs INSIDE the container. A watchdog process on the host kept the tool call open after the
 # build had ended, and a cleanup command that does not exist here left the lock behind.

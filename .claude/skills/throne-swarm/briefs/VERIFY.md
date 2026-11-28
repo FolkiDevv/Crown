@@ -5,7 +5,7 @@ Read `COMMON.md` in this folder first, then `$TS/shared/stand/README.md`, then y
 Do not change or fix code. Your job is to observe and measure.
 
 The task gives: `<change-id>`, the phase (`before`, `probe`, `after`, `recheck`), the AVD name, a host port range,
-your own id (`v-<...>`), and the time limit. Each phase is a separate turn, and another agent may run it: all that
+the lane's lock owner id, and the time limit. Each phase is a separate turn, and another agent may run it: all that
 the next phase needs is in `$RUN/fixes/<change-id>/`. Start by reading that folder.
 
 ## Device
@@ -13,17 +13,19 @@ the next phase needs is in `$RUN/fixes/<change-id>/`. Start by reading that fold
 - You get exactly one emulator, by **AVD name**. Find the serial yourself: `bash "$KIT/emu.sh" serial <AVD>`. If it
   is not running: `bash "$KIT/emu.sh" start <AVD>` (each AVD has its own fixed port). After a reboot of the machine
   the serial may have changed, so do not take a serial from old files.
-- **Lock.** The first action of a turn: `bash "$KIT/device-lock.sh" take <AVD> <your id>`. If it answers `busy`,
-  another session holds the emulator: do nothing on it, end the turn, and tell the coordinator who holds it. Keep the
-  lock between the phases of one change. Drop it (`drop`) when the coordinator closes the change or takes the
-  emulator back.
+- **Lock.** The first action of a turn, and again after any pause of an hour or more:
+  `bash "$KIT/device-lock.sh" take <AVD> <owner id from the task>`. The lock belongs to the lane, and every verifier
+  of the lane uses the same owner id. If it answers `busy`, another session holds the emulator: do nothing on it,
+  end the turn, and tell the coordinator who holds it. Do not drop the lock: the coordinator does that when the
+  lane is done.
 - Load the tools: ToolSearch
   `select:mcp__t3-code__device_list,mcp__t3-code__device_open,mcp__t3-code__device_screenshot,mcp__t3-code__device_close`.
 - `device_open` with `hostId` `local` and the device id (the serial, not the AVD name) returns an `agent-device`
   command bound to it. **Every** app launch and relaunch, deep link, tap, text entry, system dialog, setting, and
   screenshot goes through it. Screenshots and input need `open <app>` first. `help <command>` lists the options. If
-  you lose the command, call `device_open` again. `DEVICE_IN_USE` while you hold the lock is a stale agent-device
-  session of someone else: close it (`agent-device close --session <it>`) and open your own.
+  you lose the command, call `device_open` again. On `DEVICE_IN_USE`, do not close the other session yourself: it
+  may belong to a session that does not use these locks. End the turn and give the coordinator the session id. Close
+  it (`agent-device close --session <it>`) only when the coordinator says it is a leftover of this swarm.
 - **At the end of every turn: `device_close`.** Do not shut the emulator down. An open session blocks the next verifier.
 - `adb -s <serial> ...` (`$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe`) is for what agent-device cannot do:
   installing an APK, `logcat`, `dumpsys`, `am crash` / `am kill` / `am force-stop`, `kill` through `run-as`,
@@ -37,15 +39,19 @@ the next phase needs is in `$RUN/fixes/<change-id>/`. Start by reading that fold
 - The debug package is `dev.folki.crown.debug`. Activities: simple is
   `io.nekohasekai.sagernet.simple.SimpleActivity`, classic is `io.nekohasekai.sagernet.ui.MainActivity`. The app's
   log (errors of `:bg` too) is not in logcat. It is in `files/core.log`:
-  `adb exec-out run-as dev.folki.crown.debug cat files/core.log`. At the info level it holds about three minutes, so
-  save it as you go. Crash reports are in `cache/log/`.
+  `adb -s <serial> exec-out run-as dev.folki.crown.debug cat files/core.log`. At the info level it holds about three
+  minutes, so save it as you go. Crash reports are in `cache/log/`.
+- Use the stand's local servers, not the owner's test subscription, wherever the check allows it. If a log or a
+  screenshot shows a real subscription URL, server address, or UUID, cut it out before you save the file to
+  `evidence/` or quote it.
 - If the emulator answers adb in over 5 seconds, or the app hits an ANR at start with no cause in the code, the host
   is overloaded. That is not a finding. Do not measure on such an emulator: `bash "$KIT/emu.sh" restart <AVD>`. If
   that does not help, end the turn and tell the coordinator.
 
 ## Stand
 
-- Start local servers in your host port range. Name containers `fix-<your id>-...`.
+- Start local servers in your host port range. Name containers `fix-<change-id>-...`, and write the PID of each
+  node process you start to `$RUN/fixes/<change-id>/stand/pids`, so a later phase can find and stop them.
 - Ready scripts and the start order (a mock subscription server, sing-box proxy servers, a detector of direct
   connections, a watcher of the VPN network) are in `$TS/shared/stand/`. Look there first. Put new shared things
   there too, and add to `README.md` what the next verifier will need (the first-launch order, tool traps). Your
@@ -119,12 +125,15 @@ the log lines, and what you saw that the implementer did not expect. Do not walk
 A new build after rework or a rebase. Read the last `after.md` and the section "What changed since the last build"
 in `handoff.md`. Walk the failed items, the items whose code changed, and one short control run of the main
 reproduction. Do not repeat items that passed and whose code did not change. Add the result to `after.md` as a new
-section at the top (`## Build <name>`), and update the verdict in the first line.
+section at the top (`## Build <name>`). Update the header (`verdict`, `apk`, `head`) and rewrite "Proof for the PR"
+for the build you checked: the coordinator copies that section into the PR.
 
 ## Cleanup
 
-When the coordinator says the change is closed: the VPN is off, changed system settings are restored, your
-containers and node processes are stopped and removed, `device_close`, the lock is dropped. Do not shut the emulator
-down.
+On a `PASS` verdict in `after` or `recheck`, and when the coordinator says the change is closed: turn the VPN off,
+restore the system settings you changed, stop and remove the change's containers (`fix-<change-id>-...`) and the
+node processes listed in `stand/pids`, `device_close`. The lane's next change starts on this emulator and these
+ports. A later recheck starts the stand again from `repro.md`. Do not shut the emulator down, and do not drop the
+lock.
 
 Last message of any phase: the verdict, 2 or 3 key numbers, each FAIL in one line, the path to the result file.

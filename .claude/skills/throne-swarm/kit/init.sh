@@ -5,17 +5,21 @@ set -euo pipefail
 KIT="$(cd "$(dirname "$0")" && pwd)"
 . "$KIT/lib.sh"
 [ $# -eq 1 ] || { echo "usage: init.sh <run-slug>" >&2; exit 2; }
+valid_name "$1" || exit 2
 TS=$(swarm_home); RUN="$TS/runs/$1"
 mkdir -p "$TS/shared/base" "$TS/shared/stand" "$TS/shared/devices" "$TS/shared/signing" "$RUN/out" "$RUN/fixes" "$RUN/brief"
 
 # A throwaway key for local release (R8) builds. Debug builds use the keystore kept in the throne-android volume.
-if [ ! -s "$TS/shared/signing/keystore.b64" ]; then
+# Never put the real release key here: the build runs the code of the commit it builds.
+if [ ! -s "$TS/shared/signing/keystore.b64" ] || [ ! -s "$TS/shared/signing/pass" ]; then
   P=$(head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9'); KS="$TS/shared/signing/swarm.keystore"
+  rm -f "$KS" "$TS/shared/signing/keystore.b64" "$TS/shared/signing/pass"     # leftovers of an interrupted run
   if keytool -genkeypair -keystore "$(winpath "$KS")" -storepass "$P" -keypass "$P" -alias swarm -keyalg RSA \
        -keysize 2048 -validity 3650 -dname "CN=crown-swarm-local" >/dev/null 2>&1; then
-    base64 -w0 "$KS" > "$TS/shared/signing/keystore.b64"; echo "$P" > "$TS/shared/signing/pass"
+    echo "$P" > "$TS/shared/signing/pass"
+    base64 -w0 "$KS" > "$TS/shared/signing/keystore.b64.tmp" && mv "$TS/shared/signing/keystore.b64.tmp" "$TS/shared/signing/keystore.b64"
   else
-    echo "note: keytool is missing, so local release builds are not possible until a keystore is put in $TS/shared/signing" >&2
+    echo "note: keytool failed or is missing, so local release builds are not possible" >&2
   fi
 fi
 

@@ -5,7 +5,7 @@
 set -uo pipefail
 KIT="$(cd "$(dirname "$0")" && pwd)"
 . "$KIT/lib.sh"
-RUN=${1:?run-dir}; TS=$(swarm_home)
+RUN=${1:?run-dir}; TS=$(swarm_home) || exit 1
 STALL=${STALL_MIN:-40}
 echo "now $(date +%H:%M)"
 
@@ -32,7 +32,7 @@ done
 
 echo "-- emulators"
 E=$(bash "$KIT/emu.sh" status); [ -n "$E" ] && echo "$E" | sed 's/^/   /'
-echo "$E" | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^adb=/) { v = $i; gsub(/[^0-9]/, "", v); if (v + 0 > 5000) print "!! " $1 " answers adb in " v " ms: degraded, cold restart it (emu.sh restart)" } }'
+echo "$E" | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^adb=/) { v = $i; gsub(/[^0-9]/, "", v); if (v + 0 > 5000) print "!! " $1 " answers adb in " v " ms: degraded. If your swarm holds it, cold restart it (emu.sh restart). If not, tell its session" } }'
 n=$(echo "$E" | grep -c '^emulator-'); [ "$n" -gt 3 ] && echo "!! $n emulators run on this host: more than 3 starve each other and Docker"
 
 echo "-- host"

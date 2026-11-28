@@ -61,8 +61,9 @@ changes in the app cannot reach a numeric goal, ship the measured gain and descr
 ## 5. OpenSpec (a separate commit on the branch)
 
 - For each capability under "Modified Capabilities", add or refine a requirement in
-  `openspec/specs/<capability>/spec.md` (for `simple-ui` and `traffic-modes`:
-  `openspec/changes/simple-ui-redesign/specs/<capability>/spec.md`). Match the file's language and style, use
+  `openspec/specs/<capability>/spec.md`. A capability that has no folder there lives in
+  `openspec/changes/simple-ui-redesign/specs/<capability>/spec.md` (`simple-ui`, `traffic-modes`,
+  `connection-repair`, and others): edit it there, and do not create a second copy. Match the file's language and style, use
   MUST/SHALL, give at least one WHEN/THEN scenario, and keep the requirement under 500 characters.
 - Move the proposal's folder to the archive:
   `git mv openspec/changes/<change-id> openspec/changes/archive/{{DATE}}-<change-id>`.

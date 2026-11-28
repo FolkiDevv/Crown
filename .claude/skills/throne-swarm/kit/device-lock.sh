@@ -1,21 +1,29 @@
 #!/bin/bash
 # usage: device-lock.sh take <avd> <owner> | drop <avd> <owner> | show
-# The owner record of an emulator, for every session on this machine. Take it before the first action on the device,
-# take it again at the start of each turn (that renews it), drop it when the fix is closed or handed back.
-# A lock that nobody renewed for 90 minutes is abandoned and can be taken.
+# The owner record of an emulator, for every session on this machine. The owner is the lane, not one agent: every
+# verifier of a lane passes the same owner. Take it at the start of each turn (that renews it). The coordinator
+# drops it when the lane is done. A lock that nobody renewed for 90 minutes is abandoned and can be taken.
 set -uo pipefail
 KIT="$(cd "$(dirname "$0")" && pwd)"
 . "$KIT/lib.sh"
-D="$(swarm_home)/shared/devices"; mkdir -p "$D"
+TS=$(swarm_home) || exit 1
+D="$TS/shared/devices"; mkdir -p "$D" || exit 1
+claim() { mkdir "$1" 2>/dev/null && echo "$2" > "$1/owner"; }
 case "${1:-}" in
   take)
-    L="$D/${2:?avd}.lock"; O=${3:?owner}
-    if mkdir "$L" 2>/dev/null; then echo "$O" > "$L/owner"; echo "taken"; exit 0; fi
-    if [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; then touch "$L" "$L/owner"; echo "renewed"; exit 0; fi
-    if [ "$(age_min "$L/owner")" -ge 90 ]; then echo "$O" > "$L/owner"; touch "$L"; echo "taken (was abandoned)"; exit 0; fi
-    echo "busy: held by $(cat "$L/owner" 2>/dev/null), renewed $(age_min "$L/owner") min ago" >&2; exit 1 ;;
+    valid_name "${2:-}" && valid_name "${3:-}" || exit 2
+    L="$D/$2.lock"; O=$3
+    if claim "$L" "$O"; then echo "taken"; exit 0; fi
+    if [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; then touch "$L/owner"; echo "renewed"; exit 0; fi
+    REF="$L/owner"; [ -e "$REF" ] || REF="$L"      # no owner file yet: someone is taking it right now
+    if [ "$(age_min "$REF")" -ge 90 ] && mv "$L" "$L.stale.$$" 2>/dev/null; then
+      rm -rf "$L.stale.$$"
+      if claim "$L" "$O"; then echo "taken (was abandoned)"; exit 0; fi
+    fi
+    echo "busy: held by $(cat "$L/owner" 2>/dev/null), renewed $(age_min "$REF") min ago" >&2; exit 1 ;;
   drop)
-    L="$D/${2:?avd}.lock"; O=${3:?owner}
+    valid_name "${2:-}" && valid_name "${3:-}" || exit 2
+    L="$D/$2.lock"; O=$3
     [ -d "$L" ] || exit 0
     [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ] || { echo "not yours: held by $(cat "$L/owner" 2>/dev/null)" >&2; exit 1; }
     rm -rf "$L"; echo "dropped" ;;

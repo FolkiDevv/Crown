@@ -25,3 +25,8 @@ winpath() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 
 # Age of a file or folder in whole minutes.
 age_min() { echo $(( ( $(date +%s) - $(stat -c %Y "$1" 2>/dev/null || echo 0) ) / 60 )); }
+
+# Names become file and folder names: letters, digits, dot, dash, underscore only.
+valid_name() {
+  case "$1" in ""|.|..|*[!A-Za-z0-9._-]*) echo "bad name: '$1' (allowed: letters, digits, . _ -)" >&2; return 1;; esac
+}
