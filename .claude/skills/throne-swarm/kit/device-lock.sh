@@ -15,11 +15,10 @@ case "${1:-}" in
     L="$D/$2.lock"; O=$3
     if claim "$L" "$O"; then echo "taken"; exit 0; fi
     if [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; then touch "$L/owner"; echo "renewed"; exit 0; fi
-    REF="$L/owner"; [ -e "$REF" ] || REF="$L"      # no owner file yet: someone is taking it right now
-    if [ "$(age_min "$REF")" -ge 90 ] && mv "$L" "$L.stale.$$" 2>/dev/null; then
-      rm -rf "$L.stale.$$"
-      if claim "$L" "$O"; then echo "taken (was abandoned)"; exit 0; fi
-    fi
+    # No owner file yet means someone is taking it right now: then the folder's own age counts.
+    abandoned() { local r="$L/owner"; [ -e "$r" ] || r="$L"; [ "$(age_min "$r")" -ge 90 ]; }
+    if reclaim "$L" abandoned && claim "$L" "$O"; then echo "taken (was abandoned)"; exit 0; fi
+    REF="$L/owner"; [ -e "$REF" ] || REF="$L"
     echo "busy: held by $(cat "$L/owner" 2>/dev/null), renewed $(age_min "$REF") min ago" >&2; exit 1 ;;
   drop)
     valid_name "${2:-}" && valid_name "${3:-}" || exit 2

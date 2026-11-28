@@ -32,6 +32,8 @@ fi
 # Until the container starts, the log says QUEUED. If this script is killed while it waits for the lock, nothing was
 # started, and the QUEUED log is how the caller can tell.
 rm -f "$OUT/$NAME/SHA"; echo "QUEUED: waiting for the build lock, the build has not started" > "$OUT/$NAME.log"
+# A docker error is not "no build runs".
+stale_build_lock() { local b; b=$(docker ps --filter name=throne-build- --format '{{.Names}}') && [ -z "$b" ] && [ "$(age_min "$LOCK")" -ge 2 ]; }
 LOCK="$TS/shared/build.lock"; CNAME="throne-build-$NAME-$$"; TOKEN="$NAME $SHA $$ $(date +%H:%M:%S)"
 while ! mkdir "$LOCK" 2>/dev/null; do
   # A docker error is not "no build runs". Two waiters must not both remove the lock: only the one whose mv wins does.

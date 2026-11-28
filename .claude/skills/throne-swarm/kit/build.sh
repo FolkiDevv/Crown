@@ -4,7 +4,8 @@ set -euo pipefail
 REF=$1; NAME=$2
 rm -rf /work/$NAME && git clone -q /src /work/$NAME && cd /work/$NAME && git checkout -q "$REF"
 CORE_REF=$(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties | tr -d '\r[:space:]')
-if [ ! -s /cache/core-$CORE_REF/ThroneCore.aar ]; then
+# Both files: a build cut off between them left the AAR alone, and every retry then failed at the copy below.
+if [ ! -s /cache/core-$CORE_REF/ThroneCore.aar ] || [ ! -s /cache/core-$CORE_REF/sing-box.json ]; then
   T=/work/Throne-$CORE_REF; rm -rf $T; git init -q $T; git -C $T remote add origin https://github.com/throneproj/Throne
   git -C $T fetch -q --depth 1 origin "$CORE_REF"; git -C $T checkout -q --detach FETCH_HEAD
   mkdir -p /cache/core-$CORE_REF
@@ -22,5 +23,5 @@ D=app/src/main/assets/sb-dashboard; mkdir -p $D
 curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/refs/heads/gh-pages | tar -xz --strip-components=1 -C $D
 find $D -type f -name '.*' -delete; python3 buildScript/dashboard_css.py $D
 ./gradlew --no-daemon --stacktrace ${TASKS:-app:testOssDebugUnitTest app:assembleOssDebug}
-mkdir -p /out/$NAME && cp -r app/build/outputs/apk /out/$NAME/ && (cp -r app/build/reports/tests /out/$NAME/ 2>/dev/null || true)
+rm -rf /out/$NAME; mkdir -p /out/$NAME && cp -r app/build/outputs/apk /out/$NAME/ && (cp -r app/build/reports/tests /out/$NAME/ 2>/dev/null || true)
 ls -l /out/$NAME/apk/oss/*/
