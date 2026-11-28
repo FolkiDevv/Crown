@@ -42,10 +42,21 @@ done
 echo "$TOKEN" > "$LOCK/owner"
 # Release the lock only if it is still ours and our container is gone. If this script dies while the container
 # builds, the lock stays, and the stale check above removes it after the container ends.
+# The check and the removal run inside `reclaim`, like a stale-lock takeover, so this cannot remove a lock that a
+# waiter took after ours was reclaimed.
+ours_and_done() {
+  [ "$(cat "$LOCK/owner" 2>/dev/null)" = "$TOKEN" ] || return 1
+  local q; q=$(docker ps -q --filter "name=$CNAME" 2>/dev/null) || return 1     # docker did not answer: keep the lock
+  [ -z "$q" ]
+}
 unlock() {
-  [ "$(cat "$LOCK/owner" 2>/dev/null)" = "$TOKEN" ] || return 0
-  local q; q=$(docker ps -q --filter "name=$CNAME" 2>/dev/null) || return 0     # docker did not answer: keep the lock
-  [ -n "$q" ] || rm -rf "$LOCK"
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    ours_and_done || return 0
+    reclaim "$LOCK" ours_and_done && return 0
+    sleep 0.3
+  done
+  return 0
 }
 trap unlock EXIT
 docker ps -aq --filter name=throne-build- --filter status=exited | xargs -r docker rm >/dev/null 2>&1 || true
