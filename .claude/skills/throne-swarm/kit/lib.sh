@@ -41,7 +41,7 @@ reclaim() {
     [ "$(age_min "$M")" -ge 1 ] && rmdir "$M" 2>/dev/null      # its holder died inside: let the next call in
     return 1
   fi
-  if [ -d "$L" ] && "$@"; then rm -rf "$L"; rc=0; fi
+  if [ -d "$L" ] && "$@"; then rm -rf "$L" && rc=0; fi
   rmdir "$M" 2>/dev/null
   return $rc
 }
