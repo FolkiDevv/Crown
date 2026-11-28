@@ -16,7 +16,11 @@ case "${1:-}" in
     if claim "$L" "$O"; then echo "taken"; exit 0; fi
     if [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; then
       # Renew inside the reclaim folder: a takeover checks and removes the lock there, so it cannot run in between.
-      got=0; for _ in $(seq 1 50); do mkdir "$L.reclaim" 2>/dev/null && { got=1; break; }; sleep 0.2; done
+      got=0; for _ in $(seq 1 50); do
+        mkdir "$L.reclaim" 2>/dev/null && { got=1; break; }
+        [ "$(age_min "$L.reclaim")" -ge 1 ] && rmdir "$L.reclaim" 2>/dev/null      # its holder died inside
+        sleep 0.2
+      done
       [ "$got" = 1 ] || { echo "busy: a takeover of this lock is in progress, try again" >&2; exit 1; }
       if [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; then touch "$L/owner"; rmdir "$L.reclaim" 2>/dev/null; echo "renewed"; exit 0; fi
       rmdir "$L.reclaim" 2>/dev/null
