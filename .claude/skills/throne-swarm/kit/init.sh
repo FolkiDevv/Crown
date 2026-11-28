@@ -1,0 +1,50 @@
+#!/bin/bash
+# usage: init.sh <run-slug>          (run inside a Crown worktree)
+# Creates the durable swarm folders and one run folder with the briefs filled in. Safe to run again.
+set -euo pipefail
+KIT="$(cd "$(dirname "$0")" && pwd)"
+. "$KIT/lib.sh"
+[ $# -eq 1 ] || { echo "usage: init.sh <run-slug>" >&2; exit 2; }
+TS=$(swarm_home); RUN="$TS/runs/$1"
+mkdir -p "$TS/shared/base" "$TS/shared/stand" "$TS/shared/devices" "$TS/shared/signing" "$RUN/out" "$RUN/fixes" "$RUN/brief"
+
+# A throwaway key for local release (R8) builds. Debug builds use the keystore kept in the throne-android volume.
+if [ ! -s "$TS/shared/signing/keystore.b64" ]; then
+  P=$(head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9'); KS="$TS/shared/signing/swarm.keystore"
+  if keytool -genkeypair -keystore "$(winpath "$KS")" -storepass "$P" -keypass "$P" -alias swarm -keyalg RSA \
+       -keysize 2048 -validity 3650 -dname "CN=crown-swarm-local" >/dev/null 2>&1; then
+    base64 -w0 "$KS" > "$TS/shared/signing/keystore.b64"; echo "$P" > "$TS/shared/signing/pass"
+  else
+    echo "note: keytool is missing, so local release builds are not possible until a keystore is put in $TS/shared/signing" >&2
+  fi
+fi
+
+[ -f "$TS/shared/stand/README.md" ] || cat > "$TS/shared/stand/README.md" <<'EOF'
+# Shared stand notes
+
+Verifiers add here what the next one will need: the first-launch order that works, ready server configurations,
+tool traps. No secrets. Shared scripts go in this folder too.
+EOF
+
+BRIEFS="$KIT/../briefs"
+for f in COMMON.md IMPLEMENT.md VERIFY.md; do
+  sed -e "s|{{RUN}}|$(winpath "$RUN")|g" -e "s|{{TS}}|$(winpath "$TS")|g" -e "s|{{KIT}}|$(winpath "$KIT")|g" \
+      -e "s|{{REPO}}|$(winpath "$(crown_repo)")|g" -e "s|{{DATE}}|$(date +%F)|g" "$BRIEFS/$f" > "$RUN/brief/$f"
+done
+
+[ -f "$RUN/STATE.md" ] || cat > "$RUN/STATE.md" <<'EOF'
+# Swarm state
+
+One row per change, rewritten in place. No history here: it goes to journal.md, which nobody reads back.
+
+Owner's decisions: <scope, who approves, may merge, agent limit>
+Base: develop <sha>, base build: <path>
+
+| id | change-id | lane / emulator | touch point # | branch, head | build | state | PR | next step |
+|---|---|---|---|---|---|---|---|---|
+EOF
+touch "$RUN/journal.md"
+
+echo "TS=$(winpath "$TS")"
+echo "RUN=$(winpath "$RUN")"
+echo "KIT=$(winpath "$KIT")"

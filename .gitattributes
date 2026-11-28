@@ -1,0 +1,2 @@
+# The swarm kit runs in Git Bash and inside a Linux container: CRLF breaks it.
+.claude/skills/**/*.sh text eol=lf

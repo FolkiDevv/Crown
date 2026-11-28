@@ -1,0 +1,27 @@
+#!/bin/bash
+# Shared helpers for the throne-swarm kit. Source it: . "$(dirname "$0")/lib.sh"
+
+# Main checkout of the Crown repo. Worktrees share its objects, so a commit made in any worktree is visible there.
+crown_repo() {
+  if [ -n "${CROWN_REPO:-}" ]; then echo "$CROWN_REPO"; return 0; fi
+  local c
+  c=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
+    echo "run this inside a Crown worktree, or set CROWN_REPO to the main checkout" >&2; return 1; }
+  dirname "$c"
+}
+
+# Durable folder shared by every swarm and every session on this machine: locks, base builds, stand notes, runs.
+# It is not a scratchpad: a reboot must not clear it. Default: next to the main checkout.
+swarm_home() {
+  if [ -n "${THRONE_SWARM_HOME:-}" ]; then echo "$THRONE_SWARM_HOME"; return 0; fi
+  local r; r=$(crown_repo) || return 1
+  echo "$(dirname "$r")/.crown-swarm"
+}
+
+adb_bin() { echo "${ADB:-$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe}"; }
+
+# Path form Docker Desktop and Windows tools accept (D:/...), also when given /d/...
+winpath() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
+
+# Age of a file or folder in whole minutes.
+age_min() { echo $(( ( $(date +%s) - $(stat -c %Y "$1" 2>/dev/null || echo 0) ) / 60 )); }
