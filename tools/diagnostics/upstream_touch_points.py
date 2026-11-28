@@ -89,6 +89,7 @@ FORK_DIRS = (
     # fork identity files
     "fork.properties", "CROWN_CHANGELOG.md", "CROWN.md", "buildSrc/src/main/kotlin/Fork.kt", "app/src/oss/res/",
     "buildScript/release_plan.sh", ".github/images/crown/", ".coderabbit.yaml", "AGENTS.md", "CLAUDE.md",
+    ".claude/skills/", ".gitattributes",
 )
 NEW_ONLY_DIRS = ("app/src/test/",)
 
