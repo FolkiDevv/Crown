@@ -2,8 +2,9 @@
 # usage: run-build.sh <out-dir> <ref> <name> [gradle tasks...]
 # Builds a COMMITTED ref of the Crown repo in the throne-builder Docker image. Run it in the foreground from inside
 # the worktree that holds the commit (Bash timeout 600000). The container owns the result: if the tool call times
-# out or is killed, the build goes on and still writes its log and SHA file. Then read <out-dir>/<name>.log for
-# "BUILD SUCCESSFUL|FAILED" and call it done only when <out-dir>/<name>/SHA exists.
+# out or is killed after the build started, the build goes on and still writes its log and SHA file. Then read
+# <out-dir>/<name>.log for "BUILD SUCCESSFUL|FAILED" and call it done only when <out-dir>/<name>/SHA exists. If the
+# log still says QUEUED and no throne-build-<name>- container runs, the build never started: run it again.
 #   APK:  <out-dir>/<name>/apk/oss/debug/Crown-*-x86_64-debug.apk     tests: <out-dir>/<name>/tests/
 #   log:  <out-dir>/<name>.log                                        built commit: <out-dir>/<name>/SHA
 # Default tasks: app:testOssDebugUnitTest app:assembleOssDebug. Never put a debug and a release assemble in one call
@@ -28,6 +29,9 @@ fi
 
 # One build at a time on this machine, for every session: builds share the Gradle cache volume.
 # The lock is stale when no build container runs and it is older than 2 minutes (its owner died before starting one).
+# Until the container starts, the log says QUEUED. If this script is killed while it waits for the lock, nothing was
+# started, and the QUEUED log is how the caller can tell.
+rm -f "$OUT/$NAME/SHA"; echo "QUEUED: waiting for the build lock, the build has not started" > "$OUT/$NAME.log"
 LOCK="$TS/shared/build.lock"; CNAME="throne-build-$NAME-$$"; TOKEN="$NAME $SHA $$ $(date +%H:%M:%S)"
 while ! mkdir "$LOCK" 2>/dev/null; do
   # A docker error is not "no build runs". Two waiters must not both remove the lock: only the one whose mv wins does.
@@ -60,7 +64,6 @@ esac
 INNER='timeout -k 30 2700 bash /build.sh "$1" "$2" > "/out/$2.log" 2>&1; rc=$?
 [ "$rc" = 124 ] && echo "BUILD TIMEOUT: stopped after 45 minutes (a hung test?)" >> "/out/$2.log"
 [ "$rc" = 0 ] && echo "$1" > "/out/$2/SHA"; exit "$rc"'
-rm -f "$OUT/$NAME/SHA"
 MSYS_NO_PATHCONV=1 docker run -d --name "$CNAME" \
   -v "$(winpath "$REPO"):/src:ro" -v "$(winpath "$OUT"):/out" -v "$(winpath "$KIT/build.sh"):/build.sh:ro" \
   -v throne-cache:/cache -v throne-gradle:/root/.gradle -v throne-gomod:/root/go/pkg/mod -v throne-android:/root/.android \

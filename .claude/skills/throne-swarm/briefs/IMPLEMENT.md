@@ -153,7 +153,8 @@ The coordinator sends the verifier's result (`after.md`) or a review bot's findi
 
 ## Rebase onto fresh develop
 
-Do it only when the coordinator asks. `git rebase origin/develop`. For conflicts in the touch point tables, specs,
+Do it only when the coordinator asks, with the command the coordinator gives: `git rebase origin/develop`, or for a
+change stacked on another one `git rebase --onto origin/develop <base: from your handoff.md> fix/<change-id>`. For conflicts in the touch point tables, specs,
 and strings, keep both sides. Then a build with tests is **required**: there may be no text conflict while the code
 your branch relies on has changed in `develop`. In `handoff.md` write the new head and, in one line, what
 `git range-diff <old base>..<old head> <new base>..<new head>` shows: did the fix's code change.

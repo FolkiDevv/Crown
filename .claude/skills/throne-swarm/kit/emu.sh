@@ -19,8 +19,8 @@ avd_of() { A -s "$1" emu avd name 2>/dev/null | tr -d '\r' | head -1; }
 serial_of() { local s; for s in $(running); do [ "$(avd_of "$s")" = "$1" ] && { echo "$s"; return 0; }; done; return 1; }
 booted() { [ "$(A -s "$1" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
 wait_boot() { # <serial> <avd> [pid of a just-started emulator]
-  local i
-  for i in $(seq 1 90); do
+  local end=$((SECONDS + 360))
+  while [ "$SECONDS" -lt "$end" ]; do
     if booted "$1"; then
       [ "$(avd_of "$1")" = "$2" ] || { echo "$1 booted, but it is not $2" >&2; return 1; }
       return 0
@@ -36,7 +36,9 @@ case "${1:-}" in
     TS=$(swarm_home) || exit 1
     for s in $(running); do
       t0=$(date +%s%N)
-      if b=$(A -s "$s" shell getprop sys.boot_completed 2>/dev/null); then ms="$(( ($(date +%s%N) - t0) / 1000000 ))ms"; else ms=timeout; fi
+      b=$(A -s "$s" shell getprop sys.boot_completed 2>/dev/null); rc=$?
+      # 124 is the 10 s limit: a frozen emulator. Any other failure is an emulator that is offline, still booting.
+      case "$rc" in 0) ms="$(( ($(date +%s%N) - t0) / 1000000 ))ms";; 124) ms=timeout;; *) ms=offline;; esac
       b=${b//$'\r'/}; a=$(avd_of "$s"); l=""
       [ -n "$a" ] && [ -d "$TS/shared/devices/$a.lock" ] && l="  held by: $(cat "$TS/shared/devices/$a.lock/owner" 2>/dev/null)"
       echo "$s  ${a:-?}  booted=${b:-0}  adb=$ms$l"

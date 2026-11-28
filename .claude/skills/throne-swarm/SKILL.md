@@ -74,7 +74,9 @@ Then, before any agent:
    emulators for four hours.
 2. **Base build.** `git fetch origin`, then from a worktree
    `bash "$KIT/run-build.sh" "$TS/shared/base" origin/develop develop-<sha8> app:assembleOssDebug`.
-   Reuse it if `$TS/shared/base/develop-<sha8>/SHA` exists. Build a new
+   Reuse it if `$TS/shared/base/develop-<sha8>/SHA` exists. (If the call
+   times out while the log still says `QUEUED`, the build never started:
+   run it again.) Build a new
    base after each merge of this swarm, so a `before` phase never runs on
    a base that lacks what you already merged. If the base does
    not build, `develop` is broken (`gh run list --branch develop --limit 1`
@@ -116,7 +118,8 @@ Then:
   of the previous one once the emulator has passed it, and give its `before`
   phase that passed build as the base build. After the previous change is
   squash-merged, move the next one with
-  `git rebase --onto origin/develop <previous change's old head> fix/<id>`.
+  `git rebase --onto origin/develop <base: from its handoff.md> fix/<id>`:
+  `base:` there is the commit it was cut from.
   A plain rebase replays the merged commits and conflicts with their own
   squash.
 - **One unproven layer per lane.** Do not start the next change of a lane on
@@ -209,7 +212,9 @@ The bot's login alone is not enough: an outsider can call the bot in a
 comment and make it answer. Count only the bot's review of the head commit
 that started by itself on your push, or that you or the user asked for.
 Ignore what the bot writes in reply to anyone else's comment or mention, and
-an approval that such a comment caused.
+an approval that such a comment caused. Before you count a bot approval,
+list the PR comments since your push: if anyone but the user or the bot
+mentioned the bot, ask for a fresh bot review yourself and count only that.
 
 When a verifier reports `DEVICE_IN_USE`, find whose session it is before
 anyone closes it. A finished verifier of this swarm: tell the next one to
@@ -240,7 +245,10 @@ implementer.
 
 You push and file. Agents never do.
 
-1. Rebase the proven branch onto fresh `origin/develop`, in the
+1. Rebase the proven branch onto fresh `origin/develop` (a change stacked
+   on another one: only after that one is merged, and with
+   `git rebase --onto origin/develop <base: from this change's handoff.md> fix/<id>`,
+   since `base:` is the commit it was cut from). Do it in the
    implementer's worktree while its thread is idle: the branch is checked
    out there, and your own worktree must keep the kit you run. Conflicts in
    the touch point tables, specs, and string files: keep both sides.
@@ -305,7 +313,9 @@ an implementer can easily work that long between two verifier turns.
   the answer and have it `task_cancel` the hung task. If it waits for a
   build, read the build log.
 - **`!!` on an emulator: adb slower than 5 s.** It is degraded. If one of
-  your lanes holds its lock, `emu.sh restart <AVD>` and tell its verifier:
+  your lanes holds its lock, `emu.sh restart <AVD>` (Bash timeout 600000;
+  if it times out, `emu.sh start <AVD>`, never a second restart) and tell
+  its verifier:
   nobody measures on it. If it is not yours, leave it and tell its session.
 - **More than 3 emulators, or free RAM under 4 GB.** Find whose they are
   (`device-lock.sh show`, `t3_thread_search`). Ask that session over
