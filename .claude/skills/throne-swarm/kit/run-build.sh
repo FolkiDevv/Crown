@@ -44,7 +44,8 @@ echo "$TOKEN" > "$LOCK/owner"
 # builds, the lock stays, and the stale check above removes it after the container ends.
 unlock() {
   [ "$(cat "$LOCK/owner" 2>/dev/null)" = "$TOKEN" ] || return 0
-  [ -n "$(docker ps -q --filter "name=$CNAME" 2>/dev/null)" ] || rm -rf "$LOCK"
+  local q; q=$(docker ps -q --filter "name=$CNAME" 2>/dev/null) || return 0     # docker did not answer: keep the lock
+  [ -n "$q" ] || rm -rf "$LOCK"
 }
 trap unlock EXIT
 docker ps -aq --filter name=throne-build- --filter status=exited | xargs -r docker rm >/dev/null 2>&1 || true

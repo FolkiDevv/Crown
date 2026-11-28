@@ -13,7 +13,7 @@ mkdir -p "$TS/shared/base" "$TS/shared/stand" "$TS/shared/devices" "$TS/shared/s
 # Never put the real release key here: the build runs the code of the commit it builds.
 # One init at a time makes the key: two at once would publish one call's password with the other's keystore.
 SIGN_OK() { [ -s "$TS/shared/signing/keystore.b64" ] && [ -s "$TS/shared/signing/pass" ]; }
-KL="$TS/shared/signing.lock"; old_keygen() { [ "$(age_min "$KL")" -ge 2 ]; }
+KL="$TS/shared/signing.lock"; old_keygen() { [ "$(age_min "$KL")" -ge 15 ]; }     # keytool takes seconds; 15 minutes means its holder died
 HAVE_KL=0
 until SIGN_OK; do
   if mkdir "$KL" 2>/dev/null; then HAVE_KL=1; trap 'rmdir "$KL" 2>/dev/null || true' EXIT; break; fi

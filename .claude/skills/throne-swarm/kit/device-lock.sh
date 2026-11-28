@@ -14,7 +14,13 @@ case "${1:-}" in
     valid_name "${2:-}" && valid_name "${3:-}" || exit 2
     L="$D/$2.lock"; O=$3
     if claim "$L" "$O"; then echo "taken"; exit 0; fi
-    if [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; then touch "$L/owner"; echo "renewed"; exit 0; fi
+    if [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; then
+      # Renew inside the reclaim folder: a takeover checks and removes the lock there, so it cannot run in between.
+      got=0; for _ in $(seq 1 50); do mkdir "$L.reclaim" 2>/dev/null && { got=1; break; }; sleep 0.2; done
+      [ "$got" = 1 ] || { echo "busy: a takeover of this lock is in progress, try again" >&2; exit 1; }
+      if [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; then touch "$L/owner"; rmdir "$L.reclaim" 2>/dev/null; echo "renewed"; exit 0; fi
+      rmdir "$L.reclaim" 2>/dev/null
+    fi
     # No owner file yet means someone is taking it right now: then the folder's own age counts.
     abandoned() { local r="$L/owner"; [ -e "$r" ] || r="$L"; [ "$(age_min "$r")" -ge 90 ]; }
     if reclaim "$L" abandoned && claim "$L" "$O"; then echo "taken (was abandoned)"; exit 0; fi
