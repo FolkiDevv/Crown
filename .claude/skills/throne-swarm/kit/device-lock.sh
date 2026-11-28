@@ -34,8 +34,15 @@ case "${1:-}" in
     valid_name "${2:-}" && valid_name "${3:-}" || exit 2
     L="$D/$2.lock"; O=$3
     [ -d "$L" ] || exit 0
-    [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ] || { echo "not yours: held by $(cat "$L/owner" 2>/dev/null)" >&2; exit 1; }
-    rm -rf "$L"; echo "dropped" ;;
+    # The owner check and the removal run inside the reclaim folder, like a takeover, so a drop cannot remove a lock
+    # that another lane took a moment ago.
+    mine() { [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; }
+    for _ in $(seq 1 50); do
+      mine || { echo "not yours: held by $(cat "$L/owner" 2>/dev/null)" >&2; exit 1; }
+      if reclaim "$L" mine; then echo "dropped"; exit 0; fi
+      sleep 0.2
+    done
+    echo "busy: a takeover of this lock is in progress, try again" >&2; exit 1 ;;
   show) for L in "$D"/*.lock; do [ -d "$L" ] && echo "$(basename "$L" .lock): $(cat "$L/owner" 2>/dev/null), renewed $(age_min "$L/owner") min ago"; done; exit 0 ;;
   *) sed -n 2,5p "$0" >&2; exit 2 ;;
 esac
