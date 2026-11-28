@@ -193,13 +193,13 @@ object IpListsRepo {
      * Writes [entries] (already unique) into a new generation of list [id] and makes it live with the last chunk; null,
      * with the staged rows removed, once [current] is no longer the live generation.
      */
-    private fun stage(id: Long, current: Long, entries: List<IpListEntry>): Staged? {
+    private fun stage(id: Long, current: Long, entries: List<IpListEntry>, rows: Int = CHUNK_ROWS): Staged? {
         var target = -1L
         var written = 0
         var begin = 0
         try {
             do {
-                val end = minOf(begin + CHUNK_ROWS, entries.size)
+                val end = minOf(begin + rows.coerceAtLeast(1), entries.size)
                 val done = chunk { d ->
                     if (d.liveGeneration(id) != current) return@chunk null
                     // Above every generation, so it never meets the leftovers of a write cut short.
@@ -415,6 +415,12 @@ object IpListsRepo {
 
     fun entryCount(id: Long): Int = guard("entryCount", 0) { dao.entryCount(id) }
 
+    /**
+     * Crown (touch point 23): list [id] holds no entries and none were ever written: the header of a seeding cut short
+     * (a list emptied later has a newer generation).
+     */
+    fun neverWritten(id: Long): Boolean = guard("neverWritten", false) { dao.generation(id) == 0L && dao.entryCount(id) == 0 }
+
     /** SaveHeader: an UPDATE, never an upsert, so a refresh finishing after the list was deleted cannot bring it back. */
     fun saveHeader(list: IpList): Boolean {
         if (list.id < 0) return false
@@ -432,14 +438,17 @@ object IpListsRepo {
         return guard("saveUpdateResult", false) { dao.saveUpdateResult(id, lastUpdate, lastError) > 0 }
     }
 
-    /** ReplaceEntries: atomic for readers; the first of duplicate (cidr, port) pairs wins. False when the list is gone. */
-    fun replaceEntries(id: Long, entries: List<IpListEntry>): Boolean {
+    /**
+     * ReplaceEntries: atomic for readers; the first of duplicate (cidr, port) pairs wins. False when the list is gone.
+     * Crown (touch point 23): [chunkRows] rows per write transaction, for writes that must not hold the database long.
+     */
+    fun replaceEntries(id: Long, entries: List<IpListEntry>, chunkRows: Int = CHUNK_ROWS): Boolean {
         if (id < 0) return false
         val fresh = unique(entries)
         return guard("replaceEntries", false) {
             claim(id) {
                 val current = dao.generation(id) ?: return@claim false
-                val staged = stage(id, current, fresh) ?: return@claim false
+                val staged = stage(id, current, fresh, chunkRows) ?: return@claim false
                 purgeOther(id, staged.generation, above = false)
                 true
             }
