@@ -1,8 +1,9 @@
 #!/bin/bash
 # usage: run-build.sh <out-dir> <ref> <name> [gradle tasks...]
 # Builds a COMMITTED ref of the Crown repo in the throne-builder Docker image. Run it in the foreground from inside
-# the worktree that holds the commit (Bash timeout 600000). If the tool call times out, the build goes on: read
-# <out-dir>/<name>.log for "BUILD SUCCESSFUL|FAILED" and call it done only then.
+# the worktree that holds the commit (Bash timeout 600000). The container owns the result: if the tool call times
+# out or is killed, the build goes on and still writes its log and SHA file. Then read <out-dir>/<name>.log for
+# "BUILD SUCCESSFUL|FAILED" and call it done only when <out-dir>/<name>/SHA exists.
 #   APK:  <out-dir>/<name>/apk/oss/debug/Crown-*-x86_64-debug.apk     tests: <out-dir>/<name>/tests/
 #   log:  <out-dir>/<name>.log                                        built commit: <out-dir>/<name>/SHA
 # Default tasks: app:testOssDebugUnitTest app:assembleOssDebug. Never put a debug and a release assemble in one call
@@ -10,7 +11,7 @@
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")" && pwd)"
 . "$KIT/lib.sh"
-[ $# -ge 3 ] || { sed -n 2,9p "$0" >&2; exit 2; }
+[ $# -ge 3 ] || { sed -n 2,10p "$0" >&2; exit 2; }
 OUT=$1; REF=$2; NAME=$3; shift 3
 valid_name "$NAME" || exit 2
 TASKS="${*:-app:testOssDebugUnitTest app:assembleOssDebug}"
@@ -27,7 +28,7 @@ fi
 
 # One build at a time on this machine, for every session: builds share the Gradle cache volume.
 # The lock is stale when no build container runs and it is older than 2 minutes (its owner died before starting one).
-LOCK="$TS/shared/build.lock"
+LOCK="$TS/shared/build.lock"; CNAME="throne-build-$NAME-$$"; TOKEN="$NAME $SHA $$ $(date +%H:%M:%S)"
 while ! mkdir "$LOCK" 2>/dev/null; do
   # A docker error is not "no build runs". Two waiters must not both remove the lock: only the one whose mv wins does.
   if B=$(docker ps --filter name=throne-build- --format '{{.Names}}') && [ -z "$B" ] && [ "$(age_min "$LOCK")" -ge 2 ] \
@@ -36,8 +37,15 @@ while ! mkdir "$LOCK" 2>/dev/null; do
   fi
   echo "waiting for the build lock ($(cat "$LOCK/owner" 2>/dev/null))"; sleep 20
 done
-echo "$NAME $SHA $(date +%H:%M)" > "$LOCK/owner"
-trap 'rm -rf "$LOCK"' EXIT
+echo "$TOKEN" > "$LOCK/owner"
+# Release the lock only if it is still ours and our container is gone. If this script dies while the container
+# builds, the lock stays, and the stale check above removes it after the container ends.
+unlock() {
+  [ "$(cat "$LOCK/owner" 2>/dev/null)" = "$TOKEN" ] || return 0
+  [ -n "$(docker ps -q --filter "name=$CNAME" 2>/dev/null)" ] || rm -rf "$LOCK"
+}
+trap unlock EXIT
+docker ps -aq --filter name=throne-build- --filter status=exited | xargs -r docker rm >/dev/null 2>&1 || true
 
 # The signing key goes only into a release build: a debug build and its tests have no use for it.
 SIGN=()
@@ -48,27 +56,33 @@ case " $TASKS " in *Release*)
   fi ;;
 esac
 
-# The 45-minute limit runs INSIDE the container. A watchdog process on the host kept the tool call open after the
-# build had ended, and a cleanup command that does not exist here left the lock behind.
-set +e
-MSYS_NO_PATHCONV=1 docker run --rm --name "throne-build-$NAME-$$" \
+# Inside the container: a 45-minute limit, the log, and the SHA file. Nothing here depends on the host script.
+INNER='timeout -k 30 2700 bash /build.sh "$1" "$2" > "/out/$2.log" 2>&1; rc=$?
+[ "$rc" = 124 ] && echo "BUILD TIMEOUT: stopped after 45 minutes (a hung test?)" >> "/out/$2.log"
+[ "$rc" = 0 ] && echo "$1" > "/out/$2/SHA"; exit "$rc"'
+rm -f "$OUT/$NAME/SHA"
+MSYS_NO_PATHCONV=1 docker run -d --name "$CNAME" \
   -v "$(winpath "$REPO"):/src:ro" -v "$(winpath "$OUT"):/out" -v "$(winpath "$KIT/build.sh"):/build.sh:ro" \
   -v throne-cache:/cache -v throne-gradle:/root/.gradle -v throne-gomod:/root/go/pkg/mod -v throne-android:/root/.android \
   -e TASKS="$TASKS" -e GRADLE_OPTS="-Dorg.gradle.workers.max=8" "${SIGN[@]}" \
-  --entrypoint timeout throne-builder -k 30 2700 bash /build.sh "$SHA" "$NAME" 2>&1 | tee "$OUT/$NAME.log"
-RC=${PIPESTATUS[0]}
-set -e
-[ "$RC" = 124 ] && echo "BUILD TIMEOUT: stopped after 45 minutes (a hung test?)" | tee -a "$OUT/$NAME.log"
+  --entrypoint bash throne-builder -c "$INNER" build "$SHA" "$NAME" >/dev/null
+RC=$(docker wait "$CNAME" | tr -d '\r')
+docker rm "$CNAME" >/dev/null 2>&1 || true
+tail -n 25 "$OUT/$NAME.log" 2>/dev/null || true
 
 if [ "$RC" = 0 ]; then
-  echo "$SHA" > "$OUT/$NAME/SHA"
-  # Disk: the emulators use only the x86_64 APK, and of the numbered builds <id>-<n> only the two newest stay.
+  # Disk: the emulators use only the x86_64 APK, and of a change's numbered builds <id>-<n> only the two newest stay.
   find "$OUT/$NAME" \( -name "*arm64-v8a*.apk" -o -name "*armeabi-v7a*.apk" \) -delete 2>/dev/null || true
   case "$NAME" in
+    develop-*) ;;                                   # base builds are kept
     *-[0-9]*) PFX="${NAME%-*}"
-      for d in "$OUT/$PFX"-[0-9]*; do
-        [ -d "$d" ] || continue; n="${d##*-}"; case "$n" in *[!0-9]*) continue;; esac; echo "$n $d"
-      done | sort -n | head -n -2 | cut -d" " -f2- | while read -r d; do rm -rf "$d" "$d.log"; done ;;
+      for d in "$OUT/$PFX"-*; do
+        [ -d "$d" ] || continue; n="${d##*/}"; n="${n#"$PFX"-}"
+        case "$n" in ""|*[!0-9]*) continue;; esac     # only <PFX>-<digits>, not <PFX>-2-1 of another change
+        echo "$n $d"
+      done | sort -n | head -n -2 | cut -d" " -f2- | while read -r d; do
+        [ "$d" = "$OUT/$NAME" ] || rm -rf "$d" "$d.log"
+      done ;;
   esac
   echo "BUILT $SHA -> $OUT/$NAME"
 fi

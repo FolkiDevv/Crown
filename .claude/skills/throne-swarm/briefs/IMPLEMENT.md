@@ -4,7 +4,7 @@ Read `COMMON.md` in this folder first. Then `AGENTS.md` and `CROWN.md` in the re
 from a proposal, read all of it: `openspec/changes/<change-id>/proposal.md`.
 
 You work in your own worktree (the current folder). The task gives: `<change-id>`, the branch base, the number of the
-upstream touch point (if a new one is needed), the time limit, and special instructions.
+upstream touch point (if a new one is needed), the risk (`logic` or `runtime`), the time limit, and special instructions.
 
 ## 1. Branch
 
@@ -25,7 +25,7 @@ recomputes uids, what `establish()` does), the core's behavior, and numbers from
 - check it in the AOSP sources or the documentation and write where it is stated; or
 - mark it `needs a device experiment: <what to do and what to watch>`.
 
-If the solution itself rests on an assumption that needs an experiment, make the smallest version of the fix, build
+If the task says the risk is `runtime`, or the solution itself rests on an assumption that needs an experiment, make the smallest version of the fix, build
 it, and end the turn with `handoff.md` in **probe** mode (section 8), before review. The verifier confirms or refutes
 the assumption in 15 minutes. Review of code that the experiment forces you to rewrite is a lost hour.
 
@@ -66,7 +66,7 @@ changes in the app cannot reach a numeric goal, ship the measured gain and descr
   `connection-repair`, and others): edit it there, and do not create a second copy. Match the file's language and style, use
   MUST/SHALL, give at least one WHEN/THEN scenario, and keep the requirement under 500 characters.
 - Move the proposal's folder to the archive:
-  `git mv openspec/changes/<change-id> openspec/changes/archive/{{DATE}}-<change-id>`.
+  `git mv openspec/changes/<change-id> openspec/changes/archive/$(date +%F)-<change-id>`.
 - Do not change `CROWN_CHANGELOG.md`.
 
 Keep the spec and the archive in a commit separate from the code. On a rebase these shared tables and files are what
@@ -81,7 +81,7 @@ Commit, then from your worktree: `bash "$KIT/run-build.sh" "$RUN/out" <SHA> <cha
 
 After a green build (and after a confirmed probe, if there was one), run the `review` skill (the Skill tool, name
 `review`) on your diff against the branch base. It starts two Gemini Neon reviewers (bugs and security) through
-`delegate_task`. This is the only delegation you may do. Follow the skill as written. Do not substitute the model.
+`delegate_task`. This and `opus-review` below are the only delegation you may do. Follow the skill as written. Do not substitute the model.
 Put the "Review notes" from `AGENTS.md` into the reviewers' brief.
 
 - Check each finding against the code yourself. Fix the real ones and decline the rest with a reason. Keep the ledger

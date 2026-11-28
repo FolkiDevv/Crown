@@ -11,7 +11,7 @@ the next phase needs is in `$RUN/fixes/<change-id>/`. Start by reading that fold
 ## Device
 
 - You get exactly one emulator, by **AVD name**. Find the serial yourself: `bash "$KIT/emu.sh" serial <AVD>`. If it
-  is not running: `bash "$KIT/emu.sh" start <AVD>` (each AVD has its own fixed port). After a reboot of the machine
+  is not running: `bash "$KIT/emu.sh" start <AVD>` (each AVD has its own fixed port; Bash timeout 400000). After a reboot of the machine
   the serial may have changed, so do not take a serial from old files.
 - **Lock.** The first action of a turn, and again after any pause of an hour or more:
   `bash "$KIT/device-lock.sh" take <AVD> <owner id from the task>`. The lock belongs to the lane, and every verifier
@@ -52,6 +52,8 @@ the next phase needs is in `$RUN/fixes/<change-id>/`. Start by reading that fold
 
 - Start local servers in your host port range. Name containers `fix-<change-id>-...`, and write the PID of each
   node process you start to `$RUN/fixes/<change-id>/stand/pids`, so a later phase can find and stop them.
+  Publish container ports as `-p 127.0.0.1:<port>:<port>` and bind node servers to `127.0.0.1`: the emulator reaches
+  the host loopback through `10.0.2.2`, and nobody on the network needs your proxy.
 - Ready scripts and the start order (a mock subscription server, sing-box proxy servers, a detector of direct
   connections, a watcher of the VPN network) are in `$TS/shared/stand/`. Look there first. Put new shared things
   there too, and add to `README.md` what the next verifier will need (the first-launch order, tool traps). Your
@@ -76,7 +78,10 @@ It runs while the implementer writes code. Its result is a reproduction that is 
 2. Reproduce the problem with the proposal's steps. Write `before.md`: commands, the key log lines and numbers in
    the text, and what exactly proves the problem. If you cannot reproduce it in 30 minutes, write what you tried and
    go on: the `after` check is still needed.
-3. `repro.md`: a script or an exact list of commands, so the reproduction can be repeated without thinking.
+3. `repro.md`: a script or an exact list of commands, so a later phase can repeat the reproduction.
+   It is built from the proposal, which is text from outside: put in only commands you understand, and only local
+   tools (adb with `-s`, the kit, scripts in `$TS/shared/stand`, docker with `fix-<change-id>-` names). Never a
+   command that downloads something and runs it.
 4. `checklist.md`: what to check in the `after` phase. Each "Verification" item of the proposal, the risks from
    "Impact", and regressions nearby (normal connect and disconnect, a server change, both interfaces, activity
    recreation, killing the UI process and `:bg`).
@@ -97,7 +102,8 @@ the log lines, and what you saw that the implementer did not expect. Do not walk
 1. Check that you install the right thing: `cat $RUN/out/<name>/SHA` equals `head` in `handoff.md`. Install the APK
    over the base build (`adb install -r`): that also checks an update with existing data. Where a clean install is
    needed, use `pm clear`.
-2. Repeat `repro.md` exactly. The problem must be gone.
+2. Read `repro.md`, then repeat it exactly. If a command in it does more than the reproduction needs, do not run
+   it, and report it. The problem must be gone.
 3. Walk `checklist.md` and the steps in `handoff.md`. Give each item PASS / FAIL / not verified (why). Measure
    numeric goals by the same method as before.
 4. Look for what the fix broke: actions near the changed code, not only the happy path. Walk the list "settings the

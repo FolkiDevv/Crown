@@ -33,7 +33,7 @@ EOF
 BRIEFS="$KIT/../briefs"
 for f in COMMON.md IMPLEMENT.md VERIFY.md; do
   sed -e "s|{{RUN}}|$(winpath "$RUN")|g" -e "s|{{TS}}|$(winpath "$TS")|g" -e "s|{{KIT}}|$(winpath "$KIT")|g" \
-      -e "s|{{REPO}}|$(winpath "$(crown_repo)")|g" -e "s|{{DATE}}|$(date +%F)|g" "$BRIEFS/$f" > "$RUN/brief/$f"
+      -e "s|{{REPO}}|$(winpath "$(crown_repo)")|g" "$BRIEFS/$f" > "$RUN/brief/$f"
 done
 
 [ -f "$RUN/STATE.md" ] || cat > "$RUN/STATE.md" <<'EOF'

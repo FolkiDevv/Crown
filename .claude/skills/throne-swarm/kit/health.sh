@@ -19,11 +19,11 @@ for d in "$RUN"/fixes/*/; do
 done
 
 echo "-- builds"
-B=$(docker ps --filter name=throne-build- --format '{{.Names}} {{.Status}}' 2>/dev/null)
+if B=$(docker ps --filter name=throne-build- --format '{{.Names}} {{.Status}}' 2>/dev/null); then DOCKER_OK=1; else DOCKER_OK=0; B=""; echo "!! docker does not answer: build state unknown"; fi
 [ -n "$B" ] && echo "   $B"
 if [ -d "$TS/shared/build.lock" ]; then
   o=$(cat "$TS/shared/build.lock/owner" 2>/dev/null)
-  if [ -z "$B" ] && [ "$(age_min "$TS/shared/build.lock")" -ge 2 ]; then echo "!! build lock without a build container ($o): the next build removes it by itself"
+  if [ "$DOCKER_OK" = 1 ] && [ -z "$B" ] && [ "$(age_min "$TS/shared/build.lock")" -ge 2 ]; then echo "!! build lock without a build container ($o): the next build removes it by itself"
   else echo "   lock: $o"; fi
 fi
 ls -t "$RUN"/out/*.log 2>/dev/null | head -4 | while read -r l; do
@@ -32,7 +32,7 @@ done
 
 echo "-- emulators"
 E=$(bash "$KIT/emu.sh" status); [ -n "$E" ] && echo "$E" | sed 's/^/   /'
-echo "$E" | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^adb=/) { v = $i; gsub(/[^0-9]/, "", v); if (v + 0 > 5000) print "!! " $1 " answers adb in " v " ms: degraded. If your swarm holds it, cold restart it (emu.sh restart). If not, tell its session" } }'
+echo "$E" | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^adb=/) { v = $i; gsub(/[^0-9]/, "", v); if ($i == "adb=timeout" || v + 0 > 5000) print "!! " $1 " answers adb in " (v == "" ? "over 10000" : v) " ms: degraded. If your swarm holds it, cold restart it (emu.sh restart). If not, tell its session" } }'
 n=$(echo "$E" | grep -c '^emulator-'); [ "$n" -gt 3 ] && echo "!! $n emulators run on this host: more than 3 starve each other and Docker"
 
 echo "-- host"
