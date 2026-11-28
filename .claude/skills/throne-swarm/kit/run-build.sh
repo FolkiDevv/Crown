@@ -62,7 +62,7 @@ esac
 # Inside the container: a 45-minute limit, the log, and the SHA file. Nothing here depends on the host script.
 INNER='timeout -k 30 2700 bash /build.sh "$1" "$2" > "/out/$2.log" 2>&1; rc=$?
 [ "$rc" = 124 ] && echo "BUILD TIMEOUT: stopped after 45 minutes (a hung test?)" >> "/out/$2.log"
-if [ "$rc" = 0 ]; then echo "$1" > "/out/$2/SHA" 2>> "/out/$2.log" || { rm -f "/out/$2/SHA"; rc=1; }; fi; exit "$rc"'
+if [ "$rc" = 0 ]; then { echo "$1" > "/out/$2/SHA"; } 2>> "/out/$2.log" || { rm -f "/out/$2/SHA"; rc=1; }; fi; exit "$rc"'
 MSYS_NO_PATHCONV=1 docker run -d --name "$CNAME" \
   -v "$(winpath "$REPO"):/src:ro" -v "$(winpath "$OUT"):/out" -v "$(winpath "$KIT/build.sh"):/build.sh:ro" \
   -v throne-cache:/cache -v throne-gradle:/root/.gradle -v throne-gomod:/root/go/pkg/mod -v throne-android:/root/.android \

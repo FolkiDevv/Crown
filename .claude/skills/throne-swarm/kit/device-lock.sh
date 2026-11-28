@@ -39,10 +39,12 @@ case "${1:-}" in
     mine() { [ "$(cat "$L/owner" 2>/dev/null)" = "$O" ]; }
     for _ in $(seq 1 50); do
       [ -d "$L" ] || exit 0          # someone removed it while this call waited
-      mine || { echo "not yours: held by $(cat "$L/owner" 2>/dev/null)" >&2; exit 1; }
+      H=$(cat "$L/owner" 2>/dev/null)    # empty: the lock is being removed or taken right now, look again
+      if [ -n "$H" ] && [ "$H" != "$O" ]; then echo "not yours: held by $H" >&2; exit 1; fi
       if reclaim "$L" mine; then echo "dropped"; exit 0; fi
       sleep 0.2
     done
+    [ -d "$L" ] || exit 0
     echo "busy: a takeover of this lock is in progress, try again" >&2; exit 1 ;;
   show) for L in "$D"/*.lock; do [ -d "$L" ] && echo "$(basename "$L" .lock): $(cat "$L/owner" 2>/dev/null), renewed $(age_min "$L/owner") min ago"; done; exit 0 ;;
   *) sed -n 2,5p "$0" >&2; exit 2 ;;
