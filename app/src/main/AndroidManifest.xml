@@ -168,7 +168,6 @@
                 <data android:scheme="hysteria2" />
                 <data android:scheme="hy2" />
                 <data android:scheme="tuic" />
-                <data android:scheme="juicity" />
                 <data android:scheme="anytls" />
                 <data android:scheme="shadowtls" />
                 <data android:scheme="ssh" />
@@ -204,6 +203,11 @@
             android:name="io.nekohasekai.sagernet.simple.SimpleActivity"
             android:exported="false"
             android:launchMode="singleTask"
+            android:theme="@style/simple_theme" />
+        <!-- Crown (touch point 21): the data error screen of both interfaces; it never opens the database -->
+        <activity
+            android:name="io.nekohasekai.sagernet.simple.data.DataProblemActivity"
+            android:exported="false"
             android:theme="@style/simple_theme" />
         <activity
             android:name="io.nekohasekai.sagernet.ui.VpnRequestActivity"
@@ -251,9 +255,6 @@
             android:configChanges="uiMode" />
         <activity
             android:name="io.nekohasekai.sagernet.ui.profile.TuicSettingsActivity"
-            android:configChanges="uiMode" />
-        <activity
-            android:name="io.nekohasekai.sagernet.ui.profile.JuicitySettingsActivity"
             android:configChanges="uiMode" />
         <activity
             android:name="io.nekohasekai.sagernet.ui.profile.SnellSettingsActivity"
@@ -318,13 +319,41 @@
             android:name="io.nekohasekai.sagernet.ui.route.RouteTesterActivity"
             android:configChanges="uiMode"
             android:windowSoftInputMode="adjustResize" />
+        <!-- Crown (touch point 18): the shortcut executors are not exported. The system starts the app's own
+             shortcuts on its behalf (dynamic ones, pinned ones on Android 8+), the widget uses the app's PendingIntent;
+             the launcher's shortcut picker and the legacy pinned shortcuts of Android 7 go to ShortcutEntryActivity. -->
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.iplist.IpListsActivity"
+            android:configChanges="uiMode" />
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.iplist.IpListEditActivity"
+            android:configChanges="uiMode"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.scan.WarpFinderActivity"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.scan.ResolverScanActivity"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".QuickToggleShortcut"
             android:excludeFromRecents="true"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/quick_toggle"
             android:launchMode="singleTask"
             android:process=":bg"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Crown (touch point 18): hands out the toggle shortcut, and on Android 7 asks before a legacy one toggles.
+             Not singleTask: it returns the shortcut to the launcher (startActivityForResult). Not in :bg: an intent
+             another app sends here cannot take the VPN process down. -->
+        <activity
+            android:name="io.nekohasekai.sagernet.simple.control.ShortcutEntryActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:icon="@drawable/ic_qu_shadowsocks_launcher"
+            android:label="@string/quick_toggle"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
@@ -334,7 +363,7 @@
         <activity
             android:name="io.nekohasekai.sagernet.ui.QuickEnableShortcut"
             android:excludeFromRecents="true"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/quick_enable"
             android:launchMode="singleTask"
             android:process=":bg"
@@ -343,7 +372,7 @@
         <activity
             android:name="io.nekohasekai.sagernet.ui.QuickDisableShortcut"
             android:excludeFromRecents="true"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/quick_disable"
             android:launchMode="singleTask"
             android:process=":bg"
@@ -356,13 +385,13 @@
             android:label="@string/proxied_apps"
             android:launchMode="singleTask"
             android:parentActivityName=".ui.MainActivity" />
+        <!-- Crown: not singleTask, it returns the codes to the screen that opened it (startActivityForResult) -->
         <activity
             android:name="io.nekohasekai.sagernet.ui.ScannerActivity"
             android:configChanges="uiMode"
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/add_profile_methods_scan_qr_code"
-            android:launchMode="singleTask"
             android:parentActivityName="io.nekohasekai.sagernet.ui.MainActivity" />
         <activity
             android:name="io.nekohasekai.sagernet.ui.ProfileSelectActivity"
@@ -373,6 +402,12 @@
         <activity
             android:name="io.nekohasekai.sagernet.ui.SwitchActivity"
             android:configChanges="uiMode"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.SagerNet.Dialog" />
+        <activity
+            android:name="io.nekohasekai.sagernet.ui.VpnAuthActivity"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:theme="@style/Theme.SagerNet.Dialog" />
@@ -413,6 +448,17 @@
             android:name="io.nekohasekai.sagernet.bg.CoreService"
             android:exported="false"
             android:foregroundServiceType="dataSync"
+            android:process=":bg" />
+        <!-- Crown (touch point 12): the restore watchdog, alone in its process, bound by the VPN service. -->
+        <service
+            android:name="io.nekohasekai.sagernet.simple.RestoreWatchdog"
+            android:exported="false"
+            android:process=":watch" />
+        <!-- Crown (touch point 12): the periodic restore check, which survives the death of every process of the app. -->
+        <service
+            android:name="io.nekohasekai.sagernet.simple.RestoreCheckJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"
             android:process=":bg" />
 
         <service
@@ -456,6 +502,21 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Crown (touch point 18): «Allow other apps to control the VPN» (off by default). Exported without a
+             permission, since an automation app cannot hold one of this app's; the receiver does nothing while the
+             switch is off and only connects, disconnects or toggles, with an existing profile at most. -->
+        <receiver
+            android:name="io.nekohasekai.sagernet.simple.control.ExternalControlReceiver"
+            android:exported="true"
+            android:process=":bg"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="${applicationId}.action.CONNECT" />
+                <action android:name="${applicationId}.action.DISCONNECT" />
+                <action android:name="${applicationId}.action.TOGGLE" />
             </intent-filter>
         </receiver>
 

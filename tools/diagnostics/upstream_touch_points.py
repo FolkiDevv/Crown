@@ -30,14 +30,39 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 TOUCH_POINTS: dict[str, str] = {
     "build.gradle.kts": "1: Compose compiler plugin declaration",
     "app/build.gradle.kts": "2: Compose plugin, buildFeatures.compose, dependencies, simple source dirs",
-    "app/src/main/AndroidManifest.xml": "3: SimpleActivity and WhitelistZoneReceiver declarations; crown: the crown:// link filter",
+    "app/src/main/AndroidManifest.xml": "3: SimpleActivity and WhitelistZoneReceiver declarations; crown: the crown:// link filter; 12: the restore watchdog service and check job; 15: ScannerActivity not singleTask (returns its result); 18: the shortcut executors not exported, ShortcutEntryActivity and ExternalControlReceiver; 21: DataProblemActivity declaration",
     "app/src/main/res/menu/main_drawer_menu.xml": "4: 'New interface' drawer item",
-    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt": "5: SimpleUi.redirect in onCreate/onNewIntent and the drawer handler; crown: crown:// links opened from outside",
-    "app/src/main/java/io/nekohasekai/sagernet/bg/BaseService.kt": "6: SimpleHooks service start/stop",
+    "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt": "5: SimpleUi.redirect in onCreate/onNewIntent and the drawer handler; crown: crown:// links opened from outside; 13: importProfile catches StackOverflowError; 14: crash report dialog on opening; 15: imports from other apps confirmed, scanner texts only from the app itself, nothing imported again from Recents; 21: notice of data rebuilt after a corruption",
+    "app/src/main/java/io/nekohasekai/sagernet/bg/BaseService.kt": "6: SimpleHooks service start/stop; 10: in-place restart builds the next core first and keeps the tunnel; 12: sticky service, restore after the process died; 21: no start without the database",
     "app/src/main/java/io/nekohasekai/sagernet/group/RemoteRouteUpdater.kt": "7: SimpleConfigRepo.refresh",
     "app/src/main/java/moe/matsuri/nb4a/NativeInterface.kt": "8: network listener keyed by the gomobile refnum (leak fix)",
     "app/src/main/java/io/nekohasekai/sagernet/group/SubscriptionFetch.kt": "9: device limit headers of a subscription answer",
     "app/src/main/java/io/nekohasekai/sagernet/group/SubscriptionRefresh.kt": "9: SimpleHooks.onSubscriptionFetched/onSubscriptionRefreshed",
+    "app/src/main/java/io/nekohasekai/sagernet/bg/VpnService.kt": "10: in-place restart keeps the old tun and reuses it when its configuration is unchanged; 12: no consent activity on a restore; 21: no start without the database",
+    "app/src/main/java/io/nekohasekai/sagernet/bg/proto/BoxInstance.kt": "10: dashboard port held by the box a restart replaces",
+    "app/src/main/java/io/nekohasekai/sagernet/bg/TunSpec.kt": "10: new file, what a restart compares before it reuses the tun",
+    "app/src/main/java/io/nekohasekai/sagernet/outbound/import/ClashYaml.kt": "11: limit on the values YAML aliases expand to, no collection keys or self-containing aliases; 13: nesting limit",
+    "app/src/main/java/io/nekohasekai/sagernet/BootReceiver.kt": "12: PackageReplacedReceiver restores a connection the user wanted; 18: only the boot actions count as a boot",
+    "app/src/main/java/io/nekohasekai/sagernet/bg/ServiceNotification.kt": "12: no notification post racing destroy() outlives it",
+    "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "12: a new :bg reports a wanted connection no restart brought back; 14: CrashHandler.install keeps Android's handler, a new :bg reports a crash; crown: displayed version with the Throne base; 21: start-up stops when the database does not open",
+    "app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt": "12: restore keys are device-local; crown: pre-releases looked for by default on a preview build; 18: the external control switch is device-local",
+    "app/src/main/java/io/nekohasekai/sagernet/outbound/json/JsonInput.kt": "13: nesting limit of the JSON read",
+    "app/src/main/java/io/nekohasekai/sagernet/scan/IpListsRepo.kt": "23: replaceEntries takes the rows per write transaction (default unchanged); neverWritten",
+    "app/src/main/java/io/nekohasekai/sagernet/scan/DefaultIpLists.kt": "23: default lists seeded and migrated in chunks of 100 rows after their header, one whose seeding was cut short seeded again",
+    "app/src/main/java/io/nekohasekai/sagernet/outbound/config/ConfigGenerator.kt": "22: the managed auto-selectors' watch interval (SimpleHooks.watchIntervalSec)",
+    "app/src/main/java/io/nekohasekai/sagernet/outbound/import/ProfileImport.kt": "13: the import report names the nesting limit",
+    "app/src/main/java/io/nekohasekai/sagernet/ui/profiles/ProfileImports.kt": "13: the zip import catches StackOverflowError; 15: the scanner opened for its result",
+    "app/src/main/java/io/nekohasekai/sagernet/utils/CrashHandler.kt": "14: the crash goes on to Android's handler (the process ends), a marker for the report instead of ProcessPhoenix; 21: a database that did not open leads to the data error screen, no marker and no report",
+    "app/src/main/java/io/nekohasekai/sagernet/ui/BlankActivity.kt": "14: opened from a crash report; the reporting flag ends with the share",
+    "app/src/main/java/io/nekohasekai/sagernet/ui/ScannerActivity.kt": "15: the codes returned to the screen that opened it, or handed to MainActivity as the app's own intent",
+    "app/src/main/java/io/nekohasekai/sagernet/ui/RouteFragment.kt": "15: the scanner opened for its result",
+    "app/src/main/java/io/nekohasekai/sagernet/bg/SagerConnection.kt": "16: the service state outside :bg follows the bindings (read on connect, Idle when the service dies)",
+    "app/src/main/java/io/nekohasekai/sagernet/QuickToggleShortcut.kt": "18: not the shortcut picker any more, a shortcut of a missing profile changes nothing",
+    "app/src/main/java/io/nekohasekai/sagernet/ui/profile/ProfileSettingsActivity.kt": "18: the pinned server shortcut asks first on Android 7",
+    "app/src/main/res/xml/settings_general.xml": "crown: daily update check switch on by default; 18: the external control switch",
+    "app/src/main/java/io/nekohasekai/sagernet/database/ProfileManager.kt": "19: URL test results stored in batches without reading the profiles",
+    "app/src/main/java/io/nekohasekai/sagernet/bg/test/TestSession.kt": "19: URL test results stored in batches; a log line per session",
+    "app/src/main/java/io/nekohasekai/sagernet/database/SagerDatabase.kt": "21: a failed open keeps the file (only a corruption with a copy rebuilds it), no destructive fallback but for versions before 8",
 }
 
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.
@@ -46,7 +71,7 @@ FORK_IDENTITY_POINTS: dict[str, str] = {
     "app/src/main/java/io/nekohasekai/sagernet/update/UpdateChecker.kt": "crown: update repository and changelog file",
     "app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt": "crown: GitHub link to the update repository",
     "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "crown: displayed version with the Throne base",
-    "app/src/main/java/io/nekohasekai/sagernet/ktx/Nets.kt": "crown: User-Agent Crown/Android/ with the Throne version",
+    "app/src/main/java/io/nekohasekai/sagernet/ktx/Nets.kt": "crown: User-Agent Crown/Android/ with the Crown version",
     "buildScript/release_assets.py": "crown: update manifest for previews too",
     "buildScript/release_notes.sh": "crown: fork changelog",
     ".github/workflows/preview.yml": "crown: removed, release.yml publishes the previews",
@@ -56,7 +81,7 @@ FORK_IDENTITY_POINTS: dict[str, str] = {
     "app/src/main/java/io/nekohasekai/sagernet/database/DataStore.kt": "crown: daily update check on by default",
     "app/src/main/res/xml/settings_general.xml": "crown: daily update check switch on by default",
     "app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt": "crown: pre-releases looked for by default on a preview build",
-    "app/src/main/java/io/nekohasekai/sagernet/ui/SubscribeFlows.kt": "crown: crown:// links pasted, scanned or shared",
+    "app/src/main/java/io/nekohasekai/sagernet/ui/SubscribeFlows.kt": "crown: crown:// links pasted, scanned or shared; 15: text and files from other apps imported once confirmed",
 }
 
 FORK_DIRS = (
@@ -64,6 +89,7 @@ FORK_DIRS = (
     # fork identity files
     "fork.properties", "CROWN_CHANGELOG.md", "CROWN.md", "buildSrc/src/main/kotlin/Fork.kt", "app/src/oss/res/",
     "buildScript/release_plan.sh", ".github/images/crown/", ".coderabbit.yaml", "AGENTS.md", "CLAUDE.md",
+    ".claude/skills/", ".gitattributes",
 )
 NEW_ONLY_DIRS = ("app/src/test/",)
 

@@ -27,6 +27,7 @@ import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.simple.ConnectionClock
+import io.nekohasekai.sagernet.simple.ServiceRestore
 import io.nekohasekai.sagernet.simple.SimpleHooks
 import io.nekohasekai.sagernet.simple.modes.Managed
 import io.nekohasekai.sagernet.simple.config.SimpleConfigRepo
@@ -413,10 +414,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
         } catch (_: RemoteException) {
             BaseService.State.Idle
         }
-        // A start left over from a service process that died without stopping (force stop, crash, reboot).
+        // A start left over from a service process that died without stopping (force stop, crash, reboot): the timer
+        // forgets it. Whether the connection comes back is `:bg`'s mark (ServiceRestore), which only the service writes;
+        // while it stands, the loss shows here also when this screen did not see the service die.
         if (!state.started && state != BaseService.State.Stopping) {
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { DataStore.configurationStore.remove(SimpleHooks.KEY_CONNECTED_SINCE) }
+                // A restore that gave up keeps its reason as the last start error: shown instead of the plain loss.
+                val error = runCatching { DataStore.serviceError }.getOrDefault("").takeIf { it.isNotBlank() }
+                if (error == null && !ServiceRestore.isWanted()) return@launch
+                withContext(Dispatchers.Main) {
+                    if (lost?.detail == null && !serviceState.started && serviceState != BaseService.State.Stopping) {
+                        lost = HomeProblem.ConnectionLost(error)
+                        publish()
+                    }
+                }
             }
         }
         onState(state, null, restartPending = false)
@@ -539,11 +551,41 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
                     else -> {
                         urlTestFailures++
                         liveLatency = null
+                        if (service != null) recheckAuto(service)
                     }
                 }
                 refreshWorkingLater()
                 publish()
                 delay(if (urlTestFailures > 0) RETRY_MS else INTERVAL_MS)
+            }
+        }
+    }
+
+    /**
+     * A failed check while an auto-selector runs: the core re-checks every member now ([AutoRecheck]), so a confirmed
+     * standby can take over without waiting for the core's own schedule. `:bg` runs it on the core it has; nothing
+     * restarts.
+     */
+    private suspend fun recheckAuto(service: ISagerNetService) {
+        val status = autoStatus
+        withContext(Dispatchers.IO) {
+            try {
+                val store = DataStore.configurationStore
+                val now = SystemClock.elapsedRealtime()
+                val due = AutoRecheck.due(
+                    selectorRuns = status.phase == AutoSelectorStatus.PHASE_RUNNING,
+                    suspended = status.suspended,
+                    hasNetwork = SagerNet.underlyingNetwork != null,
+                    lastAt = store.getLong(AutoRecheck.KEY_LAST_AT) ?: 0L,
+                    now = now,
+                )
+                if (!due) return@withContext
+                Logs.i("simple home: a check through the auto-selector failed, asking it to re-check every server now")
+                // Stored only once `:bg` took the request: a dead service must not use up the limit.
+                service.autoSelectorRecheck()
+                store.putLong(AutoRecheck.KEY_LAST_AT, now)
+            } catch (e: Exception) {
+                Logs.w(e)
             }
         }
     }
@@ -640,11 +682,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
                 try {
                     val managedIds = TrafficModes.managedIds()
                     val selected = ProfileManager.getProfile(DataStore.selectedProxy)
-                    val first = if (selected == null) firstProfile() else null
+                    val first = if (selected == null) firstProfile(managedIds.selectors) else null
                     val shown = selected ?: first
                     // The managed auto-selectors of the traffic modes are no server of their own.
                     val hasServers = TrafficModes.hasServers() ||
-                        selected != null && !TrafficModes.isManagedSelector(selected.id)
+                        selected != null && selected.id !in managedIds.selectors
                     ProfilesSnapshot(
                         profile = shown,
                         fallback = first?.id ?: 0L,
@@ -684,10 +726,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
         }
     }
 
-    /** The first profile in list order, what a start uses when nothing valid is selected. */
-    private fun firstProfile(): ProxyEntity? = SagerDatabase.groupDao.allGroups().firstNotNullOfOrNull { group ->
-        ProfileManager.members(group.id).firstOrNull { !TrafficModes.isManagedSelector(it.id) }
-    }
+    /**
+     * The first profile in list order, what a start uses when nothing valid is selected. The [managed] auto-selectors
+     * are read once, not per profile.
+     */
+    private fun firstProfile(managed: Set<Long> = TrafficModes.managedSelectors()): ProxyEntity? =
+        SagerDatabase.groupDao.allGroups().firstNotNullOfOrNull { group ->
+            ProfileManager.members(group.id).firstOrNull { it.id !in managed }
+        }
 
     /** Selects [fallbackProfile] when the selected profile is gone; false when there is nothing to start. */
     private suspend fun prepareSelection(): Boolean = withContext(Dispatchers.IO) {

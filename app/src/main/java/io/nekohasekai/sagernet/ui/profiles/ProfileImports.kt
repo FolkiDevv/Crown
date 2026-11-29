@@ -12,6 +12,7 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.database.SettingsMapper
+import io.nekohasekai.sagernet.group.SubscriptionClient
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.ktx.snackbar
@@ -31,7 +32,6 @@ import io.nekohasekai.sagernet.ui.profile.DirectSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.DnsttSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.HttpSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.HysteriaSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.JuicitySettingsActivity
 import io.nekohasekai.sagernet.ui.profile.MasqueSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.MasterDnsSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.MieruSettingsActivity
@@ -59,6 +59,11 @@ class ProfileImports(private val host: ConfigurationFragment) {
         if (uri != null) importFile(uri)
     }
 
+    /** crown: the scanner returns its codes here, imported like the clipboard into the current tab's group. */
+    private val scan = host.registerForActivityResult(ScannerActivity.Scan()) { texts ->
+        texts?.let { SubscribeFlows.importTexts(host.requireActivity(), it, host.currentGroupId) }
+    }
+
     /** Devices without a camera (TVs) have nothing to scan with. */
     fun prepare(menu: Menu) {
         menu.findItem(R.id.action_scan_qr_code)?.isVisible = hasCamera(host.requireContext())
@@ -69,7 +74,7 @@ class ProfileImports(private val host: ConfigurationFragment) {
 
     fun onMenuItemClick(item: MenuItem): Boolean {
         when (item.itemId) {
-            R.id.action_scan_qr_code -> host.startActivity(Intent(host.requireContext(), ScannerActivity::class.java))
+            R.id.action_scan_qr_code -> scan.launch(Unit)
             R.id.action_import_clipboard -> importClipboard()
             R.id.action_import_file -> host.startFilesForResult(importFile, "*/*")
             else -> {
@@ -104,6 +109,10 @@ class ProfileImports(private val host: ConfigurationFragment) {
                     host.onUi { SubscribeFlows.importUri(activity, uri, groupId) }
                     return@launchIo
                 }
+                SubscriptionClient.importRefusal(groupId)?.let { refusal ->
+                    host.onUi { snackbar(refusal).show() }
+                    return@launchIo
+                }
                 val outbounds = mutableListOf<Outbound>()
                 val report = ImportReport()
                 val preference = SettingsMapper.xrayVlessPreference()
@@ -133,6 +142,10 @@ class ProfileImports(private val host: ConfigurationFragment) {
             } catch (e: Exception) {
                 Logs.w(e)
                 host.onUi { snackbar(e.readableMessage).show() }
+            } catch (e: StackOverflowError) {
+                // crown: a safety net behind the parsers' nesting limit; uncaught, it takes the UI process down.
+                Logs.w(e)
+                host.onUi { snackbar(R.string.validation_import_unparsed).show() }
             }
         }
     }
@@ -150,7 +163,6 @@ class ProfileImports(private val host: ConfigurationFragment) {
         R.id.action_new_naive -> NaiveSettingsActivity::class.java
         R.id.action_new_hysteria -> HysteriaSettingsActivity::class.java
         R.id.action_new_tuic -> TuicSettingsActivity::class.java
-        R.id.action_new_juicity -> JuicitySettingsActivity::class.java
         R.id.action_new_ssh -> SSHSettingsActivity::class.java
         R.id.action_new_snell -> SnellSettingsActivity::class.java
         R.id.action_new_wg -> WireGuardSettingsActivity::class.java

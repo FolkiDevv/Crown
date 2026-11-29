@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -20,14 +21,19 @@ import androidx.core.content.getSystemService
 import io.nekohasekai.sagernet.appwidget.Widgets
 import io.nekohasekai.sagernet.bg.CoreRuntime
 import io.nekohasekai.sagernet.bg.SagerConnection
+import io.nekohasekai.sagernet.bg.VpnAuthRuntime
 import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorRuntime
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.SagerDatabase
+import io.nekohasekai.sagernet.simple.data.DataGate
 import io.nekohasekai.sagernet.database.SettingsMapper
 import io.nekohasekai.sagernet.group.RemoteRouteUpdater
 import io.nekohasekai.sagernet.group.SubscriptionScheduler
 import io.nekohasekai.sagernet.ktx.Logs
+import io.nekohasekai.sagernet.ktx.broadcastReceiver
 import io.nekohasekai.sagernet.ktx.isOss
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
+import io.nekohasekai.sagernet.scan.ScannerStartup
 import io.nekohasekai.sagernet.ui.MainActivity
 import io.nekohasekai.sagernet.update.UpdateManager
 import io.nekohasekai.sagernet.utils.*
@@ -54,7 +60,18 @@ class SagerNet : Application(),
     override fun onCreate() {
         super.onCreate()
 
-        Thread.setDefaultUncaughtExceptionHandler(CrashHandler)
+        // Crown (touch point 14): a crash ends the process through Android's handler; the report comes later.
+        CrashHandler.install(this, process)
+
+        // Crown (touch point 21): without the database nothing below may run, all of it reads or writes settings. The
+        // UI ends up on the data error screen (CrashHandler), the services refuse to start (DataGate.refuseStart).
+        if ((isMainProcess || isBgProcess) && !SagerDatabase.isAvailable()) {
+            if (isBgProcess) {
+                updateNotificationChannels()
+                DataGate.endProcessSoon()
+            }
+            return
+        }
 
         if (isMainProcess || isBgProcess) {
             SettingsMapper.installOutboundHooks()
@@ -63,6 +80,10 @@ class SagerNet : Application(),
                 updateNotificationChannels()
                 // A new :bg process means no service runs: heal widgets left "Connected" by a killed one.
                 Widgets.push(this)
+                // Crown (touch point 14): a crash of the previous :bg is reported before the service starts again.
+                io.nekohasekai.sagernet.simple.CrashReport.onBackgroundProcessStart(this)
+                // Crown (touch point 12): a connection the user wants and no restart brings back is reported.
+                io.nekohasekai.sagernet.simple.ServiceRestore.onBackgroundProcessStart(this)
                 // The core (and its JNI library) is loaded in the :bg process only.
                 CoreRuntime.setup(this)
                 AutoSelectorRuntime.install()
@@ -86,7 +107,16 @@ class SagerNet : Application(),
         if (isMainProcess) {
             Theme.apply(this)
             Theme.applyNightTheme()
-            AppLocale.apply()
+            // Theme resolves "follow battery saver" itself, so the saver's changes are followed here.
+            ContextCompat.registerReceiver(
+                this,
+                broadcastReceiver { _, _ ->
+                    if (DataStore.nightTheme == Theme.NIGHT_AUTO_BATTERY) Theme.applyNightTheme()
+                },
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            AppLocale.applyStored()
             UpdateManager.onAppStart(this)
             runOnDefaultDispatcher {
                 DefaultNetworkListener.start(this) {
@@ -99,6 +129,7 @@ class SagerNet : Application(),
             runOnDefaultDispatcher { File(filesDir, "custom_icon").deleteRecursively() }
             RemoteRouteUpdater.schedule()
             SubscriptionScheduler.schedule()
+            ScannerStartup.start()
             Widgets.watchSelection(this)
         }
 
@@ -122,11 +153,10 @@ class SagerNet : Application(),
 
     // Enqueueing (RemoteWorkManagerService) and SystemJobService live in the main process, so the reschedule after a
     // reboot, force-stop or update (ForceStopRunnable, default process only) must run there too; workers hop to :bg.
-    override fun getWorkManagerConfiguration(): WorkConfiguration {
-        return WorkConfiguration.Builder()
+    override val workManagerConfiguration: WorkConfiguration
+        get() = WorkConfiguration.Builder()
             .setDefaultProcessName(BuildConfig.APPLICATION_ID)
             .build()
-    }
 
     @SuppressLint("InlinedApi")
     companion object {
@@ -204,6 +234,10 @@ class SagerNet : Application(),
                             PlatformNotifications.CHANNEL_WARNINGS,
                             application.getText(R.string.channel_warnings),
                             NotificationManager.IMPORTANCE_DEFAULT
+                        ), NotificationChannel(
+                            VpnAuthRuntime.CHANNEL,
+                            application.getText(R.string.channel_vpn_sign_in),
+                            NotificationManager.IMPORTANCE_HIGH
                         )
                     )
                 )

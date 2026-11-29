@@ -16,6 +16,7 @@ import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorClient
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ktx.runOnMainDispatcher
+import io.nekohasekai.sagernet.simple.ServiceStateSync
 
 class SagerConnection(
     private var connectionId: Int,
@@ -36,6 +37,7 @@ class SagerConnection(
         const val CONNECTION_ID_MAIN_ACTIVITY_BACKGROUND = 3
         const val CONNECTION_ID_RESTART_BG = 4
         const val CONNECTION_ID_AUTO_SELECTOR = 5
+        const val CONNECTION_ID_VPN_AUTH = 6
 
         var restartingApp = false
     }
@@ -49,6 +51,9 @@ class SagerConnection(
 
         /** The auto-selector status changed; [AutoSelectorClient] already holds it. */
         fun cbAutoSelectorUpdate(json: String) {}
+
+        /** The VPN sign-in state changed; [VpnAuthClient] already holds it. */
+        fun cbVpnAuthUpdate() {}
 
         fun stateChanged(state: BaseService.State, profileName: String?, msg: String?)
 
@@ -69,7 +74,8 @@ class SagerConnection(
         override fun stateChanged(state: Int, profileName: String?, msg: String?) {
             if (state < 0) return // skip private
             val s = BaseService.State.values()[state]
-            DataStore.serviceState = s
+            // Crown (touch point 16): the state outside `:bg` follows the bindings (proxy-connection «UI process binding»).
+            ServiceStateSync.changed(this@SagerConnection, s)
             val callback = callback ?: return
             runOnMainDispatcher {
                 callback.stateChanged(s, profileName, msg)
@@ -105,6 +111,14 @@ class SagerConnection(
             }
         }
 
+        override fun cbVpnAuthUpdate(json: String?) {
+            VpnAuthClient.update(json)
+            val callback = callback ?: return
+            runOnMainDispatcher {
+                callback.cbVpnAuthUpdate()
+            }
+        }
+
     }
 
     private var binder: IBinder? = null
@@ -129,27 +143,37 @@ class SagerConnection(
             check(!callbackRegistered)
             service.registerCallback(serviceCallback, connectionId)
             callbackRegistered = true
+            // Crown (touch point 16): the state the running service has now, unless a change came in meanwhile.
+            ServiceStateSync.bound(this) { service.state }
         } catch (e: RemoteException) {
             e.printStackTrace()
         }
         runOnDefaultDispatcher {
             runCatching { service.autoSelectorStatus(false) }.onSuccess(AutoSelectorClient::update)
+            runCatching { service.vpnAuthState() }.onSuccess {
+                VpnAuthClient.update(it)
+                callback?.also { callback -> runOnMainDispatcher { callback.cbVpnAuthUpdate() } }
+            }
         }
         callback?.onServiceConnected(service)
     }
 
     override fun onServiceDisconnected(name: ComponentName?) {
+        ServiceStateSync.lost(this) // Crown (touch point 16): the service's process died
         unregisterCallback()
         AutoSelectorClient.reset()
+        VpnAuthClient.reset()
         callback?.onServiceDisconnected()
         service = null
         binder = null
     }
 
     override fun binderDied() {
+        ServiceStateSync.lost(this) // Crown (touch point 16)
         service = null
         callbackRegistered = false
         AutoSelectorClient.reset()
+        VpnAuthClient.reset()
         if (!restartingApp) {
             callback?.also { runOnMainDispatcher { it.onBinderDied() } }
         }
@@ -174,6 +198,7 @@ class SagerConnection(
     }
 
     fun disconnect(context: Context) {
+        ServiceStateSync.unbound(this) // Crown (touch point 16)
         unregisterCallback()
         if (connectionActive) try {
             context.unbindService(this)

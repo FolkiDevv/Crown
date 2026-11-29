@@ -26,6 +26,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProfileOrder
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.SagerDatabase
+import io.nekohasekai.sagernet.simple.data.DataGate
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
@@ -38,6 +39,7 @@ import kotlinx.coroutines.sync.withLock
 import moe.matsuri.nb4a.Protocols
 import moe.matsuri.nb4a.utils.Util
 import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 class BaseService {
@@ -96,7 +98,7 @@ class BaseService {
                         proxy?.boxOrNull?.resetNetwork()
                         runOnMainDispatcher {
                             Util.collapseStatusBar(ctx)
-                            Toast.makeText(ctx, "Reset upstream connections done", Toast.LENGTH_SHORT)
+                            Toast.makeText(ctx, R.string.reset_upstream_connections_done, Toast.LENGTH_SHORT)
                                 .show()
                         }
                     }
@@ -134,6 +136,11 @@ class BaseService {
 
         /** A plain stop asked for while a restart was stopping the old core: the restart ends stopped instead. */
         var stopRequested = false
+
+        /** A reload asked for while a restart was building the next core: it builds it again with the new settings. */
+        var restartAgain = false
+        /** A start asked for while stopping, the later of it and [stopRequested] winning: the stop ends in a start. */
+        var startRequested = false
 
         fun changeState(s: State, msg: String? = null) {
             if (state == s && msg == null) return
@@ -174,13 +181,14 @@ class BaseService {
 
     class Binder(private var data: Data? = null) : ISagerNetService.Stub(), CoroutineScope,
         AutoCloseable {
+        /** Client binder -> connection id: a remote client's callback arrives as a new proxy object on every call. */
+        private val callbackIds = ConcurrentHashMap<IBinder, Int>()
+
         private val callbacks = object : RemoteCallbackList<ISagerNetServiceCallback>() {
             override fun onCallbackDied(callback: ISagerNetServiceCallback?, cookie: Any?) {
-                super.onCallbackDied(callback, cookie)
+                callback?.let { callbackIds.remove(it.asBinder()) }
             }
         }
-
-        val callbackIdMap = mutableMapOf<ISagerNetServiceCallback, Int>()
 
         override val coroutineContext = Dispatchers.Main.immediate + Job()
 
@@ -192,10 +200,10 @@ class BaseService {
                 Runtime.getRuntime().exit(0)
                 return
             }
-            if (!callbackIdMap.contains(cb)) {
-                callbacks.register(cb)
+            val binder = cb.asBinder()
+            synchronized(callbackIds) {
+                if (callbackIds.put(binder, id) == null && !callbacks.register(cb)) callbackIds.remove(binder)
             }
-            callbackIdMap[cb] = id
         }
 
         private val broadcastMutex = Mutex()
@@ -217,9 +225,17 @@ class BaseService {
             }
         }
 
+        /** [work] for the callbacks registered with [id] only. */
+        suspend fun broadcast(id: Int, work: (ISagerNetServiceCallback) -> Unit) =
+            broadcast { if (callbackIds[it.asBinder()] == id) work(it) }
+
+        fun hasCallback(id: Int): Boolean = callbackIds.containsValue(id)
+
         override fun unregisterCallback(cb: ISagerNetServiceCallback) {
-            callbackIdMap.remove(cb)
-            callbacks.unregister(cb)
+            synchronized(callbackIds) {
+                callbackIds.remove(cb.asBinder())
+                callbacks.unregister(cb)
+            }
         }
 
         override fun resetTraffic(profileIds: LongArray) {
@@ -269,6 +285,20 @@ class BaseService {
 
         override fun liveStats(session: Long, afterSerial: Long): LiveStatsBatch = LiveStatsRecorder.batch(session, afterSerial)
 
+        override fun vpnAuthState(): String = VpnAuthRuntime.stateJson()
+
+        override fun submitVpnChallenge(tag: String?, id: String?, answerJson: String?): String =
+            VpnAuthRuntime.submit(tag.orEmpty(), id.orEmpty(), answerJson.orEmpty())
+
+        override fun cancelVpnChallenge(tag: String?, id: String?): String = VpnAuthRuntime.cancel(tag.orEmpty(), id.orEmpty())
+
+        /** A screen of the app is in the foreground: MainActivity between onStart and onStop, or the VPN sign-in prompt. */
+        fun uiForeground(): Boolean = callbackIds.values.any {
+            it == SagerConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND || it == SagerConnection.CONNECTION_ID_VPN_AUTH
+        }
+
+        fun vpnAuthChanged(json: String) = launch { broadcast { it.cbVpnAuthUpdate(json) } }
+
         fun stateChanged(s: State, msg: String?) = launch {
             val profileName = profileName
             broadcast { it.stateChanged(s.ordinal, profileName, msg) }
@@ -276,6 +306,7 @@ class BaseService {
 
         override fun close() {
             callbacks.kill()
+            callbackIds.clear()
             cancel()
             data = null
         }
@@ -298,6 +329,7 @@ class BaseService {
             when {
                 s == State.Stopped -> startRunner()
                 s.canStop -> AutoSelectorRuntime.restart(this) { stopRunner(true) }
+                s == State.Stopping -> data.restartAgain = true
                 else -> Logs.w("Illegal state $s when invoking use")
             }
         }
@@ -328,11 +360,14 @@ class BaseService {
 
         fun startRunner() {
             this as Context
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(Intent(this, javaClass))
-            else startService(Intent(this, javaClass))
+            // Crown (touch point 12): the service's own start, not the user's: it keeps the count of restores.
+            val intent = Intent(this, javaClass).putExtra(io.nekohasekai.sagernet.simple.ServiceRestore.EXTRA_INTERNAL, true)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent)
+            else startService(intent)
         }
 
-        suspend fun killProcesses(): Throwable? {
+        /** [keepTun]: a restart whose next core is built keeps the VPN interface until that core opens its own. */
+        suspend fun killProcesses(keepTun: Boolean = false): Throwable? {
             val proxy = data.proxy
             val serviceId = Integer.toHexString(System.identityHashCode(data))
             val proxyId = proxy?.let { Integer.toHexString(System.identityHashCode(it)) } ?: "none"
@@ -385,13 +420,62 @@ class BaseService {
             return cleanupError
         }
 
+        /** Closes the interface a restart kept ([killProcesses] keepTun) when no new core is going to replace it. */
+        fun releaseRetiredTun() {}
+
+        /**
+         * The next core of a restart, built while the running one still carries traffic (and the app's own requests
+         * of the build, geo downloads and measurements, still have a working network); null when it could not be
+         * built or a stop came, and the restart then closes the tunnel first, as a plain one. A reload or another
+         * selection meanwhile builds it again. Built instances it does not return are left in [discarded]: they are
+         * closed once the running core is, as closing a core drops the socket protector the newest one installed.
+         */
+        private suspend fun prepareRestart(deferRuleSets: Boolean, discarded: MutableList<ProxyInstance>): ProxyInstance? {
+            repeat(3) {
+                data.restartAgain = false
+                // The build reads the per-app keys now: an app list edit must see a start (SimpleHooks).
+                io.nekohasekai.sagernet.simple.SimpleHooks.onRestartBuilding()
+                val profile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy) ?: return null
+                val next = ProxyInstance(profile, this).also {
+                    it.deferRuleSets = deferRuleSets
+                    it.replacedApiPort = data.proxy?.apiPort ?: 0
+                }
+                discarded += next
+                // A Stop cancels it (stopRunner): the build may wait for downloads.
+                val job = CoroutineScope(Dispatchers.Main).launch {
+                    try {
+                        withContext(coreDispatcher) { next.init() }
+                    } catch (e: Throwable) {
+                        Logs.w("restart: next core not built, the tunnel closes first: ${e.readableMessage}")
+                    }
+                }
+                data.connectingJob = job
+                try {
+                    job.join()
+                } finally {
+                    if (data.connectingJob === job) data.connectingJob = null
+                }
+                if (!next.isInitialized() || data.stopRequested) return null
+                if (!data.restartAgain && next.profile.id == DataStore.selectedProxy) {
+                    discarded -= next
+                    return next
+                }
+            }
+            return null
+        }
+
         /**
          * A restart keeps the service, its notification and the receiver: the new core starts in place, so a switch
          * from the notification or a widget never needs another foreground-service start from the background.
          */
         fun stopRunner(restart: Boolean = false, msg: String? = null) {
-            DataStore.baseService = null
-            DataStore.vpnService = null
+            // A restart's running core keeps serving while the next one is built: its sockets still need protect().
+            if (!restart) {
+                // Crown (touch point 12): a stop of any kind ends the connection the system would restore.
+                io.nekohasekai.sagernet.simple.ServiceRestore.onStopRequested()
+                DataStore.baseService = null
+                DataStore.vpnService = null
+            }
 
             val serviceId = Integer.toHexString(System.identityHashCode(data))
             val proxy = data.proxy
@@ -407,7 +491,13 @@ class BaseService {
             )
             if (data.state == State.Stopping) {
                 // the old core now closes off the main thread, so a Stop can arrive in the middle of a restart
-                if (!restart) data.stopRequested = true
+                if (!restart) {
+                    data.stopRequested = true
+                    data.startRequested = false
+                    data.connectingJob?.cancel() // the build of the next core (prepareRestart)
+                } else {
+                    data.restartAgain = true
+                }
                 Logs.i(
                     "ServiceStopTrace serviceId=$serviceId proxyId=$proxyId " +
                         "stage=ignored-already-stopping"
@@ -417,6 +507,7 @@ class BaseService {
             this as Service
 
             data.stopRequested = false
+            data.startRequested = false
             data.changeState(State.Stopping)
             val originalMessage = msg
 
@@ -443,7 +534,8 @@ class BaseService {
                     data.connectingJob = null
                 }
 
-                var keepNotification = restart && data.notification != null
+                // A start that already came in keeps the notification too, so it needs no second startForeground.
+                val keepNotification = (restart || data.startRequested) && data.notification != null
                 if (keepNotification) {
                     try {
                         data.notification?.postNotificationTitle(getString(R.string.notification_switching))
@@ -460,16 +552,74 @@ class BaseService {
                     }
                 }
 
+                // An in-place restart builds the next core first and keeps the interface while it starts.
+                val discarded = ArrayList<ProxyInstance>()
+                var deferRuleSets: Boolean? = null
+                var next: ProxyInstance? = null
+                if (restart && keepNotification) {
+                    try {
+                        val consent = DeferredRuleSets.consume()
+                        deferRuleSets = consent
+                        next = prepareRestart(consent, discarded)
+                    } catch (error: Throwable) {
+                        recordCleanupFailure("next-build", error)
+                    }
+                }
+                DataStore.baseService = null
+                DataStore.vpnService = null
                 try {
-                    killProcesses()?.let { recordCleanupFailure("process-cleanup", it) }
+                    killProcesses(keepTun = next != null)?.let { recordCleanupFailure("process-cleanup", it) }
                 } catch (error: Throwable) {
                     recordCleanupFailure("process-cleanup-boundary", error)
                 }
+                // The old core's traffic counter wrote its last bytes as it stopped, after the next core read its
+                // profiles: their totals are read again, or the next counter would start below the stored ones.
+                next?.let { prepared ->
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val entities = prepared.trafficMap.values.flatten()
+                            val stored = SagerDatabase.proxyDao.getEntities(entities.map { it.id }.distinct())
+                                .associateBy { it.id }
+                            for (entity in entities) stored[entity.id]?.let {
+                                entity.rx = it.rx
+                                entity.tx = it.tx
+                            }
+                        }
+                    } catch (error: Throwable) {
+                        recordCleanupFailure("next-traffic", error)
+                    }
+                }
 
+                // A stop, reload or selection that came meanwhile: the built core is not what should run. A fresh
+                // start replaces the kept interface (or a stop closes it); nothing suspends after the last check.
+                while (true) {
+                    next?.takeIf { data.stopRequested || data.restartAgain || it.profile.id != DataStore.selectedProxy }
+                        ?.let {
+                            discarded += it
+                            next = null
+                        }
+                    if (discarded.isEmpty()) break
+                    for (instance in discarded) {
+                        try {
+                            withContext(coreDispatcher) { instance.close() }
+                        } catch (error: Throwable) {
+                            recordCleanupFailure("next-close", error)
+                        }
+                    }
+                    discarded.clear()
+                }
                 val stopInstead = restart && data.stopRequested
+                val startInstead = data.startRequested
                 data.stopRequested = false
-                if (stopInstead && keepNotification) {
-                    keepNotification = false
+                data.restartAgain = false
+                data.startRequested = false
+                val finishRestart = restart && !stopInstead
+                // A start asked for meanwhile runs in place: on the kept notification or on the one it put up itself.
+                val startInPlace = startInstead || (finishRestart && data.notification != null)
+
+                if (!startInPlace) {
+                    // Crown (touch point 10): nothing starts on the interface a restart kept
+                    releaseRetiredTun()
                     try {
                         data.notification?.destroy()
                     } catch (error: Throwable) {
@@ -477,10 +627,6 @@ class BaseService {
                     } finally {
                         data.notification = null
                     }
-                }
-                val finishRestart = restart && !stopInstead
-
-                if (!keepNotification) {
                     try {
                         if (data.closeReceiverRegistered) {
                             unregisterReceiver(data.receiver)
@@ -511,7 +657,8 @@ class BaseService {
                 }
                 Logs.i(
                     "ServiceStopTrace serviceId=$serviceId proxyId=$proxyId " +
-                        "stage=stopped restart=$restart hasCleanupError=${cleanupError != null}"
+                        "stage=stopped restart=$restart startInstead=$startInstead " +
+                        "hasCleanupError=${cleanupError != null}"
                 )
                 if (!finishRestart) {
                     DeferredRuleSets.serviceStopped()
@@ -520,13 +667,13 @@ class BaseService {
 
                 try {
                     when {
-                        keepNotification -> startProxy()
+                        startInPlace -> startProxy(next, deferRuleSets)
                         finishRestart -> startRunner()
                         else -> stopSelf() // stop the service if nothing has bound to it
                     }
                 } catch (error: Throwable) {
                     recordCleanupFailure("service-finish", error)
-                    if (keepNotification) {
+                    if (startInPlace) {
                         failRunner("${getString(R.string.service_failed)} ${error.readableMessage}")
                     }
                 }
@@ -539,6 +686,7 @@ class BaseService {
          * without the rule-sets when [ruleSets].
          */
         fun failRunner(message: String, dnsSettings: Boolean = false, geoSettings: Boolean = false, ruleSets: Boolean = false) {
+            io.nekohasekai.sagernet.simple.ServiceRestore.onStartFailed(this as Context, message)
             if (data.state != State.Stopping) {
                 DataStore.serviceError = message
                 DataStore.serviceErrorDns = dnsSettings
@@ -599,19 +747,54 @@ class BaseService {
         /** Always-on VPN starts the service by itself; without a profile it can only explain why nothing connects. */
         fun onNoProfile() {}
 
+        /**
+         * Crown (touch point 12): sticky while the user wants the connection; a restart by the system after the process
+         * died (a null intent) starts the selected profile again, or stops when that is not wanted or not possible.
+         */
         fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+            // Crown (touch point 21): no database, no start; the process stops without writing anything
+            if (DataGate.refuseStart(this as Service)) return Service.START_NOT_STICKY
             DataStore.baseService = this
+            val restore = io.nekohasekai.sagernet.simple.ServiceRestore
 
-            if (data.state != State.Stopped) return Service.START_NOT_STICKY
-            startProxy()
-            return Service.START_NOT_STICKY
+            val restart = restore.isRestart(intent) // the system's restart (null intent) or the restore watchdog's
+            if (restart && data.state == State.Stopped && !restore.onSystemRestart(this as Service)) {
+                restore.leaveForeground(this as Service) // nothing of the dead process may stay shown as connected
+                stopRunner(false, restore.takeReason())
+                return Service.START_NOT_STICKY
+            }
+            if (restart && data.state == State.Stopping && data.notification == null) {
+                // A second restore (the watchdog's after the system's) while that one stops: its foreground start too.
+                restore.leaveForeground(this as Service)
+                return Service.START_NOT_STICKY
+            }
+            // A start that comes while a stop is in progress ends that stop in a start (below), so it marks it wanted too.
+            if (!restart) restore.onStartRequested(this as Context, intent)
+            when (data.state) {
+                State.Stopped -> startProxy()
+                // startForeground now, as this start requires; the stop then ends in a start instead of stopSelf.
+                State.Stopping -> if (!restart) {
+                    if (data.notification == null) {
+                        val title = (this as Context).getString(R.string.notification_switching)
+                        data.notification = createNotification(title)
+                    }
+                    data.stopRequested = false
+                    data.startRequested = true
+                }
+
+                else -> {}
+            }
+            return restore.startResult()
         }
 
-        /** Starts the selected profile; the notification and the receiver of a restart are reused. */
-        fun startProxy() {
+        /**
+         * Starts the selected profile, or [prepared], the one a restart built already; the notification and the receiver
+         * of a restart are reused. [deferRuleSets]: the consent a restart has taken already.
+         */
+        fun startProxy(prepared: ProxyInstance? = null, deferRuleSets: Boolean? = null) {
             DataStore.baseService = this
             val data = data
-            val profile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
+            val profile = prepared?.profile ?: SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
             this as Context
             if (profile == null) { // gracefully shutdown: https://stackoverflow.com/q/47337857/2245107
                 if (data.notification == null) data.notification = createNotification("")
@@ -621,8 +804,9 @@ class BaseService {
             }
             PlatformNotifications.cancelAlwaysOnNoProfile(this)
 
-            val proxy = ProxyInstance(profile, this)
-            proxy.deferRuleSets = DeferredRuleSets.consume()
+            val proxy = prepared ?: ProxyInstance(profile, this).also {
+                it.deferRuleSets = deferRuleSets ?: DeferredRuleSets.consume()
+            }
             data.proxy = proxy
             BootReceiver.enabled = DataStore.rememberEnable
             if (!data.closeReceiverRegistered) {
@@ -676,12 +860,13 @@ class BaseService {
             data.connectingJob = CoroutineScope(Dispatchers.Main).launch {
                 try {
                     preInit()
-                    withContext(coreDispatcher) { proxy.init() }
+                    if (prepared == null) withContext(coreDispatcher) { proxy.init() }
                     DataStore.currentProfile = profile.id
                     DataStore.runningProfiles = proxy.config.involvedProfileIds.map { it.toString() }
                     DataStore.runningRouteId = proxy.routeId
 
                     withContext(coreDispatcher) { startProcesses() }
+                    releaseRetiredTun() // a config without a tun inbound never replaces it
                     io.nekohasekai.sagernet.simple.SimpleHooks.onServiceStarted()
                     data.changeState(State.Connected)
                     runCatching { watchWifiRules(proxy) }.onFailure { Logs.w(it) }

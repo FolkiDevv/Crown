@@ -5,7 +5,12 @@
     <string name="simple_nav_settings">Настройки</string>
     <string name="simple_servers_empty">Серверов пока нет.</string>
     <string name="simple_settings_classic">Классический интерфейс</string>
-    <string name="simple_settings_classic_summary">Все функции и настройки полного приложения. Вернуться можно из его меню.</string>
+    <string name="simple_settings_classic_summary">Только по указанию поддержки. При следующем запуске снова откроется новый интерфейс.</string>
+    <string name="simple_classic_warning_title">Открыть классический интерфейс?</string>
+    <string name="simple_classic_warning_text">Пользуйтесь классическим интерфейсом, только если об этом прямо попросила поддержка. Изменение настроек в нём может окончательно сломать новый интерфейс: подключение, режимы и серверы перестанут работать как надо.
+
+Выбор не запоминается: при следующем запуске откроется новый интерфейс.</string>
+    <string name="simple_classic_warning_open">Всё равно открыть</string>
     <string name="simple_switch_to_new">Новый интерфейс</string>
 
     <string name="simple_ok">ОК</string>
@@ -168,15 +173,15 @@
     </plurals>
     <string name="simple_offer_later">Не сейчас</string>
 
-    <!-- Ссылка из браузера или другого приложения: добавляется только после подтверждения -->
+    <!-- Ссылка, «Поделиться» или файл из браузера или другого приложения: добавляется только после подтверждения -->
     <string name="simple_link_confirm_subscription_title">Добавить подписку?</string>
-    <string name="simple_link_confirm_subscription">Ссылка из другого приложения добавляет подписку с сайта %1$s. Добавляйте, только если доверяете её источнику.</string>
+    <string name="simple_link_confirm_subscription">Другое приложение просит добавить подписку с сайта %1$s. Добавляйте, только если доверяете её источнику.</string>
     <string name="simple_link_confirm_servers_title">Добавить серверы?</string>
     <plurals name="simple_link_confirm_servers">
-        <item quantity="one">Ссылка из другого приложения добавляет %d сервер. Добавляйте, только если доверяете её источнику.</item>
-        <item quantity="few">Ссылка из другого приложения добавляет %d сервера. Добавляйте, только если доверяете её источнику.</item>
-        <item quantity="many">Ссылка из другого приложения добавляет %d серверов. Добавляйте, только если доверяете её источнику.</item>
-        <item quantity="other">Ссылка из другого приложения добавляет %d сервера. Добавляйте, только если доверяете её источнику.</item>
+        <item quantity="one">Другое приложение просит добавить %d сервер. Добавляйте, только если доверяете её источнику.</item>
+        <item quantity="few">Другое приложение просит добавить %d сервера. Добавляйте, только если доверяете её источнику.</item>
+        <item quantity="many">Другое приложение просит добавить %d серверов. Добавляйте, только если доверяете её источнику.</item>
+        <item quantity="other">Другое приложение просит добавить %d сервера. Добавляйте, только если доверяете её источнику.</item>
     </plurals>
 
     <!-- Первый запуск: работа без оптимизации батареи -->
@@ -278,10 +283,6 @@
     <string name="simple_update_check_summary">Показывать уведомление, когда выходит новая версия</string>
     <string name="simple_update_beta">Предварительные версии</string>
     <string name="simple_update_beta_summary">Также предлагать тестовые версии при проверке обновлений</string>
-    <string name="simple_hint_classic_title">Это новый интерфейс Throne</string>
-    <string name="simple_hint_classic_text">Классический никуда не делся: «Настройки» › «Классический интерфейс».</string>
-    <string name="simple_hint_classic_open">Открыть настройки</string>
-    <string name="simple_hint_classic_close">Понятно</string>
     <string name="simple_server_whitelist">Сервер для белых списков</string>
     <string name="simple_server_working">Работают в этой сети: %1$d из %2$d</string>
     <string name="simple_wl_zone_title">Вы вне зоны белых списков</string>
@@ -532,4 +533,62 @@
     <string name="simple_server_test_busy">Проверка уже идёт</string>
     <string name="simple_share_no_link">У этого сервера нет ссылки, которой можно поделиться</string>
     <string name="simple_change_failed">Не удалось сохранить изменение</string>
+    <!-- «Постоянный VPN» (keep-tunnel-during-in-place-restart) -->
+    <string name="simple_settings_always_on">Постоянный VPN</string>
+    <string name="simple_settings_always_on_off">Выключен. Включите для Crown «Постоянный VPN» и «Блокировать соединения без VPN» в настройках Android: тогда приложения не выйдут в сеть мимо VPN, даже пока он переподключается. Приложения без VPN тогда останутся без интернета</string>
+    <string name="simple_settings_always_on_on">Включён, но соединения без VPN не блокируются: пока VPN переподключается, приложения могут выйти в сеть напрямую. Включите «Блокировать соединения без VPN»; приложения без VPN тогда останутся без интернета</string>
+    <string name="simple_settings_always_on_lockdown">Включён, соединения без VPN блокируются</string>
+    <string name="simple_settings_always_on_unknown">Включите для Crown «Постоянный VPN» и «Блокировать соединения без VPN» в настройках Android, чтобы приложения не выходили в сеть мимо VPN. Приложения без VPN тогда останутся без интернета</string>
+    <string name="simple_repair_always_on_title">Без трафика мимо VPN</string>
+    <string name="simple_repair_always_on_text">Пока Crown переключает сервер или переподключается, приложения могут на мгновение выйти в сеть напрямую. Чтобы этого не было, включите для Crown «Постоянный VPN» и «Блокировать соединения без VPN» в настройках VPN. Приложения без VPN тогда останутся без интернета.</string>
+    <string name="simple_restore_lost_title">VPN отключился неожиданно</string>
+    <string name="simple_restore_lost_text">Соединение прервалось и не восстановилось само. Приложения выходят в сеть напрямую, без VPN.</string>
+    <string name="simple_restore_failed_title">VPN не переподключился</string>
+    <string name="simple_restore_gave_up_title">VPN остановлен после сбоя</string>
+    <string name="simple_restore_gave_up_text">Соединение сбоило 3 раза за 10 минут, поэтому Crown больше не перезапускает его. Приложения выходят в сеть напрямую, без VPN.</string>
+    <string name="simple_restore_consent_title">VPN не восстановлен</string>
+    <string name="simple_restore_consent_text">Разрешение на VPN отозвано, или его заняло другое VPN-приложение. Приложения выходят в сеть напрямую, без VPN.</string>
+    <string name="simple_restore_connect">Подключить</string>
+    <!-- restrict-exported-vpn-controls: other apps, legacy shortcuts -->
+    <string name="simple_external_control">Разрешить управление VPN другим приложениям</string>
+    <string name="simple_external_control_summary">Для приложений автоматизации вроде Tasker. Пока включено, любое приложение на этом устройстве может включать и выключать VPN и менять сервер</string>
+    <string name="simple_shortcut_server_missing">Этого сервера больше нет</string>
+    <string name="simple_shortcut_confirm_connect">Включить VPN?</string>
+    <string name="simple_shortcut_confirm_connect_to">Включить VPN через «%1$s»?</string>
+    <string name="simple_shortcut_confirm_disconnect">Выключить VPN?</string>
+    <string name="simple_shortcut_confirm_switch">Переключить VPN на «%1$s»?</string>
+    <string name="simple_shortcut_state_changed">VPN за это время изменился, ничего не сделано. Нажмите ярлык ещё раз</string>
+    <string name="simple_crash_vpn_title">Служба VPN остановилась из-за ошибки</string>
+    <string name="simple_crash_app_title">Crown остановился из-за ошибки</string>
+    <string name="simple_crash_service_title">Фоновый процесс Crown остановился из-за ошибки</string>
+    <string name="simple_crash_notification_text">Нажмите, чтобы отправить журнал разработчикам.</string>
+    <string name="simple_crash_prompt_text">В прошлый раз Crown неожиданно закрылся. Отправить журнал разработчикам, чтобы они исправили ошибку?</string>
+    <string name="simple_crash_prompt_service_text">Отправить журнал разработчикам, чтобы они исправили ошибку?</string>
+    <string name="simple_crash_send">Отправить журнал</string>
+    <string name="simple_crash_dismiss">Не отправлять</string>
+
+    <!-- Экран и уведомление об ошибке данных (stop-wiping-database-on-open-error) -->
+    <string name="simple_data_error_title">Не удалось открыть данные</string>
+    <string name="simple_data_error_kept">Crown не смог открыть файл с подписками, серверами и настройками. Ничего не удалено: файл остаётся на устройстве как есть.</string>
+    <string name="simple_data_error_newer">Файл записан более новой версией Crown. Чтобы им пользоваться, установите эту версию снова.</string>
+    <string name="simple_data_error_space">На устройстве закончилось место. Освободите место и нажмите «Повторить».</string>
+    <string name="simple_data_error_corrupt">Файл повреждён, а сделать его копию не удалось, поэтому он оставлен как есть. Освободите место и нажмите «Повторить» или сохраните файл для поддержки.</string>
+    <string name="simple_data_error_other">Нажмите «Повторить». Если не поможет, перезагрузите устройство или сохраните файл для поддержки.</string>
+    <string name="simple_data_error_detail">Причина: %1$s</string>
+    <string name="simple_data_error_retry">Повторить</string>
+    <string name="simple_data_error_retry_failed">Открыть данные по-прежнему не удаётся.</string>
+    <string name="simple_data_error_save">Сохранить файл данных</string>
+    <string name="simple_data_save_no_picker">На устройстве нет приложения, чтобы выбрать, куда сохранить или откуда открыть файл.</string>
+    <string name="simple_data_save_nothing">Сохранять нечего: файла нет.</string>
+    <string name="simple_data_saved">Файл сохранён.</string>
+    <string name="simple_data_save_failed">Не удалось сохранить файл: %1$s</string>
+    <string name="simple_data_save_private">В сохранённом файле — ваши ссылки подписок и ключи серверов. Передавайте его только тем, кому доверяете, и не выкладывайте в общий чат.</string>
+    <string name="simple_data_not_backup">Это не резервная копия Crown (файл .thrbackup).</string>
+    <string name="simple_data_rebuilt_title">Данные были повреждены</string>
+    <string name="simple_data_rebuilt_text">Файл с подписками, серверами и настройками оказался повреждён, и Crown начал с пустыми данными. Копия повреждённого файла сохранена. Если у вас есть резервная копия (файл .thrbackup), восстановите её.</string>
+    <string name="simple_data_rebuilt_restore">Восстановить из резервной копии</string>
+    <string name="simple_data_rebuilt_save">Сохранить повреждённый файл</string>
+    <string name="simple_data_rebuilt_dismiss">Понятно</string>
+    <string name="simple_data_notice_title">Crown не смог открыть свои данные</string>
+    <string name="simple_data_notice_text">VPN не запущен. Откройте Crown, чтобы узнать, что случилось.</string>
 </resources>

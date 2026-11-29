@@ -85,11 +85,13 @@ import androidx.window.core.layout.WindowWidthSizeClass
 import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
+import io.nekohasekai.sagernet.bg.VpnAuthClient
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepo
 import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.simple.add.AddActions
+import io.nekohasekai.sagernet.simple.data.DataGate
 import io.nekohasekai.sagernet.simple.add.AddBusyDialog
 import io.nekohasekai.sagernet.simple.add.AddEvent
 import io.nekohasekai.sagernet.simple.add.AddResultDialog
@@ -120,7 +122,6 @@ import io.nekohasekai.sagernet.simple.servers.ServersEvent
 import io.nekohasekai.sagernet.simple.servers.ServersScreen
 import io.nekohasekai.sagernet.simple.servers.ServersViewModel
 import io.nekohasekai.sagernet.simple.settings.SettingsActions
-import io.nekohasekai.sagernet.simple.settings.ClassicHintCard
 import io.nekohasekai.sagernet.simple.settings.ClassicScreen
 import io.nekohasekai.sagernet.simple.settings.ClassicVisit
 import io.nekohasekai.sagernet.simple.settings.SettingsScreen
@@ -136,11 +137,14 @@ import io.nekohasekai.sagernet.ui.AppManagerActivity
 import io.nekohasekai.sagernet.ui.GroupSettingsActivity
 import io.nekohasekai.sagernet.ui.MainActivity
 import io.nekohasekai.sagernet.ui.ScannerActivity
+import io.nekohasekai.sagernet.ui.VpnAuthActivity
 import io.nekohasekai.sagernet.ui.VpnRequestActivity
 import io.nekohasekai.sagernet.ui.profile.ProfileSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.profileSettingsIntent
 import io.nekohasekai.sagernet.update.UpdateActivity
+import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import io.nekohasekai.sagernet.utils.BatteryOptimizations
+import io.nekohasekai.sagernet.utils.Theme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -154,8 +158,8 @@ import kotlinx.coroutines.withContext
  * Batch 2: the home section (connect button with its status, server and mode cards, problem banner).
  * Batch 4: adding servers (clipboard, QR, link, file; links, files and shares opened from other apps) and the
  * clipboard offer when the interface opens.
- * Batch 10: the whole settings section with the advanced mode (classic screens through [ClassicVisit]) and the
- * once-only hint after an upgrade on the way back to the classic interface.
+ * Batch 10: the whole settings section with the advanced mode (classic screens through [ClassicVisit]); the switch to
+ * the classic interface sits in the advanced mode behind a warning and is not remembered.
  * Batch 7: «Починка» (RepairScreen) over the sections, from the settings' top button and the home banner.
  * Batch 11: home and «Серверы» side by side (ListDetailPaneScaffold) on a wide window that is not low, and the D-pad
  * (Android TV): a focus ring on every control and the focus on the main control of a screen as it opens (Focus.kt).
@@ -200,6 +204,9 @@ class SimpleActivity : AppCompatActivity() {
     /** The battery-optimization prompt is open ([askBattery]); a rotation keeps it. */
     private val batteryPrompt = mutableStateOf(false)
 
+    /** The question whether to send the log of a crash of this process (CrashReport); the marker keeps it. */
+    private val crashPrompt = mutableStateOf<CrashReport.Prompt?>(null)
+
     /** A screen this activity opened itself is in front (system settings, a classic screen, the scanner...). */
     private var ownLaunch = false
 
@@ -208,11 +215,23 @@ class SimpleActivity : AppCompatActivity() {
 
     /** «Открыть файл»: any file; a backup goes to the stock restore, the rest to the import. */
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(::openFile)
+        uri?.let { add.openFile(it) }
+    }
+
+    /** The QR scanner returns the texts of its codes here; scanned by the user, they are added without a question. */
+    private val scan = registerForActivityResult(ScannerActivity.Scan()) { texts ->
+        texts?.let(add::importTexts)
     }
 
     /** The clipboard is looked at once each time the interface comes to the front, when its window has the focus. */
     private var clipboardCheck = false
+
+    // As ThemedActivity: the night mode AppCompat holds is resolved again (the system's may have changed) before it
+    // derives this activity's configuration, which SimpleTheme reads for "follow the system".
+    override fun attachBaseContext(newBase: Context) {
+        Theme.applyNightTheme()
+        super.attachBaseContext(newBase)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -226,6 +245,9 @@ class SimpleActivity : AppCompatActivity() {
             openAnnouncement(intent)
             openProvider(intent)
         }
+        // The data was damaged and rebuilt (stop-wiping-database-on-open-error): said once, with the restore, also
+        // when a restore after process death recreates this screen.
+        DataGate.showRebuiltNotice(this)
         setContent {
             SimpleTheme {
                 SimpleApp(
@@ -246,7 +268,10 @@ class SimpleActivity : AppCompatActivity() {
                     requestedSection = requestedSection.value,
                     onSectionShown = { requestedSection.value = null },
                 )
-                if (batteryPrompt.value) {
+                val crash = crashPrompt.value
+                if (crash != null) {
+                    CrashPromptDialog(crash, onSend = { answerCrash(true) }, onDismiss = { answerCrash(false) })
+                } else if (batteryPrompt.value) {
                     BatteryPromptDialog(onAllow = ::allowBackground, onLater = { batteryPrompt.value = false })
                 }
             }
@@ -255,6 +280,17 @@ class SimpleActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 repair.consentRequests.collect { askRepairConsent() }
+            }
+        }
+        // A VPN sign-in (OpenVPN, OpenConnect) the connection waits for opens over the interface, as in classic
+        // (MainActivity.promptVpnSignIn): the service posts its notification silently while this screen is in front.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                VpnAuthClient.state.collect {
+                    val challenge = VpnAuthClient.unprompted() ?: return@collect
+                    VpnAuthClient.markPrompted(challenge)
+                    startActivity(VpnAuthActivity.intent(this@SimpleActivity, challenge.tag))
+                }
             }
         }
         lifecycleScope.launch {
@@ -266,8 +302,9 @@ class SimpleActivity : AppCompatActivity() {
                             modes.syncGroups()
                             home.refreshServer()
                             modes.refresh()
-                            // The new servers get their delay (and country by exit IP) without waiting for the next round.
-                            servers.reload(thenTest = true)
+                            // The new servers get their delay (and country by exit IP) without waiting for the next round,
+                            // whichever section is shown: the user asked for them.
+                            servers.testAdded()
                             // The import may have switched automatic subscription updates on (never set before).
                             settings.refresh()
                             // Its provider may have sent an announcement or a warning with the first download.
@@ -310,6 +347,11 @@ class SimpleActivity : AppCompatActivity() {
         outState.putBoolean(STATE_BATTERY_PROMPT, batteryPrompt.value)
         // Called before onStop below Android 9: count the leaving already, so a process killed meanwhile keeps it.
         outState.putBoolean(STATE_LEFT_APP, leftApp || leaving())
+    }
+
+    private fun answerCrash(send: Boolean) {
+        crashPrompt.value = null
+        CrashReport.answered(this, send)
     }
 
     /** Every launch goes through here (startActivity too, and the activity result launchers). */
@@ -378,6 +420,9 @@ class SimpleActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Each start, also after a recreation: a crash while this activity lived is asked about too (notifications off),
+        // and a question a notification took meanwhile goes away. It ends only with an answer.
+        crashPrompt.value = CrashReport.onInterfaceOpen(this)
         home.setForeground(true)
         modes.refresh()
         // Groups added meanwhile in :bg (a subscription added in the classic interface) join the «Авто» selectors.
@@ -441,23 +486,29 @@ class SimpleActivity : AppCompatActivity() {
     // ------------------------------------------------------------------------------------------------ adding
 
     /**
-     * VIEW links and files, SEND texts and streams, and the QR scanner's texts, as MainActivity took them before
-     * batch 4 — now without the classic choice dialogs.
+     * VIEW links and files, SEND texts and streams, as MainActivity took them before batch 4 — now without the classic
+     * choice dialogs. They come from a browser or another app: a subscription or servers are added only after the user
+     * confirms them. The QR scanner's texts come here only from the app itself ([SimpleUi.isOwn]): the scanner of the
+     * launcher shortcut. Reopened from Recents (this activity may have become the task's root), nothing is imported again.
      */
     private fun handleImportIntent(intent: Intent?) {
         intent ?: return
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        intent.getStringExtra(SimpleUi.EXTRA_UNREADABLE_FILE)?.let {
+            if (SimpleUi.isOwn(intent)) add.fileUnreadable(it)
+            return
+        }
         intent.getStringArrayListExtra(MainActivity.EXTRA_IMPORT_TEXTS)?.let {
-            add.importTexts(it)
+            if (SimpleUi.isOwn(intent)) add.importTexts(it)
             return
         }
         when (intent.action) {
             Intent.ACTION_VIEW -> {
                 val uri = intent.data ?: return
                 val scheme = uri.scheme?.lowercase()
-                // A link from a browser or another app adds only after the user confirms it (a page must not add a
-                // subscription unasked); a file is opened by the user's own choice.
+                // A file opened from a file manager is sent by another app too: what it would add is confirmed alike.
                 if (scheme == "content" || scheme == "file") {
-                    openFile(uri)
+                    add.openFile(uri, external = true)
                 } else {
                     CrownLinks.viewLink(uri.toString())?.let { add.importText(it, external = true) }
                 }
@@ -467,7 +518,7 @@ class SimpleActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                 if (stream != null) {
-                    openFile(stream)
+                    add.openFile(stream, external = true)
                 } else {
                     intent.getStringExtra(Intent.EXTRA_TEXT)?.let { add.importText(it, external = true) }
                 }
@@ -475,22 +526,21 @@ class SimpleActivity : AppCompatActivity() {
         }
     }
 
-    /** A file opened here or from another app: AddViewModel tells a backup from a configuration (design.md D4). */
-    private fun openFile(uri: Uri) = add.openFile(uri)
-
     /**
      * A backup: MainActivity takes it as a VIEW of the file, like one opened from a file manager, and BackupEntry.open
-     * there brings up the stock restore (Tools › Backup). The classic flag on this very intent keeps the redirect from
-     * sending it back here.
+     * there brings up the stock restore (Tools › Backup). The classic flag on this very intent, sent by the app itself,
+     * keeps the redirect from sending it back here.
      */
     private fun openBackup(uri: Uri) {
         try {
             startActivity(
-                Intent(this, MainActivity::class.java)
-                    .setAction(Intent.ACTION_VIEW)
-                    .setData(uri)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    .putExtra(SimpleUi.EXTRA_OPEN_CLASSIC, true)
+                SimpleUi.markOwn(
+                    Intent(this, MainActivity::class.java)
+                        .setAction(Intent.ACTION_VIEW)
+                        .setData(uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        .putExtra(SimpleUi.EXTRA_OPEN_CLASSIC, true)
+                )
             )
         } catch (e: ActivityNotFoundException) {
             Logs.w(e)
@@ -503,8 +553,7 @@ class SimpleActivity : AppCompatActivity() {
 
     private fun openScanner() {
         try {
-            // It hands the codes to MainActivity (EXTRA_IMPORT_TEXTS), which hands them on here.
-            startActivity(Intent(this, ScannerActivity::class.java))
+            scan.launch(Unit)
         } catch (e: ActivityNotFoundException) {
             Logs.w(e)
         }
@@ -522,9 +571,11 @@ class SimpleActivity : AppCompatActivity() {
     /** A routing profile link: the classic interface imports it, for this visit (the choice of interface stays). */
     private fun openClassicImport(text: String) {
         startActivity(
-            Intent(this, MainActivity::class.java)
-                .putExtra(SimpleUi.EXTRA_OPEN_CLASSIC, true)
-                .putStringArrayListExtra(MainActivity.EXTRA_IMPORT_TEXTS, arrayListOf(text))
+            SimpleUi.markOwn(
+                Intent(this, MainActivity::class.java)
+                    .putExtra(SimpleUi.EXTRA_OPEN_CLASSIC, true)
+                    .putExtra(SimpleUi.EXTRA_ROUTE_LINK, text)
+            )
         )
     }
 
@@ -925,8 +976,6 @@ fun SimpleApp(
                 HomeSection(
                     home,
                     modes,
-                    settings,
-                    openSettings = { section = SimpleSection.SETTINGS },
                     HomeActions(
                         requestStart = requestStart,
                         openServers = { section = SimpleSection.SERVERS },
@@ -1020,8 +1069,6 @@ private fun Notice.resolve(context: Context): String =
 private fun HomeSection(
     home: HomeViewModel,
     modes: ModesViewModel,
-    settings: SettingsViewModel,
-    openSettings: () -> Unit,
     actions: HomeActions,
     snackbar: SnackbarHostState,
     /** A remote starts on the connect button as the section opens. */
@@ -1034,7 +1081,6 @@ private fun HomeSection(
     val state by home.state.collectAsStateWithLifecycle()
     val noticesState by notices.state.collectAsStateWithLifecycle()
     val modesState by modes.state.collectAsStateWithLifecycle()
-    val settingsState by settings.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(home) {
         home.messages.collect { snackbar.showSnackbar(context.getString(it)) }
@@ -1052,24 +1098,6 @@ private fun HomeSection(
                 state = state,
                 modeCard = modesState.card,
                 actions = actions,
-                // After an upgrade, once: the classic interface is in the settings (simple-ui "Подсказка после обновления").
-                // Shown in the scrolling content, so on a low window it does not take the room of the button.
-                hint = if (settingsState.classicHint) {
-                    { hintModifier ->
-                        ClassicHintCard(
-                            onOpenSettings = {
-                                settings.closeClassicHint()
-                                openSettings()
-                            },
-                            onClose = settings::closeClassicHint,
-                            modifier = hintModifier,
-                        )
-                    }
-                } else {
-                    null
-                },
-                // Closing the hint takes its focused button away: a remote goes back to the connect button.
-                focusKey = settingsState.classicHint,
                 onToggle = { home.toggle(actions.requestStart) },
                 onDismissProblem = home::dismissProblem,
                 onLeaveWhitelists = { mode ->
@@ -1138,8 +1166,25 @@ private fun ServersSection(
             }
         }
     }
-    // Opening the section reads the list again and starts the background delay check (simple-ui 5.3).
-    LaunchedEffect(servers) { servers.opened() }
+    // Shown (composed while the activity is started), the section reads the list again and runs its background checks;
+    // hidden, its own check stops after a few seconds (simple-ui "Фоновая проверка серверов"). A rotation hides and
+    // shows it again at once.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(servers, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> servers.shown(true)
+                Lifecycle.Event.ON_STOP -> servers.shown(false)
+                else -> Unit
+            }
+        }
+        // Brought up to the current state at once: ON_START comes now if the activity is started.
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            servers.shown(false)
+        }
+    }
     SectionScaffold(
         SimpleSection.SERVERS,
         snackbar.takeIf { showSnackbar },
@@ -1180,6 +1225,7 @@ private fun ServersSection(
                     )
                 },
                 announce = announce,
+                serverShown = servers::serverShown,
             ),
             modifier = modifier,
             focus = focus,
@@ -1224,6 +1270,7 @@ private fun SettingsSection(
     val state by modes.state.collectAsStateWithLifecycle()
     val settingsState by settings.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     LaunchedEffect(modes) {
         modes.messages.collect { snackbar.showSnackbar(context.getString(it)) }
     }
@@ -1241,9 +1288,15 @@ private fun SettingsSection(
                 setAdvanced = settings::setAdvanced,
                 setUpdateCheck = settings::setUpdateCheck,
                 setBetaUpdates = settings::setBetaUpdates,
+                setExternalControl = settings::setExternalControl,
                 openClassicScreen = openClassicScreen,
                 openClassic = onOpenClassic,
                 openRepair = openRepair,
+                openVpnSettings = {
+                    if (!AlwaysOnVpn.openSettings(context)) {
+                        scope.launch { snackbar.showSnackbar(context.getString(R.string.vpn_settings_missing)) }
+                    }
+                },
                 checkUpdates = if (BuildConfig.IN_APP_UPDATER) {
                     { UpdateActivity.start(context) }
                 } else {
@@ -1273,6 +1326,25 @@ private fun BatteryPromptDialog(onAllow: () -> Unit, onLater: () -> Unit) {
         },
         dismissButton = {
             TextButton(onClick = onLater, modifier = button) { Text(stringResource(R.string.simple_offer_later)) }
+        },
+    )
+}
+
+/** A crash of the app closed it last time: send the log (CrashReport). */
+@Composable
+private fun CrashPromptDialog(prompt: CrashReport.Prompt, onSend: () -> Unit, onDismiss: () -> Unit) {
+    val button = Modifier.focusRing(FocusShapes.Pill)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(prompt.title)) },
+        text = { Text(stringResource(prompt.text)) },
+        confirmButton = {
+            TextButton(onClick = onSend, modifier = button.focusWhenShown()) {
+                Text(stringResource(R.string.simple_crash_send))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = button) { Text(stringResource(R.string.simple_crash_dismiss)) }
         },
     )
 }

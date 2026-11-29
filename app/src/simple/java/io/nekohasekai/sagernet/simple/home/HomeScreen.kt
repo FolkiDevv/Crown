@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.simple.FocusShapes
+import io.nekohasekai.sagernet.simple.ServiceRestore
 import io.nekohasekai.sagernet.simple.focusRing
 import io.nekohasekai.sagernet.simple.focusWhenShown
 import io.nekohasekai.sagernet.simple.unavailable
@@ -108,9 +109,9 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     /** A remote (D-pad) starts on the connect button, or the first way to add, as the section opens. */
     focus: Boolean = true,
-    /** It moves to the connect button again each time this changes (the hint above it closed). */
+    /** It moves to the connect button again each time this changes (a notice above it closed). */
     focusKey: Any? = null,
-    /** A notice at the top of the scrolling content (the hint after an upgrade), given the width of the cards. */
+    /** A notice at the top of the scrolling content, given the width of the cards. */
     hint: (@Composable (Modifier) -> Unit)? = null,
     /** The whitelist card's «Авто» or «Умный»: the traffic mode to switch to. */
     onLeaveWhitelists: (TrafficMode) -> Unit = {},
@@ -601,6 +602,9 @@ private fun ProblemBanner(problem: HomeProblem, onRepair: () -> Unit, onDismiss:
         is HomeProblem.ConnectionLost -> R.string.simple_problem_lost_title to R.string.simple_problem_lost_text
         HomeProblem.ServerNotResponding -> R.string.simple_problem_server_title to R.string.simple_problem_server_text
     }
+    // A restore that gave up says why (as the classic interface does); other details stay for «Починка».
+    val context = LocalContext.current
+    val reason = (problem as? HomeProblem.ConnectionLost)?.detail?.takeIf { ServiceRestore.isReason(context, it) }
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(
@@ -617,7 +621,7 @@ private fun ProblemBanner(problem: HomeProblem, onRepair: () -> Unit, onDismiss:
             ) {
                 Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(2.dp))
-                Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
+                Text(reason ?: stringResource(text), style = MaterialTheme.typography.bodyMedium)
             }
             IconButton(onClick = onDismiss, modifier = Modifier.focusRing(FocusShapes.Pill, outset = (-3).dp)) {
                 Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.simple_problem_dismiss))

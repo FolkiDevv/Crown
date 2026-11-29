@@ -34,6 +34,7 @@ import io.nekohasekai.sagernet.aidl.SpeedDisplayData
 import io.nekohasekai.sagernet.aidl.TrafficDataBatch
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.bg.SagerConnection
+import io.nekohasekai.sagernet.bg.VpnAuthClient
 import io.nekohasekai.sagernet.bg.test.TestSpec
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.SettingsRegistry
@@ -47,8 +48,11 @@ import io.nekohasekai.sagernet.ktx.launchCustomTab
 import io.nekohasekai.sagernet.ktx.onMainDispatcher
 import io.nekohasekai.sagernet.database.SettingsMapper
 import io.nekohasekai.sagernet.outbound.`import`.ProfileImport
+import io.nekohasekai.sagernet.simple.CrashReport
 import io.nekohasekai.sagernet.simple.SimpleUi
 import io.nekohasekai.sagernet.simple.add.CrownLinks
+import io.nekohasekai.sagernet.simple.data.DataGate
+import io.nekohasekai.sagernet.ui.profiles.ProfileTests
 import io.nekohasekai.sagernet.ui.route.RouteImports
 import io.nekohasekai.sagernet.ui.settings.DnsSettingsFragment
 import io.nekohasekai.sagernet.ui.settings.XrayGeoSettingsFragment
@@ -63,11 +67,14 @@ import io.nekohasekai.sagernet.utils.PlatformNotifications
 import io.nekohasekai.sagernet.utils.Theme
 import io.nekohasekai.sagernet.utils.WifiStateAccess
 import io.nekohasekai.sagernet.widget.bars
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.drawerlayout.widget.DrawerLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.nekohasekai.sagernet.ktx.closeNavigation
+import io.nekohasekai.sagernet.ktx.openNavigation
 
 class MainActivity : ThemedActivity(),
     SagerConnection.Callback,
@@ -75,7 +82,10 @@ class MainActivity : ThemedActivity(),
     NavigationView.OnNavigationItemSelectedListener {
 
     companion object {
-        /** Texts to import (the QR scanner): URLs and deep links one by one, the rest as one import. */
+        /**
+         * Texts to import (the QR scanner): URLs and deep links one by one, the rest as one import. crown: taken only
+         * from an intent the app sent itself (SimpleUi.isOwn): the launcher shortcut's scanner, the simple UI.
+         */
         const val EXTRA_IMPORT_TEXTS = "importTexts"
     }
 
@@ -85,16 +95,25 @@ class MainActivity : ThemedActivity(),
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (SimpleUi.redirect(this)) return
+        if (SimpleUi.redirect(this, restored = savedInstanceState != null)) return
+        // Crown (touch point 21): the data was damaged and rebuilt: say so once, offer the restore of a backup
+        DataGate.showRebuiltNotice(this)
         MessageStore.setCurrentActivity(this)
         val animateInitialControls = savedInstanceState == null
 
         binding = LayoutMainBinding.inflate(layoutInflater)
         binding.fab.initProgress(binding.fabProgress)
-        // White theme: a dark FAB with a light icon (white on white is unreadable)
-        if (Theme.isWhiteTheme()) {
+        // White theme: a dark FAB with a light icon, as white on white is unreadable. Black and White at night: a
+        // lighter grey, since their primary hardly shows on the night background (OLED White's is black on black).
+        val fabTint = when {
+            Theme.isWhiteTheme() -> R.color.color_white_theme_fab
+            themeResId == R.style.Theme_SagerNet_White_Night ||
+                (themeResId == R.style.Theme_SagerNet_Black && Theme.usingNightMode()) -> R.color.material_grey_700
+            else -> null
+        }
+        if (fabTint != null) {
             binding.fab.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                ContextCompat.getColor(this, R.color.color_white_theme_fab)
+                ContextCompat.getColor(this, fabTint)
             )
         }
         if (themeResId !in intArrayOf(
@@ -244,10 +263,19 @@ class MainActivity : ThemedActivity(),
         handleImportIntent(intent)
     }
 
-    /** VIEW links and files, SEND streams and texts, and the texts of the QR scanner ([EXTRA_IMPORT_TEXTS]). */
+    /**
+     * VIEW links and files, SEND streams and texts, and the texts of the QR scanner ([EXTRA_IMPORT_TEXTS]). crown: all
+     * but the scanner's come from another app, and the profiles they would add are confirmed first; an intent reopened
+     * from Recents imports nothing again.
+     */
     private fun handleImportIntent(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         intent.getStringArrayListExtra(EXTRA_IMPORT_TEXTS)?.let {
-            SubscribeFlows.importTexts(this, it)
+            if (SimpleUi.isOwn(intent)) SubscribeFlows.importTexts(this, it)
+            return
+        }
+        intent.getStringExtra(SimpleUi.EXTRA_ROUTE_LINK)?.let {
+            if (SimpleUi.isOwn(intent)) importRouteLink(it)
             return
         }
         when (intent.action) {
@@ -258,7 +286,7 @@ class MainActivity : ThemedActivity(),
                 if (stream != null) {
                     openFile(stream)
                 } else {
-                    intent.getStringExtra(Intent.EXTRA_TEXT)?.let { SubscribeFlows.importText(this, it) }
+                    intent.getStringExtra(Intent.EXTRA_TEXT)?.let { SubscribeFlows.importText(this, it, external = true) }
                 }
             }
         }
@@ -274,16 +302,17 @@ class MainActivity : ThemedActivity(),
         val link = uri.toString()
         if (SubscribeFlows.subscribeLink(link) != null) displayFragmentWithId(R.id.nav_group)
         if (scheme == "clash" || scheme == "throne" && !uri.host.equals("add", ignoreCase = true)) {
-            SubscribeFlows.importText(this, link)
+            SubscribeFlows.importText(this, link, external = true)
         } else {
-            runOnDefaultDispatcher { importProfile(uri) }
+            runOnDefaultDispatcher { importProfile(link) }
         }
     }
 
+    /** A file opened or shared from another app: a backup goes to the restore, the rest is imported once confirmed. */
     private fun openFile(uri: Uri) {
         // Sniffing the backup magic may read a cloud file over the network.
         runOnDefaultDispatcher {
-            if (!BackupEntry.open(this@MainActivity, uri)) SubscribeFlows.importUri(this@MainActivity, uri)
+            if (!BackupEntry.open(this@MainActivity, uri)) SubscribeFlows.importUri(this@MainActivity, uri, external = true)
         }
     }
 
@@ -305,15 +334,22 @@ class MainActivity : ThemedActivity(),
         return connection.service!!.urlTest()
     }
 
-    /** A profile link opened from outside: confirmed, then imported into the current group. */
-    suspend fun importProfile(uri: Uri) {
-        val link = uri.toString()
+    /**
+     * A profile link opened from outside, crown: or profiles shared or sent in a file by another app: confirmed (the
+     * first one's name and their number), then imported into the current group.
+     */
+    suspend fun importProfile(link: String) {
         val result = try {
             ProfileImport.parse(link, SettingsMapper.xrayVlessPreference(), SettingsMapper.buildContext())
         } catch (e: Exception) {
             onMainDispatcher {
                 alert(e.readableMessage).show()
             }
+            return
+        } catch (e: StackOverflowError) {
+            // crown: a safety net behind the parsers' nesting limit; uncaught, it takes the UI process down.
+            Logs.w(e)
+            onMainDispatcher { alert(getString(R.string.validation_import_unparsed)).show() }
             return
         }
         for (message in result.messages) Logs.w(message)
@@ -330,9 +366,16 @@ class MainActivity : ThemedActivity(),
             return
         }
 
+        // crown: several profiles: the first one's name with their number, "Name (3 profiles)".
+        val count = result.outbounds.size
+        val name = if (count > 1) {
+            "${profile.displayName()} (${resources.getQuantityString(R.plurals.grp_profile_count, count, count)})"
+        } else {
+            profile.displayName()
+        }
         onMainDispatcher {
             MaterialAlertDialogBuilder(this@MainActivity).setTitle(R.string.profile_import)
-                .setMessage(getString(R.string.profile_import_message, profile.displayName()))
+                .setMessage(getString(R.string.profile_import_message, name))
                 .setPositiveButton(R.string.yes) { _, _ ->
                     displayFragmentWithId(R.id.nav_configuration)
                     SubscribeFlows.importText(this@MainActivity, link)
@@ -343,7 +386,7 @@ class MainActivity : ThemedActivity(),
     }
 
     override fun onNavigationItemSelected(item: MenuItem): Boolean {
-        if (item.isChecked) binding.drawerLayout.closeDrawers() else {
+        if (item.isChecked) binding.drawerLayout.closeNavigation() else {
             return displayFragmentWithId(item.itemId)
         }
         return true
@@ -356,7 +399,7 @@ class MainActivity : ThemedActivity(),
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragment_holder, fragment)
             .commitAllowingStateLoss()
-        binding.drawerLayout.closeDrawers()
+        binding.drawerLayout.closeNavigation()
         syncMainControls(fragment, showWhenConnected = false, animate = true)
     }
 
@@ -512,13 +555,19 @@ class MainActivity : ThemedActivity(),
         val popup = PopupMenu(this, binding.stats)
         popup.menuInflater.inflate(R.menu.stats_bar_menu, popup.menu)
         popup.menu.findItem(R.id.action_test_speed_current).isEnabled = DataStore.serviceState.connected
+        popup.menu.findItem(R.id.action_test_service_current).isEnabled = DataStore.serviceState.connected
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_live_graphs -> displayFragmentWithId(R.id.nav_live_graphs)
                 R.id.action_test_speed_current -> {
                     if (!TestSessionClient.startCurrent(TestSpec.KIND_SPEED)) {
                         snackbar(R.string.profiles_test_busy).show()
+                    } else {
+                        ProfileTests.showTestedColumnOfRunning(TestSpec.KIND_SPEED)
                     }
+                }
+                R.id.action_test_service_current -> ProfileTests.startServiceCurrent(this) {
+                    snackbar(R.string.profiles_test_busy).show()
                 }
             }
             true
@@ -612,6 +661,17 @@ class MainActivity : ThemedActivity(),
         ProfileManager.postUpdate(data.items)
     }
 
+    override fun cbVpnAuthUpdate() {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) promptVpnSignIn()
+    }
+
+    /** A sign-in an endpoint of the running profile waits for opens over the app by itself; the notification covers the rest. */
+    private fun promptVpnSignIn() {
+        val challenge = VpnAuthClient.unprompted() ?: return
+        VpnAuthClient.markPrompted(challenge)
+        startActivity(VpnAuthActivity.intent(this, challenge.tag))
+    }
+
     override fun cbSelectorUpdate(id: Long) {
         val old = DataStore.selectedProxy
         DataStore.selectedProxy = id
@@ -641,6 +701,30 @@ class MainActivity : ThemedActivity(),
     override fun onStart() {
         connection.updateConnectionId(SagerConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND)
         super.onStart()
+        syncCrashPrompt()
+    }
+
+    /** The question about a crash this activity asks (Crown, touch point 14); it lives until answered or taken. */
+    private var crashDialog: androidx.appcompat.app.AlertDialog? = null
+
+    /**
+     * Crown (touch point 14): a crash is reported here, not by the crashed process. Each start, so a crash while this
+     * activity lived (notifications off) is asked about too, and a question a notification took meanwhile goes away.
+     */
+    private fun syncCrashPrompt() {
+        val prompt = CrashReport.onInterfaceOpen(this)
+        if (prompt == null) {
+            crashDialog?.dismiss()
+            crashDialog = null
+        } else if (crashDialog?.isShowing != true) {
+            crashDialog = MaterialAlertDialogBuilder(this)
+                .setTitle(prompt.title)
+                .setMessage(prompt.text)
+                .setPositiveButton(R.string.simple_crash_send) { _, _ -> CrashReport.answered(this, true) }
+                .setNegativeButton(R.string.simple_crash_dismiss) { _, _ -> CrashReport.answered(this, false) }
+                .setOnCancelListener { CrashReport.answered(this, false) }
+                .show()
+        }
     }
 
     override fun onStop() {
@@ -649,6 +733,7 @@ class MainActivity : ThemedActivity(),
     }
 
     override fun onDestroy() {
+        crashDialog?.dismiss()
         super.onDestroy()
         DataStore.configurationStore.unregisterChangeListener(this)
         connection.disconnect(this)
@@ -665,7 +750,7 @@ class MainActivity : ThemedActivity(),
                 // Row buttons, grid columns, tabs and toolbar items come first; the drawer opens at the edge.
                 val direction = if (rtl) View.FOCUS_RIGHT else View.FOCUS_LEFT
                 if (!binding.drawerLayout.isOpen && screenFocusTarget(direction) == null) {
-                    binding.drawerLayout.open()
+                    binding.drawerLayout.openNavigation()
                     navigation.requestFocus()
                     return true
                 }
@@ -673,7 +758,7 @@ class MainActivity : ThemedActivity(),
 
             awayFromDrawer -> {
                 if (binding.drawerLayout.isOpen) {
-                    binding.drawerLayout.close()
+                    binding.drawerLayout.closeNavigation()
                     return true
                 }
             }

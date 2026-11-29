@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.simple.add
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
@@ -26,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 
 /** A text for the snackbar: a string, or a plural for [count]. */
 data class Notice(@StringRes val text: Int = 0, @PluralsRes val plural: Int = 0, val count: Int = 0)
@@ -139,7 +141,10 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
         mutableState.update { it.copy(confirm = null) }
     }
 
-    /** The QR scanner's texts (one per code): share links together, subscriptions and documents one by one. */
+    /**
+     * The QR scanner's texts (one per code): share links together, subscriptions and documents one by one. Scanned by
+     * the user here, never taken from another app's intent.
+     */
     fun importTexts(texts: List<String>) {
         val payloads = texts.map { CrownLinks.toThrone(it).trim() }.filter { it.isNotEmpty() }
         if (payloads.size <= 1) return importText(payloads.firstOrNull())
@@ -154,10 +159,11 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * A file chosen here or opened from another app (design.md D4): a Throne backup goes to the stock restore
-     * ([AddEvent.OpenBackup]); anything else is read as text and imported. The check runs here, not in the activity,
-     * so a slow cloud file survives the activity being recreated meanwhile.
+     * ([AddEvent.OpenBackup]); anything else is read as text and imported, from an [external] file (opened or shared
+     * from another app) after [confirmLink] as for a link. The check runs here, not in the activity, so a slow cloud
+     * file survives the activity being recreated meanwhile.
      */
-    fun openFile(uri: Uri) {
+    fun openFile(uri: Uri, external: Boolean = false) {
         viewModelScope.launch {
             imports.withLock {
                 val app = getApplication<Application>()
@@ -176,7 +182,8 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
                     show(AddDialog.FileUnreadable(withContext(Dispatchers.IO) { SimpleImport.displayName(app, uri) }, false))
                     return@withLock
                 }
-                perform(reading { SimpleImport.plan(text) }, fromClipboard = false)
+                val plan = reading { SimpleImport.plan(text) }
+                if (external && asks(plan)) ask(plan) else perform(plan, fromClipboard = false)
             }
         }
     }
@@ -191,8 +198,19 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
             if (imports.isLocked || mutableState.value.offer != null) return@launch
             val offer = withContext(Dispatchers.IO) {
                 try {
+                    // The exact text, not the fingerprint, which drops what follows a '#'.
+                    val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+                    synchronized(passedLock) {
+                        if (prefs.getString(KEY_PASSED, null) == digest) return@withContext null
+                        // Written before the read: a text whose read takes the process down is not read again on every start.
+                        prefs.edit().putString(KEY_PASSED, digest).commit()
+                    }
                     val plan = SimpleImport.plan(text)
                     if (plan !is SimpleImport.Plan.Subscription && plan !is SimpleImport.Plan.Servers) return@withContext null
+                    // Only this check's mark: another check of a newer clip may have written its own meanwhile.
+                    synchronized(passedLock) {
+                        if (prefs.getString(KEY_PASSED, null) == digest) prefs.edit().remove(KEY_PASSED).commit()
+                    }
                     val fingerprint = ImportText.fingerprint(text)
                     if (prefs.getString(KEY_DECLINED, null) == fingerprint) return@withContext null
                     if (SimpleImport.isAdded(plan)) return@withContext null
@@ -232,6 +250,9 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissDialog() = mutableState.update { it.copy(dialog = null) }
 
+    /** A file another app sent without the right to read it (SimpleUi.redirect could not hand it over). */
+    fun fileUnreadable(name: String) = show(AddDialog.FileUnreadable(name, tooLarge = false))
+
     // ------------------------------------------------------------------------------------------------ import
 
     private suspend fun perform(plan: SimpleImport.Plan, fromClipboard: Boolean) {
@@ -261,6 +282,7 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
             notice(Notice(R.string.simple_add_subscription_exists))
             return
         }
+        val started = SystemClock.elapsedRealtime()
         mutableState.update { it.copy(busy = AddBusy.SUBSCRIPTION) }
         // The download and its finishing touches (the update interval, or removing a group that never loaded) run in
         // the import scope, not in this ViewModel's: leaving the screen must not strand a half-added subscription.
@@ -291,11 +313,42 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
                 if (updateHours > 0) enabled.add(Enabled.AUTO_UPDATE)
                 if (auto) enabled.add(Enabled.AUTO_MODE)
                 eventChannel.send(AddEvent.Added)
-                val summary = withContext(Dispatchers.IO) { SimpleImport.summary(result.gid, enabled, updateHours) }
-                if (summary != null) show(AddDialog.Summary(summary))
+                val (summary, servers) = withContext(Dispatchers.IO) {
+                    SimpleImport.summary(result.gid, enabled, updateHours)
+                } ?: return
+                val shown = AddDialog.Summary(summary)
+                show(shown)
+                Logs.i("simple add: summary of subscription ${result.gid} (${summary.servers} servers) shown ${since(started)} ms after the add")
+                countCountries(shown, servers, started)
             }
         }
     }
+
+    /**
+     * The countries of a large subscription take a while to tell from its server names: the summary [shown] goes up
+     * without them and gets them here once counted. Only that sheet does: closed or replaced by another one meanwhile
+     * (a second add), the count is dropped. The sheet is state of this ViewModel, so a recreated activity shows it too.
+     */
+    private fun countCountries(shown: AddDialog.Summary, servers: List<ImportCounts.Row>, started: Long) {
+        viewModelScope.launch {
+            val countries = try {
+                withContext(Dispatchers.Default) { ImportCounts.countries(servers) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logs.w("simple add: counting the countries of the summary", e)
+                return@launch
+            }
+            Logs.i("simple add: $countries countries of ${servers.size} servers counted ${since(started)} ms after the add")
+            if (countries > 0) {
+                mutableState.update {
+                    if (it.dialog === shown) it.copy(dialog = AddDialog.Summary(shown.summary.copy(countries = countries))) else it
+                }
+            }
+        }
+    }
+
+    private fun since(started: Long): Long = SystemClock.elapsedRealtime() - started
 
     private suspend fun addServers(plan: SimpleImport.Plan.Servers) {
         if (withContext(Dispatchers.IO) { SimpleImport.isAdded(plan) }) {
@@ -344,6 +397,12 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         /** The fingerprint of the clipboard content last turned down (ImportText.fingerprint, no text kept). */
         const val KEY_DECLINED = "clipboard_declined"
+
+        /** The SHA-256 of the clipboard text found to be nothing to add, or whose read did not finish (no text kept). */
+        const val KEY_PASSED = "clipboard_passed"
+
+        /** [KEY_PASSED] is read and written under it: clipboard checks of this process, also of an earlier screen, overlap. */
+        val passedLock = Any()
 
         /** The ready settings of the first subscription were turned on (UI process only, design.md D3). */
         const val KEY_FIRST_SUBSCRIPTION = "first_subscription_setup"
