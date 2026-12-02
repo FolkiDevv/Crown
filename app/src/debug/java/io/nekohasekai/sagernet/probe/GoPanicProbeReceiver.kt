@@ -16,6 +16,7 @@ import java.io.File
  *   am broadcast -n dev.folki.crown.debug/io.nekohasekai.sagernet.probe.GoPanicProbeReceiver --es op panic --es mode crashfile,depth=20
  *   am broadcast ... --es op symbols      -> files/probe/symbols.txt
  *   am broadcast ... --es op exitinfo     -> files/probe/exitinfo.txt (getHistoricalProcessExitReasons, API 30+)
+ *   am broadcast ... --es op logcat       -> files/probe/logcat.txt (the app's own logcat, tags Go and libc)
  */
 class GoPanicProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -27,6 +28,13 @@ class GoPanicProbeReceiver : BroadcastReceiver() {
                 Mobile.probePanic(mode, File(dir, "crash.txt").absolutePath)
             }
             "symbols" -> File(dir, "symbols.txt").writeText(Mobile.probeSymbols())
+            // what a restarted :bg can read of the Go runtime's own lines (tag Go) from its uid's logcat
+            "logcat" -> {
+                val process = ProcessBuilder("logcat", "-d", "-b", "main,crash", "-v", "threadtime", "-s", "Go:*", "libc:*")
+                    .redirectErrorStream(true).start()
+                File(dir, "logcat.txt").writeBytes(process.inputStream.use { it.readBytes() })
+                process.waitFor()
+            }
             "exitinfo" -> if (Build.VERSION.SDK_INT >= 30) {
                 val am = context.getSystemService(ActivityManager::class.java)
                 val text = am.getHistoricalProcessExitReasons(context.packageName, 0, 16).joinToString("\n") {
