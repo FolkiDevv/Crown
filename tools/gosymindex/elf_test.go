@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -106,6 +107,9 @@ func TestCheckModuledata(t *testing.T) {
 func TestBuildCShared(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short")
+	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "android" {
+		t.Skip("the host does not link ELF libraries")
 	}
 	gobin := filepath.Join(os.Getenv("GOROOT"), "bin", "go")
 	if _, err := os.Stat(gobin); err != nil {

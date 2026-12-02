@@ -206,8 +206,9 @@ func moduledataText(f *elf.File, pcHeader uint64) (uint64, error) {
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", s.Name, err)
 		}
-		for i := uint64(0); i+img.ptr <= uint64(len(d)); i += img.ptr {
-			if (s.Addr+i)%img.ptr == 0 && img.decode(d[i:i+img.ptr]) == pcHeader {
+		// moduledata is pointer-aligned: start at the section's first aligned address
+		for i := (img.ptr - s.Addr%img.ptr) % img.ptr; i+img.ptr <= uint64(len(d)); i += img.ptr {
+			if img.decode(d[i:i+img.ptr]) == pcHeader {
 				candidates[s.Addr+i] = true
 			}
 		}

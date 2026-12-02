@@ -133,19 +133,18 @@ jobs:
       - name: Upload mapping and symbols to the telemetry backend
         if: steps.telemetry.outputs.upload == 'true'
         continue-on-error: true
+        timeout-minutes: 15
         env:
           GO_OUTCOME: ${{ steps.go.outcome }}
           MAPPING: ${{ steps.mapping.outputs.path }}
           CROWN_TELEMETRY_URL: ${{ secrets.CROWN_TELEMETRY_URL }}
           TELEMETRY_UPLOAD_TOKEN: ${{ secrets.TELEMETRY_UPLOAD_TOKEN }}
         run: |
-          GOSYMINDEX=
           if [ "$GO_OUTCOME" = success ] && go build -C tools/gosymindex -buildvcs=false -o "$RUNNER_TEMP/gosymindex" .; then
-            GOSYMINDEX=$RUNNER_TEMP/gosymindex
+            bash buildScript/telemetry_upload.sh dist "$MAPPING" "$RUNNER_TEMP/gosymindex"
           else
             echo "::warning::Telemetry upload: no Go or gosymindex did not build, no symbols and no mapping uploaded"
           fi
-          bash buildScript/telemetry_upload.sh dist "$MAPPING" "$GOSYMINDEX"
       - name: Upload artifact
         if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.publish != 'true'
         uses: actions/upload-artifact@v7
