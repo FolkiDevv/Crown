@@ -70,6 +70,14 @@ case " $TASKS " in *Release*)
   fi ;;
 esac
 
+# Extra build values for a local stand (KEY=VALUE lines, e.g. the telemetry address): BUILD_ENV_FILE=<file>.
+# Without it the build gets none of them, like a CI build with no secrets set.
+EXTRA=()
+if [ -n "${BUILD_ENV_FILE:-}" ]; then
+  [ -s "$BUILD_ENV_FILE" ] || { echo "BUILD_ENV_FILE is missing or empty: $BUILD_ENV_FILE" >&2; exit 2; }
+  EXTRA=(--env-file "$(winpath "$BUILD_ENV_FILE")")
+fi
+
 # Inside the container: a 45-minute limit, the log, and the SHA file. Nothing here depends on the host script.
 INNER='timeout -k 30 2700 bash /build.sh "$1" "$2" > "/out/$2.log" 2>&1; rc=$?
 [ "$rc" = 124 ] && echo "BUILD TIMEOUT: stopped after 45 minutes (a hung test?)" >> "/out/$2.log"
@@ -77,7 +85,7 @@ if [ "$rc" = 0 ]; then { echo "$1" > "/out/$2/SHA"; } 2>> "/out/$2.log" || { rm 
 MSYS_NO_PATHCONV=1 docker run -d --name "$CNAME" \
   -v "$(winpath "$REPO"):/src:ro" -v "$(winpath "$OUT"):/out" -v "$(winpath "$KIT/build.sh"):/build.sh:ro" \
   -v throne-cache:/cache -v throne-gradle:/root/.gradle -v throne-gomod:/root/go/pkg/mod -v throne-android:/root/.android \
-  -e TASKS="$TASKS" -e GRADLE_OPTS="-Dorg.gradle.workers.max=8" "${SIGN[@]}" \
+  -e TASKS="$TASKS" -e GRADLE_OPTS="-Dorg.gradle.workers.max=8" "${SIGN[@]}" "${EXTRA[@]}" \
   --entrypoint bash throne-builder -c "$INNER" build "$SHA" "$NAME" >/dev/null
 RC=$(docker wait "$CNAME" | tr -d '\r')
 docker rm "$CNAME" >/dev/null 2>&1 || true
