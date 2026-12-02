@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Crown: uploads what the telemetry backend needs to read the crashes of one release build (openspec change
-# add-proactive-telemetry, design.md D12; openapi.yaml, tag ci): the function index of libthrone.so of each ABI
-# (tools/gosymindex, PUT /v1/upload/symbols/{build_id} after a HEAD says it is not there yet), then the R8 mapping
-# (PUT /v1/upload/mapping/{versionCode} with Crown-Build-Ids).
+# add-proactive-telemetry, design.md D12; openapi.yaml, tag ci): the R8 mapping (PUT /v1/upload/mapping/{versionCode}
+# with Crown-Build-Ids, the GNU build-ids of libthrone.so), then the function index of libthrone.so of each ABI
+# (tools/gosymindex, PUT /v1/upload/symbols/{build_id} after a HEAD says it is not there yet). release.yml runs it
+# after the release is published: a mapping uploaded for a build that then failed to publish would hold its
+# versionCode on the backend (another mapping for it is a 409).
 #
 # Usage: telemetry_upload.sh <dist-dir> <mapping.txt.gz> <gosymindex binary>
 #   <dist-dir>    release_assets.py output: throne-update.json and the APKs it names
@@ -34,8 +36,10 @@ request() {
   local how=(-X "$method")
   [ "$method" = HEAD ] && how=(--head)
   : > "$BODY"
-  code=$(curl -s -o "$BODY" -w '%{http_code}' "${how[@]}" -H "@$AUTH" --proto =https \
-    --connect-timeout 20 --max-time 600 --retry 2 --retry-delay 5 "$@" "$BASE$path" 2> /dev/null) || true
+  # -q first: a ~/.curlrc left by an earlier step cannot change where the token goes. At most ~6 min per request.
+  code=$(curl -q -s -o "$BODY" -w '%{http_code}' "${how[@]}" -H "@$AUTH" --proto =https \
+    --connect-timeout 20 --max-time 180 --retry 2 --retry-delay 5 --retry-max-time 360 "$@" "$BASE$path" \
+    2> /dev/null) || true
   case "$code" in
     [0-9][0-9][0-9]) echo "$code" ;;
     *) echo 000 ;;
@@ -50,6 +54,21 @@ error_code() {
 }
 
 ok() { [[ "$1" == 2[0-9][0-9] ]]; }
+
+# gosymindex <abi> <stdout file> <arguments...>: runs the tool; on failure warns. Its stderr may quote text of the
+# library (section or function names), so it is printed only behind a prefix: no line of it reaches the runner as a
+# workflow command.
+gosymindex() {
+  local abi=$1 out=$2
+  shift 2
+  if [ -n "$GOSYMINDEX" ] && "$GOSYMINDEX" "$@" > "$out" 2> "$TMP/err"; then
+    return 0
+  fi
+  warn "$abi: gosymindex failed, no symbols for it"
+  [ -f "$TMP/err" ] && tr -d '\r' < "$TMP/err" | head -n 5 | sed 's/^/  gosymindex: /'
+  rm -f "$TMP/err"
+  return 1
+}
 
 main() {
   if [ -z "$BASE" ]; then
@@ -78,7 +97,9 @@ main() {
     return
   fi
 
-  local abi apk so index id code ids=()
+  # 1. The build-id of each ABI's libthrone.so, from its GNU note only (no pclntab needed).
+  local abi apk so id code ids=() abis_ok=()
+  declare -A idof
   for abi in $abis; do
     if ! [[ "$abi" =~ ^[a-z0-9_-]+$ ]]; then
       warn "unexpected ABI name in $manifest, skipped"
@@ -86,27 +107,42 @@ main() {
     fi
     apk=$DIST/$(jq -r --arg abi "$abi" '.assets[$abi].name' "$manifest")
     so=$TMP/$abi.so
-    index=$TMP/$abi.idx
     if ! unzip -p "$apk" "lib/$abi/libthrone.so" > "$so" 2> /dev/null || [ ! -s "$so" ]; then
       warn "$abi: no lib/$abi/libthrone.so in $(basename "$apk"), no symbols for it"
       continue
     fi
-    # stderr may quote text of the library (section or function names): print it only behind a prefix, so that no
-    # line of it reaches the runner as a workflow command
-    : > "$TMP/err"
-    if [ -z "$GOSYMINDEX" ] || ! "$GOSYMINDEX" -abi "$abi" -o "$index" "$so" 2> "$TMP/err"; then
-      warn "$abi: gosymindex failed, no symbols for it"
-      tr -d '\r' < "$TMP/err" | head -n 5 | sed 's/^/  gosymindex: /'
-      continue
-    fi
-    id=$(head -n 1 "$index" | sed -n 's/^gosymindex 1 build-id=\([0-9a-f]*\) .*/\1/p')
+    gosymindex "$abi" "$TMP/$abi.id" -build-id -abi "$abi" "$so" || continue
+    id=$(head -n 1 "$TMP/$abi.id")
     if ! [[ "$id" =~ ^[0-9a-f]{16,64}$ ]]; then
-      warn "$abi: the index has no build-id, no symbols for it"
+      warn "$abi: no build-id, no symbols for it"
       continue
     fi
+    idof[$abi]=$id
     ids+=("$abi=$id")
-    gzip -9n < "$index" > "$index.gz"
+    abis_ok+=("$abi")
+  done
 
+  # 2. The R8 mapping first: Java frames are most of the crashes, and it must not wait for the symbol indexes.
+  if [ ${#ids[@]} -eq 0 ]; then
+    warn "no libthrone.so build-id, the mapping of versionCode $vc is not uploaded (Crown-Build-Ids is required)"
+  elif [ ! -s "$MAPPING" ]; then
+    warn "no mapping file, the mapping of versionCode $vc is not uploaded"
+  else
+    local header
+    header=$(IFS=,; echo "${ids[*]}")
+    code=$(request PUT "/v1/upload/mapping/$vc" -H 'Content-Type: text/plain' -H 'Content-Encoding: gzip' \
+      -H "Crown-Build-Ids: $header" --data-binary "@$MAPPING")
+    if ok "$code"; then
+      echo "mapping $vc ($header): $code"
+    else
+      warn "mapping $vc: PUT answered $code$(error_code)"
+    fi
+  fi
+
+  # 3. The symbol index of each build-id the backend does not have yet.
+  local index
+  for abi in "${abis_ok[@]}"; do
+    id=${idof[$abi]}
     code=$(request HEAD "/v1/upload/symbols/$id")
     case "$code" in
       200)
@@ -119,6 +155,13 @@ main() {
         continue
         ;;
     esac
+    index=$TMP/$abi.idx
+    gosymindex "$abi" /dev/null -abi "$abi" -o "$index" "$TMP/$abi.so" || continue
+    if [ "$(head -n 1 "$index" | sed -n 's/^gosymindex 1 build-id=\([0-9a-f]*\) .*/\1/p')" != "$id" ]; then
+      warn "$abi: the index does not carry build-id $id, not uploaded"
+      continue
+    fi
+    gzip -9n < "$index" > "$index.gz"
     code=$(request PUT "/v1/upload/symbols/$id" -H 'Content-Type: text/plain' -H 'Content-Encoding: gzip' \
       --data-binary "@$index.gz")
     if ok "$code"; then
@@ -127,24 +170,6 @@ main() {
       warn "symbols $abi $id: PUT answered $code$(error_code)"
     fi
   done
-
-  if [ ${#ids[@]} -eq 0 ]; then
-    warn "no libthrone.so build-id, the mapping of versionCode $vc is not uploaded (Crown-Build-Ids is required)"
-    return
-  fi
-  if [ ! -s "$MAPPING" ]; then
-    warn "no mapping file, the mapping of versionCode $vc is not uploaded"
-    return
-  fi
-  local header
-  header=$(IFS=,; echo "${ids[*]}")
-  code=$(request PUT "/v1/upload/mapping/$vc" -H 'Content-Type: text/plain' -H 'Content-Encoding: gzip' \
-    -H "Crown-Build-Ids: $header" --data-binary "@$MAPPING")
-  if ok "$code"; then
-    echo "mapping $vc ($header): $code"
-  else
-    warn "mapping $vc: PUT answered $code$(error_code)"
-  fi
 }
 
 main

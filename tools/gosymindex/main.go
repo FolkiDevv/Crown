@@ -3,6 +3,7 @@
 // add-proactive-telemetry, design.md D12).
 //
 //	gosymindex [-abi <abi>] [-o <file>] <libthrone.so>   write the index (stdout without -o)
+//	gosymindex -build-id [-abi <abi>] <libthrone.so>     print only the GNU build-id (no pclntab needed)
 //	gosymindex -lookup <index> <pc hex>...               name the functions of addresses from an index
 //
 // The format is described at Index.Write. It needs only .gopclntab and the GNU build-id note, both present in the
@@ -31,6 +32,7 @@ func run(args []string, stdout io.Writer) error {
 	abi := fs.String("abi", "", "fail unless the library is built for this Android ABI")
 	out := fs.String("o", "", "write the index to this file instead of stdout")
 	lookup := fs.String("lookup", "", "read this index and print the function of each address argument")
+	onlyID := fs.Bool("build-id", false, "print only the GNU build-id of the library")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -45,6 +47,20 @@ func run(args []string, stdout io.Writer) error {
 		return err
 	}
 	defer f.Close()
+	if *onlyID {
+		if a := abiByMachine[f.Machine]; *abi != "" && a != *abi {
+			return fmt.Errorf("%s is built for %q, not %s", fs.Arg(0), a, *abi)
+		}
+		id, err := gnuBuildID(f)
+		if err != nil {
+			return err
+		}
+		if !buildIDPattern.MatchString(id) {
+			return fmt.Errorf("bad build-id %q", id)
+		}
+		_, err = fmt.Fprintln(stdout, id)
+		return err
+	}
 	x, err := Build(f)
 	if err != nil {
 		return err

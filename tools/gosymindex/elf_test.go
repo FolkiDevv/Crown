@@ -183,6 +183,13 @@ func main() {}
 	if _, err := Parse(&b); err != nil {
 		t.Fatalf("Parse(Write(Build)): %v", err)
 	}
+	var id bytes.Buffer
+	if err := run([]string{"-build-id", "-abi", x.ABI, so}, &id); err != nil || id.String() != x.BuildID+"\n" {
+		t.Fatalf("-build-id printed %q, %v; want %s", id.String(), err, x.BuildID)
+	}
+	if err := run([]string{"-build-id", "-abi", "not-" + x.ABI, so}, &bytes.Buffer{}); err == nil {
+		t.Fatal("-build-id accepted another ABI")
+	}
 }
 
 // TestBuildRealLibraries runs on the libthrone.so files listed in GOSYMINDEX_TEST_SO (paths separated by the OS list

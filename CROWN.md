@@ -84,7 +84,7 @@ Release plan также падает, если `versionCode` новой сбор
 
 ### Карта R8 и символы ядра на backend
 
-Выпуск из `main` после сборки и до публикации загружает на backend карту R8 (`PUT /v1/upload/mapping/{versionCode}`) и индекс функций `libthrone.so` каждого ABI (`tools/gosymindex`, `PUT /v1/upload/symbols/{build_id}`, только если `HEAD` ответил, что его там нет). Скрипт — `buildScript/telemetry_upload.sh`. Нет `CROWN_TELEMETRY_URL` или `TELEMETRY_UPLOAD_TOKEN`, backend недоступен или ответил не 2xx — в запуске предупреждение, выпуск публикуется. Пропущенную карту можно загрузить вручную в Панели («Служебное» → «Выпуски»).
+Выпуск из `main` сразу после публикации загружает на backend карту R8 (`PUT /v1/upload/mapping/{versionCode}`) и индекс функций `libthrone.so` каждого ABI (`tools/gosymindex`, `PUT /v1/upload/symbols/{build_id}`, только если `HEAD` ответил, что его там нет). Скрипт — `buildScript/telemetry_upload.sh`. Не раньше публикации: карта сборки, которая потом не вышла, заняла бы её versionCode на backend. Нет `CROWN_TELEMETRY_URL` или `TELEMETRY_UPLOAD_TOKEN`, backend недоступен или ответил не 2xx — в запуске предупреждение, на выпуск это не влияет. Пропущенную карту можно загрузить вручную в Панели («Служебное» → «Выпуски»).
 
 ## Стек падения выпуска
 

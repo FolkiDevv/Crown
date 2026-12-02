@@ -62,6 +62,7 @@ func TestParseRejects(t *testing.T) {
 		"upper build-id":   "gosymindex 1 build-id=" + strings.ToUpper(testBuildID) + " abi=x86_64 text=10\n10 20 f\n",
 		"bad abi":          "gosymindex 1 build-id=" + testBuildID + " abi=X86 text=10\n10 20 f\n",
 		"no text":          "gosymindex 1 build-id=" + testBuildID + " abi=x86_64 base=10\n10 20 f\n",
+		"fields reordered": "gosymindex 1 abi=x86_64 text=10 build-id=" + testBuildID + "\n10 20 f\n",
 		"0x prefix":        header + "0x10 20 f\n",
 		"upper hex":        header + "1A 20 f\n",
 		"leading zero":     header + "010 20 f\n",

@@ -72,9 +72,6 @@ func Build(f *elf.File) (*Index, error) {
 		x.Funcs = append(x.Funcs, Func{Start: fn.Entry, End: fn.End, Name: fn.Name})
 	}
 	sort.Slice(x.Funcs, func(i, j int) bool { return x.Funcs[i].Start < x.Funcs[j].Start })
-	if len(x.Funcs) == 0 || x.Funcs[0].Start < text {
-		return nil, fmt.Errorf("pclntab functions do not start at runtime.text %#x", text)
-	}
 	return x, x.validate()
 }
 

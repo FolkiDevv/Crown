@@ -97,12 +97,12 @@ func parseHeader(line string) (*Index, error) {
 		return nil, fmt.Errorf("unsupported gosymindex format %q", fields[1])
 	}
 	values := map[string]string{}
-	for _, kv := range fields[2:] {
-		k, v, ok := strings.Cut(kv, "=")
+	for i, key := range []string{"build-id", "abi", "text"} {
+		v, ok := strings.CutPrefix(fields[2+i], key+"=")
 		if !ok {
-			return nil, fmt.Errorf("header field %q is not key=value", kv)
+			return nil, fmt.Errorf("header field %d is not %s=: %q", 3+i, key, fields[2+i])
 		}
-		values[k] = v
+		values[key] = v
 	}
 	text, err := parseHex(values["text"])
 	if err != nil {
