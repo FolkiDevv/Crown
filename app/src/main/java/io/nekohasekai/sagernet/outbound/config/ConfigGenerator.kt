@@ -1412,7 +1412,8 @@ class ConfigGenerator @JvmOverloads constructor(
         append(jsonObjectOf("protocol" to "dns", "action" to "hijack-dns"), RouteRuleOriginKind.DNS_HIJACK)
         if (!state.forTest) append(jsonObjectOf("inbound" to Tags.DNS_IN, "action" to "reject"), RouteRuleOriginKind.DNS_INBOUND_REJECT)
         // Crown: the telemetry backend through the proxy ahead of the profile's rules (add-proactive-telemetry D6).
-        io.nekohasekai.sagernet.simple.telemetry.TelemetryRoute.rule(settings.telemetryHost)?.let {
+        // Named in the route tester as a profile rule without a place in the profile.
+        if (!state.forTest) io.nekohasekai.sagernet.simple.telemetry.TelemetryRoute.rule(settings.telemetryHost)?.let {
             rules.add(it)
             origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, io.nekohasekai.sagernet.simple.telemetry.TelemetryRoute.RULE_NAME))
         }

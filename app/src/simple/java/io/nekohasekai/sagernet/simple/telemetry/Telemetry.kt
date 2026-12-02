@@ -7,6 +7,7 @@ import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.group.DeviceDetails
 import io.nekohasekai.sagernet.group.RequestIdentity
 import io.nekohasekai.sagernet.ktx.Logs
+import okhttp3.HttpUrl
 
 /**
  * What telemetry knows about the build and the own subscriptions (openspec add-proactive-telemetry, design D2, D6,
@@ -78,17 +79,20 @@ object Telemetry {
     }
 
     /**
-     * The identity headers of a subscription request to [url] (SubscriptionFetch): an own subscription always sends
-     * `x-hwid` (spec «Идентичность Устройства в телеметрии»), any other one follows `sub_send_hwid` and the group.
+     * The per-hop headers of a subscription request to [url] (SubscriptionFetch, `HttpGetOptions.hopHeaders`): an
+     * own subscription whose switches send no HWID adds `x-hwid` to each hop whose host is own (spec «Идентичность
+     * Устройства в телеметрии»). Null for any other request, and without telemetry: the request stays as it was.
      */
     @JvmStatic
-    fun subscriptionHeaders(url: String, identity: RequestIdentity): List<Pair<String, String>> {
-        if (!config.configured) return identity.headers()
-        return try {
-            OwnSubscriptions.headers(url, identity, config.domains)
+    fun subscriptionHopHeaders(url: String, identity: RequestIdentity): ((HttpUrl) -> List<Pair<String, String>>)? {
+        if (!config.configured) return null
+        val domains = config.domains
+        val hwid = try {
+            OwnSubscriptions.forcedHwid(url, identity, domains)
         } catch (e: Exception) {
             Logs.w(e)
-            identity.headers()
-        }
+            null
+        } ?: return null
+        return { hop -> OwnSubscriptions.hopHeaders(hop.host, hwid, domains) }
     }
 }

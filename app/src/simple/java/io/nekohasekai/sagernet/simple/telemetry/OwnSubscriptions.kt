@@ -109,13 +109,24 @@ object OwnSubscriptions {
     }
 
     /**
-     * The identity headers of a subscription request to [url]: an own subscription always sends the HWID headers
-     * (`x-hwid` and the device ones, as with `sub_send_hwid` on), whatever the switch and the group say; any other
-     * subscription keeps [identity] as it is.
+     * The `x-hwid` value a request of the subscription [url] must add although the switches send no HWID headers
+     * (spec «Идентичность Устройства в телеметрии»): only for an own subscription, only when [identity] sends none
+     * (`sub_send_hwid` off, or the group's override off), and only a usable value. Null: nothing to add.
      */
     @JvmStatic
-    fun headers(url: String, identity: RequestIdentity, domains: List<String>): List<Pair<String, String>> {
-        if (identity.sendHwid || !isOwn(url, domains)) return identity.headers()
-        return RequestIdentity(identity.userAgent, true, identity.device, identity.tlsVersion, identity.httpVersion).headers()
+    fun forcedHwid(url: String, identity: RequestIdentity, domains: List<String>): String? {
+        if (identity.sendHwid || !isOwn(url, domains)) return null
+        return identity.device.hwid.takeIf { RequestIdentity.usableHeaderValue(it) }
     }
+
+    /**
+     * The forced header for one hop of that request, redirects included: only while the hop's own host is own, so a
+     * redirect to another host never carries the HWID the user did not let out. Just `x-hwid`: the device headers
+     * stay with the switches.
+     */
+    @JvmStatic
+    fun hopHeaders(hopHost: String, hwid: String, domains: List<String>): List<Pair<String, String>> =
+        if (hostMatches(hopHost.lowercase().removeSuffix("."), domains)) listOf(HWID_HEADER to hwid) else emptyList()
+
+    const val HWID_HEADER = "x-hwid"
 }

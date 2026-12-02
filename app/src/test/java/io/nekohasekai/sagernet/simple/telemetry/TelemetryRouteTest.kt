@@ -50,7 +50,8 @@ class TelemetryRouteTest {
         }
         val generator = ConfigGenerator(
             profiles,
-            GeneratorSettings(telemetryHost = host),
+            // A set DNS timeout: an empty one is checked through an Android string (Validation.duration).
+            GeneratorSettings(telemetryHost = host, dnsQueryTimeout = "5s"),
             routing = RoutingInput(route, RuleSetCatalog(emptyList())),
         )
         val config = generator.build(1L)

@@ -15,6 +15,7 @@ import okhttp3.ConnectionSpec
 import okhttp3.Credentials
 import okhttp3.Dns
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -143,6 +144,8 @@ class HttpGetOptions(
     @JvmField val tlsVersion: SubTlsVersion = SubTlsVersion.AUTO,
     /** http2: false speaks HTTP/1.1 only. */
     @JvmField val http2: Boolean = true,
+    /** Crown: headers added to each hop for that hop's URL, redirects included (an own subscription's x-hwid). */
+    @JvmField val hopHeaders: ((HttpUrl) -> List<Pair<String, String>>)? = null,
 )
 
 /** HTTPResponse: [error] is empty on success; [data] also holds the body of an HTTP error status. */
@@ -237,7 +240,10 @@ fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetRes
         }
         var redirects = 0
         while (true) {
-            val request = Request.Builder().url(target).headers(requestHeaders)
+            val extra = options.hopHeaders?.invoke(target).orEmpty()
+            val hopHeaders = if (extra.isEmpty()) requestHeaders
+            else requestHeaders.newBuilder().apply { for ((name, value) in extra) addUnsafeNonAscii(name, value) }.build()
+            val request = Request.Builder().url(target).headers(hopHeaders)
                 .apply { authorization?.let { header("Authorization", it) } }
                 .build()
             val response = client.newCall(request).execute()

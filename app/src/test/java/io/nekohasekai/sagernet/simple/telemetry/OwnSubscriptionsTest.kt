@@ -104,15 +104,27 @@ class OwnSubscriptionsTest {
     }
 
     @Test
-    fun ownSubscriptionAlwaysSendsTheHwid() {
+    fun ownSubscriptionForcesTheHwidWhenTheSwitchesSendNone() {
         val off = RequestIdentity("ua", sendHwid = false, device = device)
-        val own = OwnSubscriptions.headers("https://sub.example.org/AAAA1111", off, domains).toMap()
-        assertEquals("android-id", own["x-hwid"])
-        assertEquals("Pixel", own["x-device-model"])
-        assertEquals(emptyList<Pair<String, String>>(), OwnSubscriptions.headers("http://127.0.0.1:24150/x", off, domains))
-        assertEquals(emptyList<Pair<String, String>>(), OwnSubscriptions.headers("https://sub.example.org/x", off, emptyList()))
+        assertEquals("android-id", OwnSubscriptions.forcedHwid("https://sub.example.org/AAAA1111", off, domains))
+        assertEquals("android-id", OwnSubscriptions.forcedHwid("http://10.0.2.2:24150/AAAA1111", off, domains))
+        assertNull(OwnSubscriptions.forcedHwid("http://127.0.0.1:24150/x", off, domains))
+        assertNull(OwnSubscriptions.forcedHwid("https://sub.example.org/x", off, emptyList()))
+        // The switches already send the HWID headers to every hop: nothing more to add.
         val on = RequestIdentity("ua", sendHwid = true, device = device)
-        assertEquals(on.headers(), OwnSubscriptions.headers("http://127.0.0.1:24150/x", on, domains))
+        assertNull(OwnSubscriptions.forcedHwid("https://sub.example.org/x", on, domains))
+        // An empty or broken HWID is never sent, as headers() would drop it.
+        val blank = RequestIdentity("ua", sendHwid = false, device = device.copy(hwid = "a\nb"))
+        assertNull(OwnSubscriptions.forcedHwid("https://sub.example.org/x", blank, domains))
+    }
+
+    @Test
+    fun forcedHwidGoesOnlyToOwnHops() {
+        assertEquals(listOf("x-hwid" to "id"), OwnSubscriptions.hopHeaders("sub.example.org", "id", domains))
+        assertEquals(listOf("x-hwid" to "id"), OwnSubscriptions.hopHeaders("CDN.Example.org.", "id", domains))
+        assertEquals(listOf("x-hwid" to "id"), OwnSubscriptions.hopHeaders("10.0.2.2", "id", domains))
+        assertEquals(emptyList<Pair<String, String>>(), OwnSubscriptions.hopHeaders("127.0.0.1", "id", domains))
+        assertEquals(emptyList<Pair<String, String>>(), OwnSubscriptions.hopHeaders("example.org.evil.net", "id", domains))
     }
 
     @Test
