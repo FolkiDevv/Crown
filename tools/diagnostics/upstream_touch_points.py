@@ -75,8 +75,8 @@ FORK_IDENTITY_POINTS: dict[str, str] = {
     "buildScript/release_assets.py": "crown: update manifest for previews too",
     "buildScript/release_notes.sh": "crown: fork changelog",
     ".github/workflows/preview.yml": "crown: removed, release.yml publishes the previews",
-    ".github/workflows/release.yml": "crown: every push to main publishes a preview or stable release (fork.properties RELEASE)",
-    ".github/workflows/ci.yml": "crown: pull requests, main and develop only, release plan check",
+    ".github/workflows/release.yml": "crown: every push to main publishes a preview or stable release (fork.properties RELEASE); 32: telemetry build secrets, the R8 mapping kept, mapping and symbols uploaded to the telemetry backend",
+    ".github/workflows/ci.yml": "crown: pull requests, main and develop only, release plan check; 32: gosymindex tests",
     "README.md": "crown: the fork's README",
     "app/src/main/java/io/nekohasekai/sagernet/database/DataStore.kt": "crown: daily update check on by default",
     "app/src/main/res/xml/settings_general.xml": "crown: daily update check switch on by default",
@@ -89,6 +89,8 @@ FORK_DIRS = (
     # fork identity files
     "fork.properties", "CROWN_CHANGELOG.md", "CROWN.md", "buildSrc/src/main/kotlin/Fork.kt", "app/src/oss/res/",
     "buildScript/release_plan.sh", ".github/images/crown/", ".coderabbit.yaml", "AGENTS.md", "CLAUDE.md",
+    # 32: telemetry (openspec add-proactive-telemetry, design.md D12): the symbol index tool and the CI upload
+    "tools/gosymindex/", "buildScript/telemetry_upload.sh",
     ".claude/skills/", ".gitattributes",
 )
 NEW_ONLY_DIRS = ("app/src/test/",)
