@@ -93,9 +93,10 @@ main() {
     fi
     # stderr may quote text of the library (section or function names): print it only behind a prefix, so that no
     # line of it reaches the runner as a workflow command
+    : > "$TMP/err"
     if [ -z "$GOSYMINDEX" ] || ! "$GOSYMINDEX" -abi "$abi" -o "$index" "$so" 2> "$TMP/err"; then
       warn "$abi: gosymindex failed, no symbols for it"
-      tr -d '' < "$TMP/err" | head -n 5 | sed 's/^/  gosymindex: /'
+      tr -d '\r' < "$TMP/err" | head -n 5 | sed 's/^/  gosymindex: /'
       continue
     fi
     id=$(head -n 1 "$index" | sed -n 's/^gosymindex 1 build-id=\([0-9a-f]*\) .*/\1/p')
