@@ -85,3 +85,8 @@ Android 11+ хранит причину завершения каждого пр
   - `ApplicationExitInfo`: https://developer.android.com/reference/android/app/ApplicationExitInfo
   - Android 17, «Behavior changes: all apps» (ограничения памяти): https://developer.android.com/about/versions/17/behavior-changes-all
   - Android Developers Blog, «App broader memory limits» (2026-08): https://android-developers.googleblog.com/2026/08/app-broader-memory-limits.html
+
+## Связь с `add-proactive-telemetry`
+- Для устройств со Своей подпиской причины завершения процессов уходят событиями `crash` и `process_death` (`add-proactive-telemetry`, спецификация `telemetry`, «События стабильности»), поэтому оговорка «запрету на автоматическую отправку решение не противоречит» для них больше не нужна: запрет снят ADR 0001.
+- Вместо «первых нескольких КБ `getTraceInputStream()`»: на API 31+ это protobuf около 340 КБ, его разбирает узкий парсер на клиенте и выдаёт только поля события; строки прошлого `:bg` берутся из logcat по его pid и дописываются в `core.log` (design.md, D8 и R13). Код чтения записей системы — общий для обоих предложений.
+- Делать ли запись причин в журнал без Своей подписки, решает это предложение (вопрос 3 в design.md `add-proactive-telemetry`).
