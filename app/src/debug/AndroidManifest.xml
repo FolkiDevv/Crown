@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Throwaway research probe (FolkiDevv/Crown#75): debug builds only. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <receiver
+            android:name="dev.folki.crown.probe.DirectSendProbe$Main"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.folki.crown.probe.RUN" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="dev.folki.crown.probe.DirectSendProbe$Bg"
+            android:exported="true"
+            android:process=":bg">
+            <intent-filter>
+                <action android:name="dev.folki.crown.probe.RUN" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
