@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,6 +21,7 @@ import (
 //	goroutines=<n>   park n extra goroutines first (a long GOTRACEBACK=all report)
 //	depth=<n>        recurse n frames before the panic (a long single-goroutine trace)
 //	nil              a nil pointer dereference (runtime error, SIGSEGV turned into a panic) instead of panic(string)
+//	fatal            a runtime throw ("fatal error: sync: unlock of unlocked mutex") instead of a panic
 //	sync             panic on the calling (Java) thread inside the gomobile call; default: a new goroutine after 300 ms
 //	stderr=<n>       write n numbered marker lines to os.Stderr first
 func ProbePanic(mode string, crashPath string) error {
@@ -57,6 +59,7 @@ func ProbePanic(mode string, crashPath string) error {
 	}
 	depth, _ := strconv.Atoi(opts["depth"])
 	_, useNil := opts["nil"]
+	_, probeFatal = opts["fatal"]
 	if _, ok := opts["sync"]; ok {
 		probeDeep(depth, useNil)
 		return nil
@@ -70,6 +73,8 @@ func ProbePanic(mode string, crashPath string) error {
 
 type probeNode struct{ next *probeNode }
 
+var probeFatal bool
+
 //go:noinline
 func probeParked(block chan struct{}) { <-block }
 
@@ -81,6 +86,10 @@ func probeDeep(n int, useNil bool) int {
 	if useNil {
 		var p *probeNode
 		return probeLen(p.next)
+	}
+	if probeFatal {
+		var mu sync.Mutex
+		mu.Unlock() // fatal error: sync: unlock of unlocked mutex (runtime throw, not a panic)
 	}
 	panic("crown probe: deliberate panic")
 }

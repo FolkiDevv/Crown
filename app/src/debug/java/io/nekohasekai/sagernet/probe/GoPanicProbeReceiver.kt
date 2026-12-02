@@ -30,9 +30,12 @@ class GoPanicProbeReceiver : BroadcastReceiver() {
             "exitinfo" -> if (Build.VERSION.SDK_INT >= 30) {
                 val am = context.getSystemService(ActivityManager::class.java)
                 val text = am.getHistoricalProcessExitReasons(context.packageName, 0, 16).joinToString("\n") {
+                    // the tombstone (API 31+, protobuf) or ANR trace, saved whole for the host to decode
+                    val trace = runCatching {
+                        it.traceInputStream?.use { s -> s.readBytes() }?.also { b -> File(dir, "trace-${it.pid}.bin").writeBytes(b) }?.size
+                    }
                     "pid=${it.pid} process=${it.processName} reason=${it.reason} status=${it.status} " +
-                        "importance=${it.importance} time=${it.timestamp} desc=${it.description} " +
-                        "trace=${runCatching { it.traceInputStream?.use { s -> s.readBytes().size } }.getOrNull()}"
+                        "importance=${it.importance} time=${it.timestamp} desc=${it.description} trace=$trace"
                 }
                 File(dir, "exitinfo.txt").writeText(text + "\n")
             }
