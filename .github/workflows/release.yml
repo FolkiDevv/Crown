@@ -56,11 +56,13 @@ jobs:
           echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
           echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
       # Telemetry build values (CROWN.md, "Секреты сборки"): an empty CROWN_TELEMETRY_URL builds an app without telemetry.
+      # A run that publishes nothing (a manual run off main) gets no address: its mapping is not uploaded, so its
+      # events could not be read on the backend anyway.
       - name: Build
         if: steps.plan.outputs.skip != 'true'
         uses: ./.github/actions/android-build
         env:
-          CROWN_TELEMETRY_URL: ${{ secrets.CROWN_TELEMETRY_URL }}
+          CROWN_TELEMETRY_URL: ${{ steps.plan.outputs.publish == 'true' && secrets.CROWN_TELEMETRY_URL || '' }}
           CROWN_TELEMETRY_DOMAINS: ${{ secrets.CROWN_TELEMETRY_DOMAINS }}
           CROWN_TELEMETRY_KEYS: ${{ secrets.CROWN_TELEMETRY_KEYS }}
         with:
