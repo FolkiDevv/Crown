@@ -136,6 +136,8 @@ object SettingsMapper {
             warpMasqueIfcAddrs = DataStore.warpMasqueIfcAddrs,
             warpMasqueSni = DataStore.warpMasqueSni,
             warpMasqueHttpMode = DataStore.warpMasqueHttpMode,
+            // Crown: the telemetry backend through the proxy (add-proactive-telemetry D6).
+            telemetryHost = io.nekohasekai.sagernet.simple.telemetry.Telemetry.backendHost(),
         )
     }
 

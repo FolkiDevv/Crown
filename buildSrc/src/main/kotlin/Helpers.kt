@@ -1,6 +1,7 @@
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.gradle.AbstractAppExtension
 import com.android.build.gradle.internal.api.BaseVariantOutputImpl
+import crown.telemetry.TelemetryBuildValues
 import org.gradle.api.GradleException
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
@@ -45,6 +46,27 @@ fun Project.updateSignerPin(): String {
     val hex = raw.replace(":", "").lowercase()
     if (!hex.matches(Regex("[0-9a-f]{64}"))) throw GradleException("UPDATE_SIGNER_SHA256 is not a SHA-256 hex digest")
     return hex
+}
+
+/**
+ * Crown telemetry (openspec add-proactive-telemetry, design D2): the backend address `-Pcrown.telemetry.url` /
+ * `CROWN_TELEMETRY_URL`, the own subscription domains `crown.telemetry.domains` / `CROWN_TELEMETRY_DOMAINS` and up to
+ * two public keys `crown.telemetry.keys` / `CROWN_TELEMETRY_KEYS`. No address = no telemetry; an address other than
+ * `https://host[:port]`, an address without domains, or a bad key fails the build ([TelemetryBuildValues]).
+ */
+fun Project.telemetryBuildValues(): TelemetryBuildValues {
+    val url = buildOption("crown.telemetry.url", "CROWN_TELEMETRY_URL")
+    val domains = buildOption("crown.telemetry.domains", "CROWN_TELEMETRY_DOMAINS")
+    val keys = buildOption("crown.telemetry.keys", "CROWN_TELEMETRY_KEYS")
+    val values = try {
+        TelemetryBuildValues.parse(url, domains, keys)
+    } catch (e: IllegalArgumentException) {
+        throw GradleException(e.message ?: "bad telemetry build values", e)
+    }
+    if (!values.enabled && (domains != null || keys != null)) {
+        logger.warn("Crown telemetry: no ${TelemetryBuildValues.URL_NAME}, the domains and keys are ignored")
+    }
+    return values
 }
 
 fun Project.setupCommon() {
@@ -159,6 +181,10 @@ fun Project.setupApp() {
             buildConfigField("String", "UPSTREAM_VERSION_NAME", "\"${metadata.getProperty("VERSION_NAME")}\"")
             buildConfigField("String", "UPDATE_REPOSITORY", "\"${fork.updateRepository}\"")
             buildConfigField("String", "CHANGELOG_FILE", "\"${fork.changelog}\"")
+            val telemetry = telemetryBuildValues()
+            buildConfigField("String", "TELEMETRY_URL", "\"${telemetry.url}\"")
+            buildConfigField("String", "TELEMETRY_DOMAINS", "\"${telemetry.domains}\"")
+            buildConfigField("String", "TELEMETRY_KEYS", "\"${telemetry.keys}\"")
         }
     }
     setupAppCommon()

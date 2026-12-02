@@ -1,0 +1,49 @@
+package io.nekohasekai.sagernet.simple.telemetry
+
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.Base64
+
+/** A public Ed25519 key of remote changes (design D7): its `kid` and the raw 32 bytes. */
+class TelemetryKey(@JvmField val kid: String, @JvmField val key: ByteArray)
+
+/**
+ * The telemetry build values (BuildConfig `TELEMETRY_URL`, `TELEMETRY_DOMAINS`, `TELEMETRY_KEYS`), as the build
+ * checked and normalized them (buildSrc `TelemetryBuildValues`). [configured] is false without a backend address;
+ * then nothing else counts: no own subscription, no route rule.
+ */
+class TelemetryConfig private constructor(
+    /** `https://host[:port]`, "" = no telemetry. */
+    @JvmField val url: String,
+    /** The backend host as OkHttp gives it: lowercase, an IPv6 literal without brackets. */
+    @JvmField val host: String,
+    /** Own subscription domains, lowercase; an entry matches itself and its subdomains (IP literals: only itself). */
+    @JvmField val domains: List<String>,
+    @JvmField val keys: List<TelemetryKey>,
+) {
+    val configured: Boolean get() = url.isNotEmpty()
+
+    companion object {
+
+        @JvmField
+        val NONE = TelemetryConfig("", "", emptyList(), emptyList())
+
+        /** Never throws: an address that does not parse disables telemetry, a key that does not parse is skipped. */
+        @JvmStatic
+        fun parse(url: String, domains: String, keys: String): TelemetryConfig {
+            val parsed = url.trim().takeIf { it.startsWith("https://", ignoreCase = true) }?.toHttpUrlOrNull()
+                ?: return NONE
+            val host = parsed.host
+            if (host.isEmpty()) return NONE
+            val domainList = domains.split(',').mapNotNull { OwnSubscriptions.normalizeDomain(it) }.distinct()
+            val keyList = keys.split(',').mapNotNull { entry ->
+                val colon = entry.indexOf(':')
+                if (colon <= 0) return@mapNotNull null
+                val bytes = runCatching { Base64.getUrlDecoder().decode(entry.substring(colon + 1).trim()) }.getOrNull()
+                if (bytes == null || bytes.size != 32) null else TelemetryKey(entry.substring(0, colon).trim(), bytes)
+            }
+            val base = "https://" + parsed.host.let { if (':' in it) "[$it]" else it } +
+                if (parsed.port == 443) "" else ":${parsed.port}"
+            return TelemetryConfig(base, host, domainList, keyList)
+        }
+    }
+}

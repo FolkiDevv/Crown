@@ -72,7 +72,8 @@ object SubscriptionFetch {
             url,
             HttpGetOptions(
                 userAgent = identity.userAgent,
-                headers = identity.headers(),
+                // Crown: an own subscription always sends x-hwid (add-proactive-telemetry).
+                headers = io.nekohasekai.sagernet.simple.telemetry.Telemetry.subscriptionHeaders(url, identity),
                 maxBytes = MAX_BYTES,
                 tlsVersion = identity.tlsVersion,
                 http2 = identity.httpVersion != SubHttpVersion.HTTP11,
