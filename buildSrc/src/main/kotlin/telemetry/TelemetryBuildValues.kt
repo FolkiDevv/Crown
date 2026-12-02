@@ -57,7 +57,8 @@ class TelemetryBuildValues(val url: String, val domains: String, val keys: Strin
             } catch (e: URISyntaxException) {
                 throw IllegalArgumentException("$URL_NAME is not a valid URL")
             }
-            val host = uri.host?.lowercase()
+            // A trailing dot would end up in the core's domain rule, which matches names without one.
+            val host = uri.host?.lowercase()?.removeSuffix(".")
             require(!host.isNullOrEmpty()) { "$URL_NAME has no host" }
             require(uri.rawUserInfo == null) { "$URL_NAME must not carry user:password@" }
             require(uri.rawPath.isNullOrEmpty() || uri.rawPath == "/") { "$URL_NAME must have no path, only https://host[:port]" }

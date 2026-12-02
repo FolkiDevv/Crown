@@ -1,7 +1,7 @@
 package io.nekohasekai.sagernet.simple.telemetry
 
+import io.nekohasekai.sagernet.outbound.link.Base64Strict
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.util.Base64
 
 /** A public Ed25519 key of remote changes (design D7): its `kid` and the raw 32 bytes. */
 class TelemetryKey(@JvmField val kid: String, @JvmField val key: ByteArray)
@@ -38,7 +38,8 @@ class TelemetryConfig private constructor(
             val keyList = keys.split(',').mapNotNull { entry ->
                 val colon = entry.indexOf(':')
                 if (colon <= 0) return@mapNotNull null
-                val bytes = runCatching { Base64.getUrlDecoder().decode(entry.substring(colon + 1).trim()) }.getOrNull()
+                // Not java.util.Base64: it needs API 26 (minSdk 24).
+                val bytes = Base64Strict.decode(entry.substring(colon + 1).trim(), urlSafe = true)
                 if (bytes == null || bytes.size != 32) null else TelemetryKey(entry.substring(0, colon).trim(), bytes)
             }
             val base = "https://" + parsed.host.let { if (':' in it) "[$it]" else it } +

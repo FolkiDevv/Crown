@@ -57,6 +57,7 @@ class TelemetryBuildValuesTest {
     @Test
     fun addressIsNormalized() {
         assertEquals("https://t.example.org", TelemetryBuildValues.parse("HTTPS://T.Example.org/", "example.org", null).url)
+        assertEquals("https://t.example.org:8443", TelemetryBuildValues.parse("https://t.example.org.:8443", "example.org", null).url)
         assertEquals("https://10.0.2.2:24100", TelemetryBuildValues.parse("https://10.0.2.2:24100", "10.0.2.2", null).url)
         assertEquals("https://[::1]:8443", TelemetryBuildValues.parse("https://[::1]:8443", "::1", null).url)
     }
