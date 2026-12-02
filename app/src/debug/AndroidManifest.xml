@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Throwaway research probe for FolkiDevv/Crown#76: research/go-panic-probe branch only, never merge. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="io.nekohasekai.sagernet.probe.GoPanicProbeReceiver"
+            android:exported="true"
+            android:process=":bg" />
+    </application>
+</manifest>
