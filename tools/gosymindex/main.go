@@ -98,9 +98,12 @@ func runLookup(path string, pcs []string, stdout io.Writer) error {
 			return fmt.Errorf("bad address %q", s)
 		}
 		if fn, ok := x.Lookup(pc); ok {
-			fmt.Fprintf(stdout, "%x %s+%#x\n", pc, fn.Name, pc-fn.Start)
+			_, err = fmt.Fprintf(stdout, "%x %s+%#x\n", pc, fn.Name, pc-fn.Start)
 		} else {
-			fmt.Fprintf(stdout, "%x ??\n", pc)
+			_, err = fmt.Fprintf(stdout, "%x ??\n", pc)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return nil
