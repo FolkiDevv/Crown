@@ -205,6 +205,8 @@ class RemoteChangeVectorsTest {
         assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://user:p,ss@dns.example/q"))
         // Review r3 N3-1: nor is a comma inside a DoH path (the rest of the path is not shown).
         assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://dns.example/q,abc123token"))
+        // Review r4 R4-1: a hex token with a colon is no IPv6 address.
+        assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://dns.example/dns-query,cafe:f00d"))
         assertEquals("1.1.1.1, [2001:db8::1], local", RemoteChangeText.dnsShown("1.1.1.1, [2001:db8::1],local"))
         assertTrue(RemoteChangeText.dnsShown(List(40) { "https://host$it.example/q" }.joinToString(",")).length <= 160)
     }

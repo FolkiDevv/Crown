@@ -69,7 +69,8 @@ object RemoteChangePlan {
             } else {
                 lists = afterSplit
             }
-            if (settings.trafficMode == MODE_APPS) unapplied.add("traffic_mode:$NO_APPS")
+            // Only when the mode in effect is not «Только выбранные» (with its apps) already.
+            if (settings.trafficMode == MODE_APPS && lists.mode != MODE_APPS) unapplied.add("traffic_mode:$NO_APPS")
         }
         return Applied(lists, dropped, unapplied)
     }

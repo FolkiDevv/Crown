@@ -118,9 +118,9 @@ object RemoteChangeText {
                 // A count, never the names: the operator chose them.
                 out.add(context.getString(R.string.simple_remote_dropped, dropped.length()))
             }
-            if (RemoteChangePlan.strings(record.optJSONArray("unapplied")).any { it.endsWith(":${RemoteChangePlan.NO_APPS}") }) {
-                out.add(context.getString(R.string.simple_remote_no_apps))
-            }
+            val unapplied = RemoteChangePlan.strings(record.optJSONArray("unapplied"))
+            if ("split_tunnel:${RemoteChangePlan.NO_APPS}" in unapplied) out.add(context.getString(R.string.simple_remote_split_no_apps))
+            if ("traffic_mode:${RemoteChangePlan.NO_APPS}" in unapplied) out.add(context.getString(R.string.simple_remote_no_apps))
         }
         return out
     }
@@ -133,11 +133,13 @@ object RemoteChangeText {
     fun dnsShown(value: String): String {
         val parts = value.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         // A comma may also sit in a URL's user info: split only when every part is an address of its own.
-        val list = if (parts.size > 1 && parts.all { RemoteChangeCheck.dnsValid(it) || PLAIN_ADDRESS.matches(it) }) parts else listOf(value.trim())
+        val list = if (parts.size > 1 && parts.all { RemoteChangeCheck.dnsValid(it) || ipLiteral(it) }) parts else listOf(value.trim())
         return list.joinToString(", ") { dnsOne(it) }.take(160)
     }
 
-    private val PLAIN_ADDRESS = Regex("""[0-9]{1,3}(\.[0-9]{1,3}){3}|\[?[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*]?""")
+    /** A bare IPv4 or IPv6 address (brackets allowed), by the same strict checks as a remote DNS host. */
+    private fun ipLiteral(part: String): Boolean =
+        RemoteChangeCheck.ipv4Valid(part) || RemoteChangeCheck.ipv6Valid(part.removePrefix("[").removeSuffix("]"))
 
     private fun dnsOne(value: String): String {
         val sep = value.indexOf("://")

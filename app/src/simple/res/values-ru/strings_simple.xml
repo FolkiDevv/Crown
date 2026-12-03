@@ -651,5 +651,6 @@
     <string name="simple_remote_status_partially_skipped">Применено частично</string>
     <string name="simple_remote_status_pending">Применяется</string>
     <string name="simple_remote_dropped">Не установлены, пропущено приложений: %1$d</string>
+    <string name="simple_remote_split_no_apps">Список приложений не изменён: для «Только выбранные приложения» не осталось ни одного установленного приложения</string>
     <string name="simple_remote_no_apps">Режим «Только выбранные приложения» не включён: не выбрано ни одного приложения</string>
 </resources>

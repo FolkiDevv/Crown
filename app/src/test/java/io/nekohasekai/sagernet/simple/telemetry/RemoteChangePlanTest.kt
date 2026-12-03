@@ -116,11 +116,12 @@ class RemoteChangePlanTest {
         assertEquals(listOf("org.gone"), applied.dropped)
         assertEquals(listOf("split_tunnel:no_apps"), applied.unapplied)
         assertEquals(listOf("org.gone", "split_tunnel:no_apps"), RemoteChangePlan.skipped(applied.dropped, emptyMap(), applied.unapplied))
-        // From «Только выбранные» with apps: the mode and its list stay.
+        // From «Только выбранные» with apps: the mode and its list stay; the mode is in effect, so only the split is
+        // reported (review r4 S2).
         val empty = RemoteSettings(split = RemoteSplit(enabled = null, bypass = null, packages = emptyList()), trafficMode = RemoteChangePlan.MODE_APPS)
         val fromApps = RemoteChangePlan.apply(apps, empty, all)
         assertEquals(apps, fromApps.lists)
-        assertEquals(listOf("split_tunnel:no_apps", "traffic_mode:no_apps"), fromApps.unapplied)
+        assertEquals(listOf("split_tunnel:no_apps"), fromApps.unapplied)
         // Another mode in the same change: the empty list is fine (nothing asks for «Только выбранные»).
         val other = RemoteChangePlan.apply(apps, RemoteSettings(split = RemoteSplit(null, false, emptyList()), trafficMode = "smart"), all)
         assertEquals(Lists("smart", emptyList(), listOf("org.bank")), other.lists)

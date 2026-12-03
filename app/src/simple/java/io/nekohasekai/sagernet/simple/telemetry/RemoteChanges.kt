@@ -254,17 +254,22 @@ object RemoteChanges {
             dropped = applied.dropped
             unapplied = applied.unapplied
             val after = applied.lists
-            if (after.selected != current.selected) TrafficModes.setSelectedApps(after.selected)
-            if (after.bypass != current.bypass) TrafficModes.setBypassApps(after.bypass)
-            TrafficModes.setFallbackNotice(false)
-            TrafficModes.setMode(TrafficMode.of(after.mode))
-            TrafficModes.bumpModeRevision()
             // A part not applied (no app for «Только выбранные») has no before → after row: nothing changed; it is
-            // shown and reported from `unapplied`.
-            if (s.split != null && "split_tunnel:${RemoteChangePlan.NO_APPS}" !in unapplied) {
+            // shown and reported from `unapplied`. With no row nothing is written either (finish then runs no
+            // TrafficModeApplier.select): the fallback notice and the mode revision of the state in effect stay.
+            val splitRow = s.split != null && "split_tunnel:${RemoteChangePlan.NO_APPS}" !in unapplied
+            val modeRow = after.mode != current.mode || (s.trafficMode != null && unapplied.isEmpty())
+            if (splitRow || modeRow) {
+                if (after.selected != current.selected) TrafficModes.setSelectedApps(after.selected)
+                if (after.bypass != current.bypass) TrafficModes.setBypassApps(after.bypass)
+                TrafficModes.setFallbackNotice(false)
+                TrafficModes.setMode(TrafficMode.of(after.mode))
+                TrafficModes.bumpModeRevision()
+            }
+            if (splitRow) {
                 diff("split_tunnel", RemoteChangePlan.splitJson(RemoteChangePlan.split(current)), RemoteChangePlan.splitJson(RemoteChangePlan.split(after)))
             }
-            if (after.mode != current.mode || (s.trafficMode != null && unapplied.isEmpty())) diff("traffic_mode", current.mode, after.mode)
+            if (modeRow) diff("traffic_mode", current.mode, after.mode)
         }
         s.remoteDns?.let { diff("remote_dns", DataStore.remoteDns, it); DataStore.remoteDns = it }
         s.directDns?.let { diff("direct_dns", DataStore.directDns, it); DataStore.directDns = it }

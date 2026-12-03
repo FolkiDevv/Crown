@@ -368,7 +368,7 @@ object RemoteChangeCheck {
         return port.toInt() in 1..65535
     }
 
-    private fun ipv4Valid(host: String): Boolean {
+    internal fun ipv4Valid(host: String): Boolean {
         val parts = host.split('.')
         if (parts.size != 4) return false
         return parts.all { p ->
@@ -385,7 +385,7 @@ object RemoteChangeCheck {
     }
 
     /** RFC 4291 §2.2 text form (with an embedded IPv4 tail), no zone. */
-    private fun ipv6Valid(text: String): Boolean {
+    internal fun ipv6Valid(text: String): Boolean {
         if (text.isEmpty() || '%' in text) return false
         val doubles = text.split("::")
         if (doubles.size > 2) return false
