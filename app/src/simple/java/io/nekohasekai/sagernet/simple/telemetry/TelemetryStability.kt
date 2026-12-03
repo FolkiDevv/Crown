@@ -334,7 +334,7 @@ object TelemetryStability {
         val event = TelemetryExits.eventOf(
             record, kind, current(), lines.filter { it.tag == "Go" }.map { it.message }, redact, bgFile, history,
         ) ?: return false
-        val queued = TelemetryQueue.recordNow(TelemetryQueue.event(event.type, event.fields, event.id))
+        val queued = TelemetryQueue.recordNow(TelemetryQueue.event(event.type, event.fields, event.id), happenedAt = record.timestamp)
         // The other record of this death was handled already (by either process): nothing more to do.
         if (queued == TelemetryStore.Insert.DUPLICATE) return false
         Log.i(TAG, "exit record: ${info.processName} pid ${info.pid} -> ${event.label}")
@@ -384,7 +384,7 @@ object TelemetryStability {
         // Lines without a crash in them (a stopped or killed `:bg`) are no death to log.
         val event = TelemetryExits.legacyCrash(pid, previous, lines, System.currentTimeMillis(), current(), redact) ?: return false
         // Read already by a `:bg` that died before it could drop the entry from the file.
-        if (TelemetryQueue.recordNow(TelemetryQueue.event(event.type, event.fields, event.id)) == TelemetryStore.Insert.DUPLICATE) return false
+        if (TelemetryQueue.recordNow(TelemetryQueue.event(event.type, event.fields, event.id), happenedAt = event.fields.optLong("exit_t")) == TelemetryStore.Insert.DUPLICATE) return false
         logDeath(pid, event.label, lines)
         if (event.offerReport) offerReport(SagerNet.application.packageName + ":bg", event.fields.optLong("exit_t"), event)
         return true

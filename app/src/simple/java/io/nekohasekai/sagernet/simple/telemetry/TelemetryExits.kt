@@ -374,7 +374,11 @@ object TelemetryExits {
 
     private val ANR_HEADER = Regex("""^"(.*)" .*\btid=(\d+) (\S+)""")
     private val JAVA_AT = Regex("""^\s+at (\S+)\.([^.(\s]+)\(([^)]*)\)""")
-    private val NATIVE_AT = Regex("""^\s+native: #\d+ pc ([0-9a-fA-F]+)\s+(\S+)(?: \(([^()]+?)\+(\d+)\))?(?:.*\(BuildId: ([0-9a-fA-F]+)\))?""")
+    /** A native frame: `native: #NN pc` inside a Java thread, `#NN pc` in the native-only form. */
+    private val NATIVE_AT = Regex("""^\s+(?:native: )?#\d+ pc ([0-9a-fA-F]+)\s+(\S+)(?: \(([^()]+?)\+(\d+)\))?(?:.*\(BuildId: ([0-9a-fA-F]+)\))?""")
+    /** The native-only form of a dump (a process stuck before ART could dump Java stacks): thread headers. */
+    private val NATIVE_THREAD = Regex("""^"(.*)" sysTid=(\d+)\s*$""")
+    private val DUMP_PID = Regex("""^----- pid (\d+) at """)
     private val HELD_BY = Regex("""held by (?:thread|tid=)\s*(\d+)""")
 
     /** `anr_type`, `main_state`, `blocked_by` and the main thread's frames from the ANR dump [text]. */
@@ -386,7 +390,10 @@ object TelemetryExits {
         val threads = HashMap<Int, String>()
         for (line in lines) ANR_HEADER.find(line)?.let { threads[it.groupValues[2].toInt()] = it.groupValues[1] }
         val start = lines.indexOfFirst { line -> ANR_HEADER.find(line)?.groupValues?.get(2) == "1" }
-        if (start < 0) return
+        if (start < 0) {
+            nativeOnlyMain(lines)?.let { fields.put("frames", it) }
+            return
+        }
         ANR_HEADER.find(lines[start])?.let { fields.put("main_state", it.groupValues[3].take(32)) }
         // The main thread's Java frames; only when it has none (stuck before any Java code ran), its native frames.
         val java = JSONArray()
@@ -401,20 +408,37 @@ object TelemetryExits {
                 continue
             }
             val m = NATIVE_AT.find(line) ?: continue
-            if (native.length() >= MAX_FRAMES) continue
-            native.put(JSONObject().apply {
-                put("module", m.groupValues[2].substringAfterLast('/').take(200))
-                put("rel_pc", "0x" + m.groupValues[1].trimStart('0').lowercase().ifEmpty { "0" })
-                if (m.groupValues[3].isNotEmpty()) {
-                    put("function", m.groupValues[3].trim().take(300))
-                    put("offset", m.groupValues[4].toLong())
-                }
-                m.groupValues[5].lowercase().takeIf { BUILD_ID.matches(it) }?.let { put("build_id", it) }
-            })
+            if (native.length() < MAX_FRAMES) native.put(nativeFrame(m))
         }
         val frames = if (java.length() > 0) java else native
         if (frames.length() > 0) fields.put("frames", frames)
         blocked?.let { fields.put("blocked_by", threadCategory(it, isMain = it == "main")) }
+    }
+
+    /**
+     * The native-only form has no `tid=1` header and no thread states: the main thread is the one whose `sysTid` is
+     * the dumped pid. Its `#NN pc` frames, or null when the dump has neither.
+     */
+    private fun nativeOnlyMain(lines: List<String>): JSONArray? {
+        val pid = lines.firstNotNullOfOrNull { DUMP_PID.find(it)?.groupValues?.get(1) } ?: return null
+        val main = lines.indexOfFirst { NATIVE_THREAD.find(it)?.groupValues?.get(2) == pid }
+        if (main < 0) return null
+        val frames = JSONArray()
+        for (line in lines.drop(main + 1)) {
+            if (line.isBlank() || NATIVE_THREAD.containsMatchIn(line) || frames.length() >= MAX_FRAMES) break
+            NATIVE_AT.find(line)?.let { frames.put(nativeFrame(it)) }
+        }
+        return frames.takeIf { it.length() > 0 }
+    }
+
+    private fun nativeFrame(m: MatchResult): JSONObject = JSONObject().apply {
+        put("module", m.groupValues[2].substringAfterLast('/').take(200))
+        put("rel_pc", "0x" + m.groupValues[1].trimStart('0').lowercase().ifEmpty { "0" })
+        if (m.groupValues[3].isNotEmpty()) {
+            put("function", m.groupValues[3].trim().take(300))
+            m.groupValues[4].toLongOrNull()?.let { put("offset", it) }
+        }
+        m.groupValues[5].lowercase().takeIf { BUILD_ID.matches(it) }?.let { put("build_id", it) }
     }
 
     private fun javaFrame(cls: String, method: String, location: String): JSONObject = JSONObject().apply {

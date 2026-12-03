@@ -112,9 +112,12 @@ object TelemetryQueue {
         }
     }
 
-    /** [record] on the calling thread, with what became of the event; null when the queue cannot be used. */
+    /**
+     * [record] on the calling thread, with what became of the event; null when the queue cannot be used. [happenedAt]:
+     * wall ms of what an event made later tells of (an exit record), see [TelemetryStore.insert].
+     */
     @JvmStatic
-    fun recordNow(event: TelemetryEvent): TelemetryStore.Insert? {
+    fun recordNow(event: TelemetryEvent, happenedAt: Long? = null): TelemetryStore.Insert? {
         if (!writer) return null
         val queued = try {
             // An event built on the main thread gets its network context here, off it.
@@ -123,7 +126,7 @@ object TelemetryQueue {
             Log.w(TAG, "telemetry event not serialized", e)
             return null
         }
-        return withStore { it.insert(queued, now()) }
+        return withStore { it.insert(queued, now(), happenedAt) }
     }
 
     /**
@@ -173,8 +176,9 @@ object TelemetryQueue {
         if (!writer) return 0
         return files().drain(System.currentTimeMillis()) { text ->
             val queued = TelemetryEvent.fromFile(text) ?: return@drain true
-            // Telemetry off: insert() writes nothing and the file goes. The queue unavailable: the file stays.
-            withStore { it.insert(queued, now()) } != null
+            // Telemetry off, or the file written before telemetry went on: insert() writes nothing and the file goes. The
+            // queue unavailable: the file stays.
+            withStore { it.insert(queued, now(), happenedAt = queued.t) } != null
         }
     }
 
