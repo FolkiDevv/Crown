@@ -417,6 +417,8 @@ class SimpleActivity : AppCompatActivity() {
     /** The remote change notification (add-proactive-telemetry C7): «Изменения администратора» over the settings. */
     private fun openRemoteHistory(intent: Intent?) {
         if (intent?.getBooleanExtra(RemoteChangeNotification.EXTRA_HISTORY, false) != true) return
+        // The task reopened from Recents brings the old notification intent back: not a new tap.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         intent.removeExtra(RemoteChangeNotification.EXTRA_HISTORY)
         requestedSection.value = SimpleSection.SETTINGS
         RemoteHistoryRequest.pending.value = true

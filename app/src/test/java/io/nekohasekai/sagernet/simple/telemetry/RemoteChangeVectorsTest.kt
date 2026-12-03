@@ -9,7 +9,7 @@ import org.junit.Test
 import java.util.Base64
 
 /**
- * The backend's contract vectors (backend commit c30855c, `contract/vectors/`, copied as they are into
+ * The backend's contract vectors (backend commit c30855c, unchanged at 4f1f8b9c; `contract/vectors/`, copied as they are into
  * `src/test/resources/telemetry/contract/vectors/`) through the real check: every vector of `signatures.json`, and
  * every case of `values.json` signed with the vectors' own test key `t1` (test-only; never in a build). The JVM runs
  * the same BouncyCastle code the app ships, so these also stand for API 24 (D7).
@@ -168,5 +168,26 @@ class RemoteChangeVectorsTest {
             if (got != want) failures.add("${case.getString("name")}: expected $want, got $got")
         }
         assertEquals(emptyList<String>(), failures)
+    }
+
+    /** Review A-S1/A-S3: IPv4 tails of IPv6 literals are digits only and never before a trailing `::`. */
+    @Test
+    fun ipv6WithIpv4Tails() {
+        assertTrue(RemoteChangeCheck.dnsValid("udp://[::ffff:1.2.3.4]:53"))
+        for (bad in listOf("udp://[::1.2.3.a]:53", "udp://[::1.2.3.-1]:53", "udp://[::+1.+2.+3.+4]:53", "udp://[1.2.3.4::]:53", "udp://[2001:db8:1.2.3.4::]:53")) {
+            assertTrue(bad, !RemoteChangeCheck.dnsValid(bad))
+        }
+    }
+
+    /** Review A-S2: a change whose signature fails still names its id and n (from the unverified payload) in its result. */
+    @Test
+    fun aBadSignatureKeepsTheUnverifiedIdAndN() {
+        val v = (0 until signatures.getJSONArray("vectors").length())
+            .map { signatures.getJSONArray("vectors").getJSONObject(it) }.first { it.getString("name") == "wrong_key" }
+        val verdict = RemoteChangeCheck.check(signed(v.getJSONObject("change")), state(v.getJSONObject("client"))) as RemoteVerdict.Rejected
+        val text = JSONObject(v.getString("payload_text"))
+        assertEquals(RemoteChangeCheck.BAD_SIGNATURE, verdict.reason)
+        assertEquals(text.getString("id"), verdict.id)
+        assertEquals(text.getLong("n"), verdict.n)
     }
 }

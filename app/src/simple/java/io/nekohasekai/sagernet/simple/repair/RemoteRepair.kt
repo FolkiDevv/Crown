@@ -67,6 +67,7 @@ object RemoteRepair {
             connects = { 0 },
             awaitConnected = { _, _ -> state() == BaseService.State.Connected },
             mayStartVpn = false,
+            canTestConnection = false,
         )
         val checks = DeviceRepairChecks(context, env, journal)
         val engine = RepairEngine(checks, journal)

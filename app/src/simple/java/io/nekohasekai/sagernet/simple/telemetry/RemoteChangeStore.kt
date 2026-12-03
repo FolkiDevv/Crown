@@ -114,6 +114,11 @@ class RemoteChangeStore(private val sql: TelemetrySql) {
         row
     }
 
+    /** Debug builds only (RemoteProbe `remote_resume`): every pending lease runs out now. */
+    fun expireLeases() {
+        sql.execute("UPDATE `$HISTORY` SET `lease_until` = 0 WHERE `state` = ?", PENDING)
+    }
+
     /** Pending rows whose lease ran out. */
     fun stale(now: Long): List<String> =
         sql.query(

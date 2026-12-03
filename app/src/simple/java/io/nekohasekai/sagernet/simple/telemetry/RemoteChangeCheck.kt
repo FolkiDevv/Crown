@@ -121,7 +121,7 @@ object RemoteChangeCheck {
     fun check(signed: TelemetryProtocol.SignedChange, state: RemoteCheckState): RemoteVerdict {
         // 1. Signature over the decoded bytes, before anything is parsed.
         val bytes = RemoteSignature.verifiedPayload(signed, state.keys)
-            ?: return RemoteVerdict.Rejected(BAD_SIGNATURE, signed.kid, peekId(signed.payload))
+            ?: return peek(signed.payload).let { (id, n) -> RemoteVerdict.Rejected(BAD_SIGNATURE, signed.kid, id, n) }
         // 2. Parse those same bytes.
         val payload = parseObject(bytes) ?: return RemoteVerdict.Rejected(INVALID_VALUE, signed.kid)
         val id = payload.opt("id") as? String
@@ -152,15 +152,16 @@ object RemoteChangeCheck {
     }
 
     /**
-     * The `id` of a payload whose signature failed, for the one `bad_signature` result per change (spec «Подпись
-     * Удалённого изменения»): read from the unverified bytes only when it has the strict UUID form; never used for
-     * anything else.
+     * The `id` and `n` of a payload whose signature failed, for the one `bad_signature` result per change (spec «Подпись
+     * Удалённого изменения»): read from the unverified bytes only when the id has the strict UUID form and `n` is an
+     * integer ≥ 1; never used for anything else.
      */
     @JvmStatic
-    fun peekId(payload: String): String? = try {
-        RemoteBase64.standard(payload)?.let(::parseObject)?.opt("id")?.let { it as? String }?.takeIf { UUID.matches(it) }
+    fun peek(payload: String): Pair<String?, Long?> = try {
+        val json = RemoteBase64.standard(payload)?.let(::parseObject)
+        (json?.opt("id") as? String)?.takeIf { UUID.matches(it) } to integer(json?.opt("n"))?.takeIf { it >= 1 }
     } catch (e: Exception) {
-        null
+        null to null
     }
 
     /** The bytes as strict UTF-8 holding one JSON object and nothing after it; null otherwise. */
@@ -371,7 +372,7 @@ object RemoteChangeCheck {
         val parts = host.split('.')
         if (parts.size != 4) return false
         return parts.all { p ->
-            p.isNotEmpty() && p.length <= 3 && (p == "0" || p[0] != '0') && p.toInt() <= 255
+            p.isNotEmpty() && p.length <= 3 && p.all { it in '0'..'9' } && (p == "0" || p[0] != '0') && p.toInt() <= 255
         }
     }
 
@@ -395,7 +396,8 @@ object RemoteChangeCheck {
         var count = 0
         for ((i, group) in all.withIndex()) {
             val last = i == all.lastIndex
-            if (last && '.' in group) {
+            // An IPv4 tail ends the address: never before a trailing `::`.
+            if (last && '.' in group && (doubles.size == 1 || tail.isNotEmpty())) {
                 if (!ipv4Valid(group)) return false
                 count += 2
                 continue

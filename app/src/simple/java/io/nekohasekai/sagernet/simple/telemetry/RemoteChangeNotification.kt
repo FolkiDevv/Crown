@@ -49,7 +49,8 @@ object RemoteChangeNotification {
     fun show(context: Context, n: Long, record: JSONObject) {
         try {
             ensureChannel(context)
-            val lines = RemoteChangeText.lines(context, record, results = false)
+            // Shown after the actions ran: what became of them is known.
+            val lines = RemoteChangeText.lines(context, record, results = true)
             val text = lines.joinToString("\n")
             val open = PendingIntent.getActivity(
                 context, ID_BASE, historyIntent(context), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -114,10 +115,22 @@ object RemoteChangeText {
         if (results) {
             val dropped = record.optJSONArray("dropped")
             if (dropped != null && dropped.length() > 0) {
-                out.add(context.getString(R.string.simple_remote_dropped, (0 until dropped.length()).joinToString(", ") { dropped.optString(it) }))
+                // A count, never the names: the operator chose them.
+                out.add(context.getString(R.string.simple_remote_dropped, dropped.length()))
             }
         }
         return out
+    }
+
+    /** `scheme://host` of a DNS address (built-in names as they are); the user info, port and path are left out. */
+    @JvmStatic
+    fun dnsShown(value: String): String {
+        val sep = value.indexOf("://")
+        if (sep < 0) return value.take(32)
+        val rest = value.substring(sep + 3)
+        val authority = rest.substringBefore('/').substringAfterLast('@')
+        val host = if (authority.startsWith("[")) authority.substringBefore(']') + "]" else authority.substringBefore(':')
+        return value.substring(0, sep) + "://" + host.take(64)
     }
 
     private fun keyLabel(context: Context, key: String): String? = when (key) {
@@ -139,6 +152,8 @@ object RemoteChangeText {
             "apps" -> context.getString(R.string.simple_mode_apps)
             else -> value?.toString().orEmpty()
         }
+        // Scheme and host only: the path (up to 512 characters, chosen by the operator) is never shown.
+        "remote_dns", "direct_dns" -> (value as? String)?.let(::dnsShown).orEmpty()
         "vpn_ipv6" -> context.getString(if (value == true) R.string.simple_remote_on else R.string.simple_remote_off)
         "split_tunnel" -> (value as? JSONObject)?.let { split ->
             when {

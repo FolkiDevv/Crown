@@ -75,6 +75,8 @@ class RepairEnvironment(
      * (add-proactive-telemetry C7): remotely the VPN never starts and no dialog shows; the VPN checks are not checked.
      */
     val mayStartVpn: Boolean = true,
+    /** The URL test of the running connection ([testConnection]) is there; false for the remote run. */
+    val canTestConnection: Boolean = true,
 )
 
 /**
@@ -558,6 +560,7 @@ class DeviceRepairChecks(
     /** Sites through this app's VPN: the URL test of the running connection. */
     private suspend fun vpnSites(): StepResult {
         if (!env.vpnConnected()) return StepResult.skipped(SkipReason.VPN_OFF)
+        if (!env.canTestConnection) return StepResult.skipped(SkipReason.HEADLESS)
         // Bounded below the step's own limit: the binder call itself cannot be interrupted.
         val delay = env.testConnection(SITES_WAIT_MS)
             ?: return StepResult.skipped(if (env.vpnConnected()) SkipReason.TIMED_OUT else SkipReason.VPN_OFF)

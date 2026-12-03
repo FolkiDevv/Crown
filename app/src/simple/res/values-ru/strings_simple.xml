@@ -414,6 +414,7 @@
     <string name="simple_repair_skip_android">Не проверено: недоступно в этой версии Android</string>
     <string name="simple_repair_skip_no_time">Не проверено: не удалось узнать точное время</string>
     <string name="simple_repair_skip_busy">Не проверено: идёт другая проверка</string>
+    <string name="simple_repair_skip_headless">Не проверено: в запуске администратора нет проверки соединения</string>
     <string name="simple_repair_skip_timeout">Не проверено: проверка заняла слишком много времени</string>
     <string name="simple_repair_skip_error">Не проверено: проверка не удалась</string>
     <string name="simple_repair_skip_stopped">Не проверено: остановлено</string>
@@ -643,11 +644,11 @@
     <string name="simple_remote_action_select_server">Сервер: %1$s</string>
     <string name="simple_remote_action_select_auto">Сервер: автовыбор</string>
     <string name="simple_remote_action_run_repair">Починка</string>
-    <string name="simple_remote_action_send_log">Журнал отправлен администратору</string>
+    <string name="simple_remote_action_send_log">Администратор запросил журнал</string>
     <string name="simple_remote_result_service_off">VPN выключен: применится при следующем подключении</string>
     <string name="simple_remote_result_unavailable">не выполнено</string>
     <string name="simple_remote_status_applied">Применено</string>
     <string name="simple_remote_status_partially_skipped">Применено частично</string>
     <string name="simple_remote_status_pending">Применяется</string>
-    <string name="simple_remote_dropped">Не установлены, пропущены: %1$s</string>
+    <string name="simple_remote_dropped">Не установлены, пропущено приложений: %1$d</string>
 </resources>

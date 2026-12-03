@@ -69,12 +69,22 @@ abstract class SettingsScreenFragment(@XmlRes private val preferences: Int) : Pr
     // Crown (touch point 30): a remote change (add-proactive-telemetry C7) applied in :bg shows on an open screen: the
     // rows read the store again, as they do when the screen opens. Setting the same value back writes nothing and
     // calls no change listener (no reload asked).
-    private val remoteChanges = RemoteChangeSignal.Watch { preferenceScreen?.let(::reread) }
+    private val remoteChanges = RemoteChangeSignal.Watch { rereadStore() }
 
     override fun onStart() {
         super.onStart()
         remoteChanges.start(requireContext())
+        // A change applied while the screen was in the background.
+        rereadStore()
     }
+
+    private fun rereadStore() {
+        preferenceScreen?.let(::reread)
+        onStoreReread()
+    }
+
+    /** Rows a sub-screen binds itself (not persistent) read the store again here. */
+    protected open fun onStoreReread() {}
 
     override fun onStop() {
         remoteChanges.stop(requireContext())
@@ -87,6 +97,8 @@ abstract class SettingsScreenFragment(@XmlRes private val preferences: Int) : Pr
         if (store != null && key != null && preference.isPersistent) {
             when (preference) {
                 is TwoStatePreference -> preference.isChecked = store.getBoolean(key, preference.isChecked)
+                // A list is stored as JSON: read it in the row's own form (one item per line), never as raw text.
+                is StringListPreference -> preference.reread()
                 is EditTextPreference -> preference.text = store.getString(key, preference.text)
                 is ListPreference -> store.getString(key, preference.value)?.let { preference.value = it }
             }

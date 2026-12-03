@@ -425,6 +425,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_repair_skip_android">Not checked: not available on this Android version</string>
     <string name="simple_repair_skip_no_time">Not checked: could not get the exact time</string>
     <string name="simple_repair_skip_busy">Not checked: another test is running</string>
+    <string name="simple_repair_skip_headless">Not checked: the administrator's run has no connection test</string>
     <string name="simple_repair_skip_timeout">Not checked: the check took too long</string>
     <string name="simple_repair_skip_error">Not checked: the check failed</string>
     <string name="simple_repair_skip_stopped">Not checked: stopped</string>
@@ -653,11 +654,11 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_remote_action_select_server">Server: %1$s</string>
     <string name="simple_remote_action_select_auto">Server: automatic choice</string>
     <string name="simple_remote_action_run_repair">Repair</string>
-    <string name="simple_remote_action_send_log">Log sent to the administrator</string>
+    <string name="simple_remote_action_send_log">The administrator asked for the log</string>
     <string name="simple_remote_result_service_off">VPN is off: applied at the next connection</string>
     <string name="simple_remote_result_unavailable">not done</string>
     <string name="simple_remote_status_applied">Applied</string>
     <string name="simple_remote_status_partially_skipped">Applied in part</string>
     <string name="simple_remote_status_pending">Being applied</string>
-    <string name="simple_remote_dropped">Not installed, skipped: %1$s</string>
+    <string name="simple_remote_dropped">Apps not installed, skipped: %1$d</string>
 </resources>

@@ -196,9 +196,10 @@ class RepairEngine(
                     // The follow-up fixes could not be looked up: the warning stays, it is no fix.
                     val more = candidates(step, recheck, done, tried2) ?: return partial
                     if (more.isNotEmpty()) {
-                        val further = tryFixes(step, recheck, done, tried2, fixedFrom)
-                        // A follow-up fix whose change could not be put back says so on the warning.
-                        return if (further.status == StepStatus.FIXED) further else partial.copy(note = further.note ?: partial.note)
+                        val further = tryFixes(step, recheck.copy(rolledBack = partial.rolledBack), done, tried2, fixedFrom)
+                        // A follow-up fix whose change could not be put back says so on the warning. The fixes put back
+                        // before and after the warning are all reported (further carries partial's list on).
+                        return if (further.status == StepStatus.FIXED) further else partial.copy(note = further.note ?: partial.note, rolledBack = further.rolledBack)
                     }
                     // No follow-up for a warning that says the check's own problem remains (the selected server does
                     // not answer): still no fix.
@@ -220,7 +221,7 @@ class RepairEngine(
             // A restore that fails is tried once more; if the change still cannot be put back, no other fix is tried
             // on top of it, and the result says so (the checks after it measure the state that is in effect).
             if (!journal.restore(entry) && !journal.restore(entry)) {
-                return failed.copy(note = "the ${fix.kind.name.lowercase()} change could not be put back", rolledBack = rolledBack.toList())
+                return failed.copy(note = "the ${fix.kind.name.lowercase()} change could not be put back", rolledBack = failed.rolledBack + rolledBack)
             }
             rolledBack.add(fix.kind)
             settle(wait = true)

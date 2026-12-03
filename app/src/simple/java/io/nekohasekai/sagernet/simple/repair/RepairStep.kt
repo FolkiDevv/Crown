@@ -98,6 +98,9 @@ enum class SkipReason {
     /** The check took longer than its time limit. */
     TIMED_OUT,
 
+    /** A run without the screen (remote, add-proactive-telemetry C7) has no URL test of the running connection. */
+    HEADLESS,
+
     /** The check itself failed unexpectedly. */
     ERROR,
 

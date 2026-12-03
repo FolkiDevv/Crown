@@ -49,12 +49,27 @@ object RemoteChanges {
     /** How long a claiming process owns its pending change before another may resume it. */
     private const val LEASE_MS = 10 * 60_000L
 
+    /**
+     * Debug builds only (RemoteProbe `remote_feed --es die <step>`): called at the steps a process death is tested at
+     * (`claimed`, `effects`, `action:<name>`). Never set in a release build.
+     */
+    @Volatile
+    internal var stepHook: ((String) -> Unit)? = null
+
+    private fun step(name: String) = stepHook?.invoke(name)
+
     /** telemetry.db state keys of rejections already reported (one result per change and reason). */
     private const val KEY_REJECTED = "remote.rejected."
     private const val REJECTED_KEEP_MS = 30L * 24 * 60 * 60 * 1000
-    private const val REJECTED_MAX = 200
+    private const val DAY_MS = 24L * 60 * 60 * 1000
 
     const val TYPE_RESULT = "remote_change_result"
+
+    /** [handle]'s answer when the change could not be claimed for an error (not a rejection). */
+    const val NOT_CLAIMED = "not claimed (error)"
+
+    /** New rejected results a day at most (a sender without the key cannot fill the queue with them). */
+    private const val REJECTED_PER_DAY = 20
 
     private val lock = Any()
 
@@ -88,7 +103,11 @@ object RemoteChanges {
             synchronized(lock) {
                 resumeStale()
                 if (changes.isNotEmpty()) Log.i(TAG, "sync: ${changes.size} remote change(s) received")
-                for (change in changes) handle(change)
+                for (change in changes) {
+                    // A change not claimed for an error must not be overtaken: a later one would move last_n past it
+                    // and it would never be served again. The rest waits for the next sync.
+                    if (handle(change) == NOT_CLAIMED) break
+                }
             }
         } catch (e: Throwable) {
             Log.w(TAG, "remote changes not handled", e)
@@ -102,7 +121,7 @@ object RemoteChanges {
             store()
         } catch (e: Throwable) {
             Log.w(TAG, "remote change: sager_net.db unavailable", e)
-            return "unavailable"
+            return NOT_CLAIMED
         }
         val verdict = RemoteChangeCheck.check(signed, checkState(store))
         return when (verdict) {
@@ -144,7 +163,9 @@ object RemoteChanges {
      * serving one without a result) is not reported twice. Nothing else: no history, no `last_n`, no notification.
      */
     private fun rejected(signed: TelemetryProtocol.SignedChange, verdict: RemoteVerdict.Rejected, store: RemoteChangeStore) {
-        Logs.w("remote change ${verdict.id ?: "(no id)"} n=${verdict.n ?: "-"} kid=${verdict.kid.take(32)} rejected: ${verdict.reason}")
+        // The kid comes from the unsigned wrapper: only the characters of the contract's pattern go to the log and the event.
+        val kid = verdict.kid.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-" }.take(32)
+        Logs.w("remote change ${verdict.id ?: "(no id)"} n=${verdict.n ?: "-"} kid=$kid rejected: ${verdict.reason}")
         // A known id was answered when it was accepted.
         if (verdict.reason == RemoteChangeCheck.REPLAY && verdict.id != null && runCatching { store.known(verdict.id) }.getOrDefault(false)) return
         val changeId = verdict.id ?: RemoteChangePlan.wrapperId(signed)
@@ -153,25 +174,36 @@ object RemoteChanges {
             .put("change_id", changeId)
             .put("status", RemoteChangePlan.REJECTED)
             .put("reasons", JSONArray().put(verdict.reason))
-            .put("kid", verdict.kid.take(32))
+            .put("kid", kid)
         verdict.n?.let { fields.put("n", it) }
-        val event = TelemetryQueue.event(TYPE_RESULT, fields, RemoteChangePlan.resultEventId(changeId))
+        // Its own event id: never the id of the result of the accepted change with the same (unverified) id.
+        val event = TelemetryQueue.event(TYPE_RESULT, fields, RemoteChangePlan.resultEventId("rejected:$changeId"))
         val now = System.currentTimeMillis()
         TelemetryQueue.withStore { queue ->
             queue.transaction {
-                pruneRejected(queue, now)
                 if (queue.get(key) != null) return@transaction
+                if (!pruneRejected(queue, now)) {
+                    Logs.w("remote change ${changeId}: more than $REJECTED_PER_DAY rejected today, not reported")
+                    return@transaction
+                }
                 if (queue.insert(event.queued(), TelemetryQueue.now()) == TelemetryStore.Insert.QUEUED) queue.put(key, now.toString())
             }
         }
     }
 
-    private fun pruneRejected(queue: TelemetryStore, now: Long) {
-        val keys = queue.keysWithPrefix(KEY_REJECTED)
-        val dated = keys.map { it to (queue.get(it)?.toLongOrNull() ?: 0L) }
-        for ((key, at) in dated) if (at < now - REJECTED_KEEP_MS || at > now + REJECTED_KEEP_MS) queue.put(key, null)
-        val left = dated.filter { (_, at) -> at in (now - REJECTED_KEEP_MS)..(now + REJECTED_KEEP_MS) }.sortedBy { it.second }
-        if (left.size > REJECTED_MAX) left.take(left.size - REJECTED_MAX).forEach { queue.put(it.first, null) }
+    /**
+     * Drops the dedupe keys past their retention (never earlier: a key evicted while its change can still be served would
+     * let it be reported again) and says whether one more rejected result may be queued: at most [REJECTED_PER_DAY] in
+     * 24 h, so the keys stay bounded and a sender without the key cannot fill the queue.
+     */
+    private fun pruneRejected(queue: TelemetryStore, now: Long): Boolean {
+        val dated = queue.keysWithPrefix(KEY_REJECTED).map { it to (queue.get(it)?.toLongOrNull() ?: 0L) }
+        var today = 0
+        for ((key, at) in dated) {
+            if (at < now - REJECTED_KEEP_MS || at > now + REJECTED_KEEP_MS) queue.put(key, null)
+            else if (at > now - DAY_MS) today++
+        }
+        return today < REJECTED_PER_DAY
     }
 
     // ------------------------------------------------------------------------------------------------ accepted
@@ -179,18 +211,21 @@ object RemoteChanges {
     private fun apply(change: RemoteChange, store: RemoteChangeStore): String {
         val now = System.currentTimeMillis()
         val claimed = try {
-            store.claim(change, now, LEASE_MS) { writeSettings(change) }
+            // PackageManager is asked before the write lock is taken.
+            val installed = change.settings.split?.packages.orEmpty().filter(::installed).toSet()
+            store.claim(change, now, LEASE_MS) { writeSettings(change) { it in installed } }
         } catch (e: Throwable) {
             // Busy (the other process holds the write lock past the timeout) or a write failed: nothing was stored,
             // the next /v1/sync serves it again.
             Log.w(TAG, "remote change ${change.id} not claimed", e)
-            return "not claimed (error)"
+            return NOT_CLAIMED
         }
         if (!claimed) {
             Log.i(TAG, "remote change ${change.id} n=${change.n}: taken by another process or known")
             return "taken"
         }
         Logs.i("remote change ${change.id} n=${change.n} claimed by ${TelemetryQueue.process}: settings stored")
+        step("claimed")
         val row = store.row(change.id) ?: return "claimed, row gone"
         return finish(row, store)
     }
@@ -199,7 +234,7 @@ object RemoteChanges {
      * Inside the claim's transaction: reads the values in effect, writes the change's settings the way the local edit
      * stores them (TrafficModes lists and mode, SettingsRegistry entries), and returns the history record.
      */
-    private fun writeSettings(change: RemoteChange): JSONObject {
+    private fun writeSettings(change: RemoteChange, installed: (String) -> Boolean): JSONObject {
         val s = change.settings
         val diffs = JSONArray()
         fun diff(key: String, before: Any?, after: Any?) {
@@ -207,8 +242,10 @@ object RemoteChanges {
         }
         var dropped: List<String> = emptyList()
         if (s.split != null || s.trafficMode != null) {
+            // As the local path (TrafficModeApplier.apply): the classic per-app list becomes the simple one first.
+            TrafficModes.seedFromClassic()
             val current = RemoteChangePlan.Lists(TrafficModes.mode().key, TrafficModes.selectedApps(), TrafficModes.bypassApps())
-            val applied = RemoteChangePlan.apply(current, s, ::installed)
+            val applied = RemoteChangePlan.apply(current, s, installed)
             dropped = applied.dropped
             val after = applied.lists
             if (after.selected != current.selected) TrafficModes.setSelectedApps(after.selected)
@@ -281,7 +318,9 @@ object RemoteChanges {
             if (left.effects) {
                 if ("traffic_mode" in keys || "split_tunnel" in keys) {
                     val result = TrafficModeApplier.select(app, TrafficModes.mode())
-                    reloaded = result.change != io.nekohasekai.sagernet.simple.modes.ServiceChange.NONE
+                    // A change of the plan reloads only a running service.
+                    reloaded = result.change != io.nekohasekai.sagernet.simple.modes.ServiceChange.NONE &&
+                        TrafficModeApplier.serviceRunning()
                 }
                 if (keys.any { it in CORE_KEYS } && !reloaded) {
                     reloaded = TrafficModeApplier.reloadForRemoteChange("remote change ${row.id}: settings written, reload of the running service")
@@ -301,6 +340,7 @@ object RemoteChanges {
                 record.put("effects", true)
                 record.put("reloaded", reloaded)
                 save()
+                step("effects")
             } else {
                 reloaded = record.optBoolean("reloaded")
             }
@@ -323,6 +363,7 @@ object RemoteChanges {
                 if (action.action == RemoteChangeCheck.RECONNECT && result == RemoteChangePlan.DONE) reloaded = true
                 results.put(action.action, result)
                 save()
+                step("action:${action.action}")
             }
         }
         val dropped = (0 until (record.optJSONArray("dropped")?.length() ?: 0)).map { record.getJSONArray("dropped").getString(it) }
@@ -333,6 +374,7 @@ object RemoteChanges {
         val fields = JSONObject()
             .put("change_id", row.id)
             .put("n", row.n)
+            .put("kid", record.optString("kid"))
             .put("status", status)
             .put("reasons", JSONArray())
         val skipped = RemoteChangePlan.skipped(dropped, resultMap)
@@ -342,6 +384,7 @@ object RemoteChanges {
         if (RemoteChangePlan.notifies(keys, actions) && !record.optBoolean("notified")) {
             RemoteChangeNotification.show(app, row.n, record)
             record.put("notified", true)
+            save()
         }
         save(RemoteChangeStore.DONE)
         RemoteChangeSignal.send(app)

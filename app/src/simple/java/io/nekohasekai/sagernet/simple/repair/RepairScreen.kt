@@ -613,6 +613,7 @@ private val SkipReason?.text: Int
         SkipReason.NO_TIME_SOURCE -> R.string.simple_repair_skip_no_time
         SkipReason.TESTS_BUSY -> R.string.simple_repair_skip_busy
         SkipReason.TIMED_OUT -> R.string.simple_repair_skip_timeout
+        SkipReason.HEADLESS -> R.string.simple_repair_skip_headless
         SkipReason.STOPPED -> R.string.simple_repair_skip_stopped
         SkipReason.ERROR, null -> R.string.simple_repair_skip_error
     }
