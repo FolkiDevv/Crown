@@ -948,6 +948,13 @@ components:
           maxLength: 64
         fix_undone:
           type: boolean
+        fixes_rolled_back:
+          type: array
+          maxItems: 16
+          description: Исправления шага, которые были испробованы, не помогли и откачены (C7).
+          items:
+            type: string
+            maxLength: 64
         fix_change:
           type: object
           description: >-
