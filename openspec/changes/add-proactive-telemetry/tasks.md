@@ -77,10 +77,10 @@
 
 ## 10. C4. Подключение, «Авто», задержки, «Починка», подписки
 
-- [ ] 10.1 `connect_attempt` (с `first_ok_ms`, `restore`), `session_end` (причина перечислением в `stopRunner`), `auto_switch`, `auto_rebuild`, `regime_change`; ссылка на сервер `{name}`/`{foreign:true}`.
-- [ ] 10.2 Часовой агрегат `server_latency` в таблице `:bg` по источникам, без «Починки», проб режима и чужих серверов.
-- [ ] 10.3 `repair_run` из `RepairViewModel` (без текстов, `note`, адресов); `subscription_update` из `SubscriptionRefresh` только для Своей подписки, с группами `ImportReport` без `value`.
-- [ ] 10.4 Unit-тесты на сборку каждого события из эталонных входов; ни одно поле чужого сервера, кроме `foreign`.
+- [x] 10.1 `connect_attempt` (с `first_ok_ms`, `restore`), `session_end` (причина перечислением в `stopRunner`), `auto_switch`, `auto_rebuild`, `regime_change`; ссылка на сервер `{name}`/`{foreign:true}`.
+- [x] 10.2 Часовой агрегат `server_latency` в таблице `:bg` по источникам, без «Починки», проб режима и чужих серверов.
+- [x] 10.3 `repair_run` из `RepairViewModel` (без текстов, `note`, адресов); `subscription_update` из `SubscriptionRefresh` только для Своей подписки, с группами `ImportReport` без `value`.
+- [x] 10.4 Unit-тесты на сборку каждого события из эталонных входов; ни одно поле чужого сервера, кроме `foreign`.
 - [ ] 10.5 Проверка: CI `build` зелёный. Эмулятор: подключение, неудачный старт, остановка, переключение «Авто», час замеров, «Починка», обновление своей и чужой подписки — в очереди ровно ожидаемые события.
 
 ## 11. C5. Снимок настроек

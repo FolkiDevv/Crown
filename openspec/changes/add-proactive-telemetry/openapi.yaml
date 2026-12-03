@@ -996,7 +996,7 @@ components:
               enum: [user, remote]
             verdict:
               type: string
-              enum: [fixed, cause_found, nothing_found, not_checked, stopped]
+              enum: [fixed, cause_found, unknown, nothing_found, not_checked, stopped]
             cause:
               type: string
               maxLength: 64
