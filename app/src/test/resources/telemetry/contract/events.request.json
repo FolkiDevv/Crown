@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "identities": [
+    {"sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "hwid": "TESTHWID00000001"},
+    {"sub": "89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567", "hwid": "TESTHWID00000001"}
+  ],
+  "vc": 20400999,
+  "vn": "2.4.0",
+  "core": "abc1234",
+  "sdk": 36,
+  "manufacturer": "ExampleVendor",
+  "model": "Example Phone 1",
+  "abi": "arm64-v8a",
+  "sent_t": 1796212860000,
+  "sent_mono": 90140000,
+  "boot": 42,
+  "events": [
+    {
+      "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a09",
+      "seq": 109,
+      "type": "connect_attempt",
+      "t": 1796212800000,
+      "mono": 90069000,
+      "boot": 42,
+      "process": "bg",
+      "net": {"type": "cellular", "mcc_mnc": "001-01"},
+      "outcome": "connected",
+      "connect_ms": 840,
+      "first_ok_ms": 1200,
+      "mode": "auto",
+      "server": {"name": "Test Server A"}
+    },
+    {
+      "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a10",
+      "seq": 110,
+      "type": "session_end",
+      "t": 1796212800000,
+      "mono": 90070000,
+      "boot": 41,
+      "process": "bg",
+      "net": {"type": "wifi"},
+      "duration_s": 5400,
+      "reason": "user"
+    },
+    {
+      "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a19",
+      "seq": 119,
+      "type": "queue_dropped",
+      "t": 1796212800000,
+      "mono": 90079000,
+      "boot": 42,
+      "process": "bg",
+      "net": {"type": "wifi"},
+      "age": 0,
+      "overflow": 0,
+      "rejected": 0
+    }
+  ]
+}

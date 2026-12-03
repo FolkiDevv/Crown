@@ -1,0 +1,10 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a20",
+  "seq": 120,
+  "type": "farewell",
+  "t": 1796212800000,
+  "mono": 90080000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"}
+}

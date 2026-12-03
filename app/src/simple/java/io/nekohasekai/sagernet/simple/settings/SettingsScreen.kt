@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,6 +57,7 @@ import io.nekohasekai.sagernet.simple.modes.AppList
 import io.nekohasekai.sagernet.simple.modes.ModeCard
 import io.nekohasekai.sagernet.simple.modes.ModesUiState
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
+import io.nekohasekai.sagernet.simple.telemetry.SenderStatus
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 
 /** What the settings section opens and changes. */
@@ -80,6 +82,8 @@ class SettingsActions(
     val openRepair: () -> Unit,
     /** The system VPN settings, where «Постоянный VPN» and «Блокировать соединения без VPN» are. */
     val openVpnSettings: () -> Unit,
+    /** The «Телеметрия» status screen (advanced mode, while an own subscription or a farewell is there). */
+    val openTelemetry: () -> Unit,
     /** The in-app updater's check, at once; null where the build has no in-app updater (fdroid). */
     val checkUpdates: (() -> Unit)?,
 )
@@ -98,6 +102,8 @@ fun SettingsScreen(
     state: ModesUiState,
     settings: SettingsUiState,
     actions: SettingsActions,
+    /** The telemetry status for its row in the advanced block; null hides the row. */
+    telemetry: SenderStatus? = null,
     modifier: Modifier = Modifier,
 ) {
     var themeDialog by rememberSaveable { mutableStateOf(false) }
@@ -158,6 +164,16 @@ fun SettingsScreen(
         if (settings.advanced) {
             item { SectionDivider() }
             item { Header(R.string.simple_advanced_header) }
+            telemetry?.let { status ->
+                item {
+                    val context = LocalContext.current
+                    NavigationItem(
+                        title = stringResource(R.string.simple_telemetry_title),
+                        summary = telemetrySummary(context, status),
+                        onClick = actions.openTelemetry,
+                    )
+                }
+            }
             item {
                 SwitchItem(
                     title = stringResource(R.string.simple_external_control),

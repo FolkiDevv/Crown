@@ -216,6 +216,56 @@ class TelemetryStore(private val sql: TelemetrySql) {
         removed
     }
 
+    /**
+     * Queues [event] whatever the flag says (C6: the `farewell` event, written while telemetry is off): one
+     * `INSERT OR IGNORE` and the limits, like [insert]. False when it is over 64 KiB or its id is queued already.
+     */
+    fun insertIgnoringFlag(event: QueuedEvent, now: TelemetryNow? = null): Boolean = sql.transaction {
+        val size = event.size
+        if (size > MAX_EVENT_BYTES) return@transaction false
+        val inserted = sql.execute(
+            "INSERT OR IGNORE INTO `queue` (`id`, `vc`, `t`, `mono`, `boot`, `body`, `size`) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            event.id, event.vc, event.t, event.mono, event.boot, event.body, size,
+        )
+        if (inserted > 0) {
+            now?.let { trimAgeLocked(it) }
+            trimOverflowLocked()
+        }
+        inserted > 0
+    }
+
+    /** Removes the queued events with these [ids] (not counted as dropped). */
+    fun removeIds(ids: Collection<String>): Int = sql.transaction {
+        var removed = 0
+        for (id in ids) removed += sql.execute("DELETE FROM `queue` WHERE `id` = ?", id)
+        removed
+    }
+
+    /** The versionCode of the oldest queued event; null for an empty queue. Packets go oldest version first (C6). */
+    fun oldestVersion(): Long? =
+        sql.query("SELECT `vc` FROM `queue` ORDER BY `seq` LIMIT 1") { it.long(0) }.firstOrNull()
+
+    /** The oldest [limit] queued events of version [vc], oldest first. */
+    fun oldestOf(vc: Long, limit: Int): List<QueueRow> = sql.query(
+        "SELECT `seq`, `id`, `vc`, `t`, `mono`, `boot`, `body`, `size` FROM `queue` WHERE `vc` = ? ORDER BY `seq` LIMIT ?",
+        vc, limit,
+    ) { QueueRow(it.long(0), it.string(1)!!, it.long(2), it.long(3), it.long(4), it.long(5).toInt(), it.string(6)!!, it.long(7).toInt()) }
+
+    /** Whether an event with [id] is queued. */
+    fun contains(id: String): Boolean =
+        sql.query("SELECT 1 FROM `queue` WHERE `id` = ? LIMIT 1", id) { it.long(0) }.isNotEmpty()
+
+    /** Deletes the state keys starting with [prefix] (C6: remembered versions). */
+    fun removeKeysWithPrefix(prefix: String): Int =
+        sql.execute("DELETE FROM `state` WHERE substr(`key`, 1, ?) = ?", prefix.length, prefix)
+
+    /** The state keys starting with [prefix]. */
+    fun keysWithPrefix(prefix: String): List<String> =
+        sql.query("SELECT `key` FROM `state` WHERE substr(`key`, 1, ?) = ?", prefix.length, prefix) { it.string(0)!! }
+
+    /** The distinct versionCodes of the queued events. */
+    fun queuedVersions(): List<Long> = sql.query("SELECT DISTINCT `vc` FROM `queue`") { it.long(0) }
+
     /** Empties the queue (the end of a farewell, C6); `seq` keeps counting. */
     fun clearQueue(): Int = sql.execute("DELETE FROM `queue`")
 
@@ -257,7 +307,26 @@ class TelemetryStore(private val sql: TelemetrySql) {
         return TelemetryDropped(count(KEY_DROPPED_AGE), count(KEY_DROPPED_OVERFLOW), count(KEY_DROPPED_REJECTED))
     }
 
-    /** Reads and zeroes the dropped counters (C6: in the transaction that queues `queue_dropped`). */
+    /** Adds [counts] to the dropped counters (a refused `queue_dropped` gives its counts back). */
+    fun addDropped(counts: TelemetryDropped) = sql.transaction {
+        if (counts.age > 0) addDropped(KEY_DROPPED_AGE, counts.age)
+        if (counts.overflow > 0) addDropped(KEY_DROPPED_OVERFLOW, counts.overflow)
+        if (counts.rejected > 0) addDropped(KEY_DROPPED_REJECTED, counts.rejected)
+    }
+
+    /** The bodies of the queued events with these [seqs] (missing ones are skipped). */
+    fun bodies(seqs: Collection<Long>): List<String> =
+        seqs.flatMap { seq -> sql.query("SELECT `body` FROM `queue` WHERE `seq` = ?", seq) { it.string(0) }.filterNotNull() }
+
+    /** Takes [reported] (a `queue_dropped` event now queued) off the dropped counters; later drops stay counted. */
+    fun subtractDropped(reported: TelemetryDropped) = sql.transaction {
+        val now = dropped()
+        put(KEY_DROPPED_AGE, (now.age - reported.age).takeIf { it > 0 }?.toString())
+        put(KEY_DROPPED_OVERFLOW, (now.overflow - reported.overflow).takeIf { it > 0 }?.toString())
+        put(KEY_DROPPED_REJECTED, (now.rejected - reported.rejected).takeIf { it > 0 }?.toString())
+    }
+
+    /** Reads and zeroes the dropped counters (the end of a farewell). */
     fun takeDropped(): TelemetryDropped = sql.transaction {
         val dropped = dropped()
         put(KEY_DROPPED_AGE, null)
@@ -281,10 +350,14 @@ class TelemetryStore(private val sql: TelemetrySql) {
                 put(KEY_ON_SINCE, nowWall.toString())
                 // C5: a new period of telemetry, the backend may not know this device: the next check queues a snapshot.
                 SnapshotQueue.forget(this)
+                // C6: a farewell that ran is cancelled; its unsent `farewell` event goes, the queue stays.
+                SenderState.cancelFarewell(this)
                 TelemetryTransition.ON
             }
         } else if (was) {
             put(KEY_ENABLED, "0")
+            // C6: the Прощальная отправка starts (its event is queued by TelemetrySwitch right after this transaction).
+            SenderState.startFarewell(this, nowWall)
             TelemetryTransition.OFF
         } else {
             // Off and staying off: still written once, so the file counts as reconciled.

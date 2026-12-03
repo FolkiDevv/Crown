@@ -91,20 +91,24 @@ object TelemetrySwitch {
     }
 
     /**
-     * HOOK (C6): telemetry went on (an own subscription appeared, or came back during a farewell). C6 schedules the
-     * periodic sender and a one-time "send now" here, and cancels a running farewell (its unsent `farewell` goes).
+     * Telemetry went on (an own subscription appeared, or came back during a farewell: the farewell and its unsent
+     * `farewell` event were cancelled in the flag's transaction, TelemetryStore.reconcile). C6: the hourly sender and one
+     * attempt now.
      */
     private fun onTelemetryOn(reason: String) {
         Log.i(TelemetryQueue.TAG, "telemetry on ($reason)")
         // C5: the first snapshot of this period of telemetry (the last one is forgotten).
         TelemetrySnapshot.onTelemetryOn()
+        TelemetryWork.onTelemetryOn()
     }
 
     /**
-     * HOOK (C6): telemetry went off: the last own subscription is gone. C6 starts the farewell send here (a one-time job
-     * with network and retries, using [TelemetryStore.pairs], which stay stored). Nothing is queued from now on.
+     * Telemetry went off: the last own subscription is gone. C6: the Прощальная отправка (its start time was set in the
+     * flag's transaction; here its `farewell` event and a one-time job with network and retries, sending with
+     * [TelemetryStore.pairs], which stay stored). Nothing else is queued from now on.
      */
     private fun onTelemetryOff(reason: String) {
-        Log.i(TelemetryQueue.TAG, "telemetry off ($reason): farewell starts here (C6)")
+        Log.i(TelemetryQueue.TAG, "telemetry off ($reason)")
+        TelemetryWork.onTelemetryOff()
     }
 }

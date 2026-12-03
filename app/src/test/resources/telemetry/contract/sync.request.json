@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "identities": [
+    {"sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "hwid": "TESTHWID00000001"}
+  ],
+  "vc": 20400999,
+  "last_n": 6
+}
