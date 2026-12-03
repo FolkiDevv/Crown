@@ -142,7 +142,8 @@ object TelemetryLogs {
     /**
      * The remote action «прислать журнал» (C7, remote-changes spec): in the process that applies the change (`:bg`,
      * inside the attempt's `/v1/sync` step), a bundle with the reason `remote` and [changeId] becomes the pending one and
-     * goes at step 4 of the same attempt. Returns its id (`Crown-Log-Id`, for `remote_change_result.log_id`), or null when
+     * goes at step 4 of the same attempt (of a later one when this attempt stops before step 4: a `Retry-After`, events
+     * kept, no answer). Returns its id (`Crown-Log-Id`, for `remote_change_result.log_id`), or null when
      * none can be made (the action's result is then `unavailable`). Never throws; blocking (seconds).
      */
     @JvmStatic
