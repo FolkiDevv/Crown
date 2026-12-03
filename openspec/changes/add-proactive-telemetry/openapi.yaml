@@ -154,7 +154,7 @@ paths:
         - name: Crown-Identity
           in: header
           required: true
-          description: JSON-массив пар `Identity`, как в заголовке пакета событий; должен совпадать с `meta.json`.
+          description: JSON-массив пар `Identity` по схеме `CrownIdentityHeader`, как в заголовке пакета событий; должен совпадать с `meta.json`.
           schema:
             type: string
           example: '[{"sub":"3f0c…","hwid":"a1b2c3d4e5f6a7b8"}]'
@@ -167,7 +167,7 @@ paths:
             format: uuid
       requestBody:
         required: true
-        description: zip ≤ 2 МиБ (клиент); backend отвергает больше 4 МиБ сжатым или 32 МиБ распакованным. Содержимое — `meta.json`, `log.txt`, для «Починки» ещё `report.json` и `config.json`.
+        description: zip ≤ 2 МиБ (клиент); backend отвергает больше 4 МиБ сжатым или 32 МиБ распакованным. Содержимое — `meta.json` (схема `LogMeta`), `log.txt`, для «Починки» ещё `report.json` и `config.json`. Не больше 16 файлов, имена `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` без каталогов, методы stored или deflate, без шифрования и zip64; иначе 400.
         content:
           application/zip:
             schema:
@@ -393,6 +393,13 @@ components:
         error:
           type: string
           examples: [schema_unsupported, schema_too_new, bad_envelope, too_large, rate_limited, overloaded, unverified, blocked, storage_full, conflict, unauthorized, unprocessable, not_found]
+    CrownIdentityHeader:
+      type: array
+      description: Значение заголовка `Crown-Identity` после разбора JSON.
+      minItems: 1
+      maxItems: 16
+      items:
+        $ref: '#/components/schemas/Identity'
     Identity:
       type: object
       description: Пара «хэш Своей подписки + HWID», по одной на каждую Свою подписку устройства.
@@ -1354,3 +1361,43 @@ components:
           type: string
           description: Короткий номер журнала, его пользователь называет оператору.
           examples: [K7F2]
+    LogMeta:
+      type: object
+      description: |
+        `meta.json` в zip Пакета журнала. Backend проверяет `id`, `identities`, `reason`, `remote_change_id` и
+        `crash_id`; остальные поля хранит как пришли. Файл не больше 64 КиБ, иначе 400.
+      required: [id, identities, reason]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Тот же UUID, что в `Crown-Log-Id`.
+        identities:
+          $ref: '#/components/schemas/CrownIdentityHeader'
+          description: Те же пары, что в `Crown-Identity` (порядок не важен).
+        reason:
+          type: string
+          enum: [button, crash, repair, remote]
+        remote_change_id:
+          type: string
+          format: uuid
+          description: Удалённое изменение, которое попросило журнал (`reason` = `remote`).
+        crash_id:
+          type: string
+          maxLength: 64
+          description: '`crash_id` падения (`reason` = `crash`).'
+        vc:
+          type: integer
+        vn:
+          type: string
+        core:
+          type: string
+        process:
+          type: string
+        exception:
+          type: string
+          description: Класс исключения падения.
+        marked_t:
+          type: integer
+          format: int64
+          description: Время метки, мс UTC.
