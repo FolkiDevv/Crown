@@ -169,7 +169,9 @@ object RemoteChanges {
         // A known id was answered when it was accepted.
         if (verdict.reason == RemoteChangeCheck.REPLAY && verdict.id != null && runCatching { store.known(verdict.id) }.getOrDefault(false)) return
         val changeId = verdict.id ?: RemoteChangePlan.wrapperId(signed)
-        val key = KEY_REJECTED + changeId
+        // Per change AND reason: a tampered copy (bad_signature with a real id) must not hide the real reason of the true
+        // change later (review R2-1). The reasons are the contract's fixed words.
+        val key = KEY_REJECTED + verdict.reason + ":" + changeId
         val fields = JSONObject()
             .put("change_id", changeId)
             .put("status", RemoteChangePlan.REJECTED)
@@ -177,7 +179,7 @@ object RemoteChanges {
             .put("kid", kid)
         verdict.n?.let { fields.put("n", it) }
         // Its own event id: never the id of the result of the accepted change with the same (unverified) id.
-        val event = TelemetryQueue.event(TYPE_RESULT, fields, RemoteChangePlan.resultEventId("rejected:$changeId"))
+        val event = TelemetryQueue.event(TYPE_RESULT, fields, RemoteChangePlan.resultEventId("rejected:${verdict.reason}:$changeId"))
         val now = System.currentTimeMillis()
         TelemetryQueue.withStore { queue ->
             queue.transaction {

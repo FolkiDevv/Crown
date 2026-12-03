@@ -425,7 +425,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_repair_skip_android">Not checked: not available on this Android version</string>
     <string name="simple_repair_skip_no_time">Not checked: could not get the exact time</string>
     <string name="simple_repair_skip_busy">Not checked: another test is running</string>
-    <string name="simple_repair_skip_headless">Not checked: the administrator's run has no connection test</string>
+    <string name="simple_repair_skip_headless">Not checked: a run started by the administrator has no connection test</string>
     <string name="simple_repair_skip_timeout">Not checked: the check took too long</string>
     <string name="simple_repair_skip_error">Not checked: the check failed</string>
     <string name="simple_repair_skip_stopped">Not checked: stopped</string>
