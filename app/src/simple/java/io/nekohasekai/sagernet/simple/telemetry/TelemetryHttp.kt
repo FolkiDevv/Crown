@@ -66,6 +66,11 @@ object TelemetryHttp {
     const val CALL_MS = 30_000L
     const val LOG_CALL_MS = 60_000L
 
+    /** A route idle longer than this drops its idle connections before the next request ([Route.client]). */
+    const val IDLE_MS = 2_000L
+
+    private fun monotonicMs() = System.nanoTime() / 1_000_000
+
     private const val USER_AGENT = "Crown-Telemetry"
     private val JSON = "application/json".toMediaType()
 
@@ -88,6 +93,26 @@ object TelemetryHttp {
         @JvmField val http: OkHttpClient,
         private val onClose: () -> Unit = {},
     ) : Closeable {
+        @Volatile
+        private var lastEnd = 0L
+
+        /**
+         * [http] for the next request. A one-shot body cannot be re-sent when a pooled connection turns out dead, and
+         * OkHttp probes an idle one only after 10 s, so after a pause inside the attempt (the `/v1/sync` step applying
+         * a remote change: a log bundle built, a reconnect) longer than [IDLE_MS] the idle connections of this route's
+         * own pool are dropped first: the server may have closed them by its keep-alive (stand 5 s, backend ~10 s).
+         */
+        internal fun client(nowMs: Long = monotonicMs()): OkHttpClient {
+            val last = lastEnd
+            if (last != 0L && nowMs - last > IDLE_MS) http.connectionPool.evictAll()
+            return http
+        }
+
+        /** A request on this route ended (answered or failed). */
+        internal fun ended(nowMs: Long = monotonicMs()) {
+            lastEnd = nowMs
+        }
+
         override fun close() = try {
             onClose()
         } catch (e: Throwable) {
@@ -165,10 +190,15 @@ object TelemetryHttp {
         headers: Map<String, String> = emptyMap(),
     ): TelemetryProtocol.Answer {
         val payload = if (gzip && !gzipped) gzip(body) else body
-        val client = if (callMs == CALL_MS) route.http else route.http.newBuilder()
+        val http = route.client()
+        val client = if (callMs == CALL_MS) http else http.newBuilder()
             .callTimeout(callMs, TimeUnit.MILLISECONDS).readTimeout(callMs, TimeUnit.MILLISECONDS)
             .writeTimeout(callMs, TimeUnit.MILLISECONDS).build()
-        return execute(client, Telemetry.backendUrl() + path, payload, gzip || gzipped, maxBody, contentType, headers)
+        try {
+            return execute(client, Telemetry.backendUrl() + path, payload, gzip || gzipped, maxBody, contentType, headers)
+        } finally {
+            route.ended()
+        }
     }
 
     /**
