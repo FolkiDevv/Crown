@@ -6,6 +6,7 @@ import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorStatus
 import io.nekohasekai.sagernet.bg.proto.CoreConfigs
 import io.nekohasekai.sagernet.bg.test.TestProbe
 import io.nekohasekai.sagernet.bg.test.TestTags
+import io.nekohasekai.sagernet.bg.test.isSkipReason
 import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.ProxyGroup
@@ -13,6 +14,7 @@ import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.completeWith
 import io.nekohasekai.sagernet.outbound.config.PortLease
 import io.nekohasekai.sagernet.outbound.types.Chain
+import io.nekohasekai.sagernet.outbound.types.Custom
 import io.throneproj.mobile.Mobile
 import io.throneproj.mobile.URLTestHandler
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -32,16 +34,16 @@ object WarmUrlTest {
 
     /**
      * The delay in ms of the server [runningProfileId] runs: itself, or the pick of the auto-selector it is; null when
-     * it is not measured this way (see [holdsTunnel]). Throws when it cannot be measured (no pick yet, an
-     * auto-selector behind chain hops, a failed test).
+     * it is not measured this way: [holdsTunnel], an auto-selector behind chain hops, a profile the test build skips
+     * (extra core, a chain with such a hop). Throws when it cannot be measured now (no pick yet, a failed test).
      */
     suspend fun run(runningProfileId: Long, url: String, timeoutMs: Int): Int? {
-        val profileId = target(runningProfileId)
+        val profileId = target(runningProfileId) ?: return null
         if (holdsTunnel(profileId)) return null
         PortLease().use { ports ->
             val generated = CoreConfigs.buildTest(listOf(profileId), ports)
             if (!generated.ok) error(generated.error ?: "config generation failed")
-            generated.skipped[profileId]?.let { error(it) }
+            generated.skipped[profileId]?.let { if (isSkipReason(it)) return null else error(it) }
             val probe = TestProbe.plan(generated).singleOrNull() ?: error("nothing to test")
             val request = probe.request().apply {
                 this.url = url
@@ -75,7 +77,8 @@ object WarmUrlTest {
     /**
      * Whether the path of [profileId] (itself, its chain hops, its group's landing and front proxy) has an endpoint:
      * WireGuard, AmneziaWG, MASQUE, OpenVPN, OpenConnect. A probe box opens a second session of it with the same keys
-     * or sign-in, which every 30 s could take the peer over from the running tunnel or end its session.
+     * or sign-in, which every 30 s could take the peer over from the running tunnel or end its session. A sing-box full
+     * config counts too: it may declare any of them.
      */
     private fun holdsTunnel(profileId: Long): Boolean {
         val profile = ProfileManager.getProfile(profileId) ?: return false
@@ -89,15 +92,15 @@ object WarmUrlTest {
             (profile.outbound as? Chain)?.list?.mapNotNullTo(this, lookup)
             listOfNotNull(group?.landingProxyId, group?.frontProxyId).filter { it > 0L }.mapNotNullTo(this, lookup)
         }
-        return path.any { it.isEndpoint() }
+        return path.any { it.isEndpoint() || (it.outbound as? Custom)?.isFullConfig() == true }
     }
 
-    /** The auto-selector's pick when [runningProfileId] is one, else the profile itself. */
-    private fun target(runningProfileId: Long): Long {
+    /** The auto-selector's pick when [runningProfileId] is one, else the profile itself; null: not measured this way. */
+    private fun target(runningProfileId: Long): Long? {
         val status = AutoSelectorStatus.parse(AutoSelectorRuntime.statusJson(false))
         if (!status.active) return runningProfileId
         // A chain with an auto-selector hop: its pick alone says nothing about the whole path.
-        if (status.selectorId != runningProfileId) error("auto-selector behind chain hops")
+        if (status.selectorId != runningProfileId) return null
         return status.selectedId.takeIf { it > 0L } ?: error("no server picked yet")
     }
 }

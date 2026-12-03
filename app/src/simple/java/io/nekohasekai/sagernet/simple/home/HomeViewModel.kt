@@ -144,7 +144,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
     /**
      * The delay shown while connected: after a check of the running connection passed, the server (the auto-selector's
      * pick, if any) measured as the server list measures it ([WarmUrlTest]), or that check's own number for a server
-     * with a tunnel endpoint; null when the measurement failed.
+     * not measured that way; null when the measurement failed.
      */
     private var liveLatency: Int? = null
 
@@ -544,8 +544,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
                 when {
                     result == null -> Unit
                     result > 0 -> {
+                        val recovered = urlTestFailures > 0
                         urlTestFailures = 0
                         serverProblemHidden = false
+                        // The banner goes now, not after the measurement below.
+                        if (recovered) publish()
                         // The check above times one cold request with every handshake: it decides whether the
                         // connection works, the number shown is the warm one.
                         val warm = withContext(Dispatchers.IO) {
@@ -557,7 +560,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
                             }
                         }
                         if (!isActive || serviceState != BaseService.State.Connected) break
-                        // 0: a tunnel endpoint (WireGuard, OpenVPN, ...), shown as the check above measured it.
+                        // 0: not measured that way (a tunnel endpoint, a full config, a profile the test build
+                        // skips), shown as the check above measured it.
                         liveLatency = if (warm == 0) result else warm?.takeIf { it > 0 }
                     }
 

@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.simple.home
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.outbound.types.Chain
+import io.nekohasekai.sagernet.outbound.types.Custom
 import io.nekohasekai.sagernet.outbound.types.OpenVpn
 import io.nekohasekai.sagernet.outbound.types.Vless
 import io.nekohasekai.sagernet.outbound.types.WireGuard
@@ -40,6 +41,14 @@ class WarmUrlTestTest {
         assertTrue(onPath(chain(1L, 2L)))
         assertTrue(onPath(vless, ProxyGroup(landingProxyId = 3L)))
         assertTrue(onPath(vless, ProxyGroup(frontProxyId = 2L)))
+    }
+
+    @Test
+    fun fullConfigIsNot() {
+        val full = ProxyEntity(id = 4L).putOutbound(Custom().apply { subtype = Custom.CUSTOM_FULL_CONFIG })
+        val outbound = ProxyEntity(id = 5L).putOutbound(Custom().apply { subtype = Custom.CUSTOM_OUTBOUND })
+        assertTrue(onPath(full))
+        assertFalse(onPath(outbound))
     }
 
     @Test
