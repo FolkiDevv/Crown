@@ -200,6 +200,80 @@ class TelemetryExitsDeviceTest {
     }
 
     @Test
+    fun aPidUsedAgainIsAnotherDeath() {
+        val t = 1_796_278_290_244L
+        fun rec(reason: Int, timestamp: Long, summary: ProcessSummary?, importance: Int = 100) = ExitRecord(
+            "$pkg:bg", 14348, reason, 0, importance, timestamp, 0, 0, null, summary, { null },
+        )
+        val old = rec(TelemetryExits.REASON_CRASH_NATIVE, t, ProcessSummary(19, "8c91ac4c", ProcessSummary.VPN_CONNECTED, t - 100_000))
+        // Days later the same pid dies of a startup ANR before its summary was set.
+        val later = rec(TelemetryExits.REASON_ANR, t + 3 * 86_400_000L, null, importance = 400)
+        val history = listOf(later, old)
+        assertTrue(TelemetryExits.exitId("bg", later, history) != TelemetryExits.exitId("bg", old, listOf(old)))
+        assertEquals(TelemetryExits.exitId("bg", later), TelemetryExits.exitId("bg", later, history))
+        val event = assertNotNullAndGet(TelemetryExits.eventOf(later, "bg", current, emptyList(), redact, null, history))
+        assertEquals(20, event.fields.getInt("vc")) // not the old death's 19
+        assertFalse(event.fields.has("vpn_state"))
+        // Two deaths of one pid close together, each with its own summary: each keeps its own.
+        val a = rec(TelemetryExits.REASON_CRASH_NATIVE, t, ProcessSummary(20, "8c91ac4c", ProcessSummary.VPN_CONNECTED, t - 50_000))
+        val b = rec(TelemetryExits.REASON_CRASH_NATIVE, t + 60_000, ProcessSummary(20, "8c91ac4c", ProcessSummary.VPN_CONNECTED, t + 5_000))
+        assertTrue(TelemetryExits.exitId("bg", a, listOf(b, a)) != TelemetryExits.exitId("bg", b, listOf(b, a)))
+        // A record without a summary never takes the one of a process started after it died.
+        val bare = rec(TelemetryExits.REASON_CRASH_NATIVE, t, null)
+        assertEquals(TelemetryExits.exitId("bg", bare), TelemetryExits.exitId("bg", bare, listOf(b, bare)))
+    }
+
+    @Test
+    fun theSecondRecordOfASelfEndedProcessIsNoDeath() {
+        val t = 1_796_278_290_244L
+        val self = ProcessSummary(20, "8c91ac4c", ProcessSummary.VPN_CONNECTED, t - 60_000, selfExit = true)
+        val first = ExitRecord("$pkg:bg", 15274, TelemetryExits.REASON_CRASH, 0, 100, t, summary = self)
+        val second = ExitRecord("$pkg:bg", 15274, TelemetryExits.REASON_SIGNALED, 9, 125, t + 15_000, summary = null)
+        assertEquals("process_death", TelemetryExits.typeOf(second, "bg"))
+        assertNull(TelemetryExits.typeOf(second, "bg", listOf(second, first)))
+    }
+
+    @Test
+    fun aDeathHandledInAnEarlierReadIsNotHandledAgain() {
+        // The first record was read and sent (or telemetry was off); its second record comes up in a later read.
+        val t = 1_796_278_290_244L
+        val summary = ProcessSummary(20, "8c91ac4c", ProcessSummary.VPN_CONNECTED, t - 60_000)
+        val first = ExitRecord("$pkg:bg", 14348, TelemetryExits.REASON_CRASH_NATIVE, 6, 100, t, summary = summary)
+        val second = ExitRecord("$pkg:bg", 14348, TelemetryExits.REASON_CRASH_NATIVE, 6, 125, t + 15_000)
+        val history = listOf(second, first)
+        val kinds = listOf("bg", "bg")
+        val firstRead = TelemetryExits.newDeaths(listOf(0), listOf(first), listOf("bg"), emptyList())
+        assertEquals(1, firstRead.size)
+        assertTrue(TelemetryExits.newDeaths(listOf(0), history, kinds, firstRead.keys).isEmpty())
+        // Both in one read: one death.
+        assertEquals(1, TelemetryExits.newDeaths(listOf(0, 1), history, kinds, emptyList()).size)
+        // A record that makes no event, or of another process, is no death to handle.
+        val ui = ExitRecord(pkg, 1, TelemetryExits.REASON_USER_REQUESTED, 0, 400, t)
+        assertTrue(TelemetryExits.newDeaths(listOf(0, 1), listOf(ui, ui), listOf("ui", null), emptyList()).isEmpty())
+    }
+
+    @Test
+    fun theBgFileKeepsEveryUnreadBg() {
+        val a = 101 to ProcessSummary(20, "8c91ac4c", ProcessSummary.VPN_CONNECTED, 1_000L)
+        val b = 102 to ProcessSummary(20, "8c91ac4c", ProcessSummary.VPN_RESTARTING, 2_000L, selfExit = true)
+        val c = 103 to ProcessSummary(20, "8c91ac4c", ProcessSummary.VPN_STOPPED, 3_000L)
+        assertEquals(listOf(a, b, c), ProcessSummary.decodeBgFile(ProcessSummary.encodeBgFile(listOf(a, b, c))))
+        // The one-entry file of an earlier build ("pid\nsummary") and garbage give nothing.
+        val oldFile = "101\n" + a.second.encode().toString(Charsets.US_ASCII)
+        assertTrue(ProcessSummary.decodeBgFile(oldFile).isEmpty())
+        assertTrue(ProcessSummary.decodeBgFile("x y\n\n").isEmpty())
+    }
+
+    @Test
+    fun aLogcatTimeOnADstDayIsTheWallTime() {
+        val berlin = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Berlin"))
+        // 2026-03-29: clocks go from 02:00 to 03:00; 03:30 local is 01:30 UTC.
+        val line = LogLine(4321, "Go", "panic: x", 3, 29, (3 * 3600 + 30 * 60) * 1000L)
+        val now = java.time.Instant.parse("2026-06-01T00:00:00Z").toEpochMilli()
+        assertEquals(java.time.Instant.parse("2026-03-29T01:30:00Z").toEpochMilli(), TelemetryExits.wallOf(line, now, berlin))
+    }
+
+    @Test
     fun dataUnavailableKeepsTheClassOfTheFailedOpen() {
         val failure = IllegalStateException("database at /data/x", RuntimeException("inner"))
         assertEquals(IllegalStateException::class.java.name, TelemetryExits.dataUnavailableFields(failure).getString("exception"))

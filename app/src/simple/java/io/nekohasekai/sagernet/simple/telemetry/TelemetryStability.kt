@@ -12,7 +12,7 @@ import androidx.annotation.RequiresApi
 import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.simple.CrashReport
-import io.nekohasekai.sagernet.simple.repair.ReportRedactor
+import io.nekohasekai.sagernet.simple.repair.RepairReportExport
 import moe.matsuri.nb4a.utils.CoreLog
 import java.io.File
 import java.io.InputStream
@@ -50,9 +50,19 @@ object TelemetryStability {
         System.currentTimeMillis() - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
     }
 
-    /** The previous `:bg` as its pid file told the start of this one (`:bg` only). */
+    /**
+     * The ids of the deaths already handled (the last [MAX_HANDLED]), next to the mark: the second record of a death
+     * that comes up in a later read adds nothing, also when the first event was sent already or telemetry is off.
+     */
+    const val KEY_EXITS_HANDLED = "exits_handled"
+    private const val MAX_HANDLED = 32
+
+    /** The earlier `:bg` processes the pid file held at the start of this one, not read yet (`:bg` only), oldest first. */
     @Volatile
-    private var previousBg: Pair<Int, ProcessSummary>? = null
+    private var previousBgs: List<Pair<Int, ProcessSummary>> = emptyList()
+
+    /** A crash loop leaves one line per `:bg` that died before reading its predecessors. */
+    private const val MAX_BG_ENTRIES = 8
 
     // ------------------------------------------------------------------------------------------------ start
 
@@ -115,7 +125,11 @@ object TelemetryStability {
         try {
             if (!enabled || TelemetryQueue.process != "bg") return
             vpnState = state
-            TelemetryQueue.executor.execute { updateSummary() }
+            // The pid file too: on API 24-29 it is the only record of the state a later reader sees.
+            TelemetryQueue.executor.execute {
+                updateSummary()
+                writeBgFile()
+            }
         } catch (e: Throwable) {
             Log.w(TAG, "telemetry summary not updated", e)
         }
@@ -136,23 +150,31 @@ object TelemetryStability {
 
     private fun bgFile() = File(SagerNet.application.noBackupFilesDir, BG_FILE)
 
-    /** Remembers the previous `:bg` from its file, then writes this one's. */
+    /**
+     * Takes the earlier `:bg` processes from the file and writes them back with this one: they leave the file only
+     * once read ([readExits]), so a `:bg` that dies before reading them passes them on.
+     */
     private fun swapBgFile() {
         try {
-            val file = bgFile()
-            previousBg = file.takeIf { it.isFile && it.length() < 512 }?.readText()?.let(::decodeBgFile)
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText("${Process.myPid()}\n${String(summary().encode(), Charsets.US_ASCII)}")
-            if (!tmp.renameTo(file)) tmp.delete()
+            val text = bgFile().takeIf { it.isFile && it.length() < 4096 }?.readText().orEmpty()
+            previousBgs = ProcessSummary.decodeBgFile(text).filter { it.first != Process.myPid() }.takeLast(MAX_BG_ENTRIES - 1)
+            writeBgFile()
         } catch (e: Throwable) {
             Log.w(TAG, "telemetry :bg file", e)
         }
     }
 
-    private fun decodeBgFile(text: String): Pair<Int, ProcessSummary>? {
-        val pid = text.substringBefore('\n').trim().toIntOrNull() ?: return null
-        val summary = ProcessSummary.decode(text.substringAfter('\n', "").toByteArray(Charsets.US_ASCII)) ?: return null
-        return pid to summary
+    /** The unread earlier `:bg` processes and this one, a `pid summary` line each. On the telemetry thread. */
+    private fun writeBgFile() {
+        try {
+            if (TelemetryQueue.process != "bg") return
+            val file = bgFile()
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(ProcessSummary.encodeBgFile(previousBgs + (Process.myPid() to summary())))
+            if (!tmp.renameTo(file)) tmp.delete()
+        } catch (e: Throwable) {
+            Log.w(TAG, "telemetry :bg file", e)
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ crash files
@@ -232,11 +254,19 @@ object TelemetryStability {
      * previous `:bg`'s logcat lines instead. On the telemetry thread. Returns the events made (for the debug probe).
      */
     @JvmStatic
-    fun readExits(): Int = try {
-        if (Build.VERSION.SDK_INT >= 30) readRecords() else readLegacy()
-    } catch (e: Throwable) {
-        Log.w(TAG, "exit records failed", e)
-        0
+    fun readExits(): Int {
+        try {
+            return if (Build.VERSION.SDK_INT >= 30) readRecords() else readLegacy()
+        } catch (e: Throwable) {
+            Log.w(TAG, "exit records failed", e)
+            return 0
+        } finally {
+            // Read now: the earlier `:bg` processes leave the pid file.
+            if (TelemetryQueue.process == "bg" && previousBgs.isNotEmpty()) {
+                previousBgs = emptyList()
+                writeBgFile()
+            }
+        }
     }
 
     @RequiresApi(30)
@@ -245,24 +275,29 @@ object TelemetryStability {
         val records = app.getSystemService(ActivityManager::class.java)
             ?.getHistoricalProcessExitReasons(app.packageName, 0, 0) ?: return 0
         val now = System.currentTimeMillis()
-        // One transaction: when UI and :bg read at once, each record goes to exactly one of them (the hash id is the
-        // second guard: the queue keeps one event per id).
+        val history = records.map(::exitRecord)
+        val kinds = records.map { TelemetryExits.processKind(it.processName, app.packageName) }
+        // One transaction: when UI and :bg read at once, each record goes to exactly one of them; and each death is
+        // handled once (its two records share the id), also when the second record comes up in a later read.
         val chosen = TelemetryQueue.withStore { store ->
             store.transaction {
                 val selection = TelemetryExits.select(records.map { it.timestamp }, store.get(KEY_EXITS_READ_TO)?.toLongOrNull(), now)
                 store.put(KEY_EXITS_READ_TO, selection.mark.toString())
-                selection.indices
+                val handled = store.get(KEY_EXITS_HANDLED)?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
+                val deaths = TelemetryExits.newDeaths(selection.indices, history, kinds, handled)
+                if (deaths.isNotEmpty()) {
+                    store.put(KEY_EXITS_HANDLED, (handled + deaths.keys).takeLast(MAX_HANDLED).joinToString(","))
+                }
+                deaths.values.toList()
             }
         } ?: return 0
         if (chosen.isEmpty()) return 0
-        val history = records.map(::exitRecord)
+        val redact = redactor()
         var made = 0
-        // One death may leave two records of one process (same id): the second adds no log lines and no report.
-        val ids = HashSet<String>()
         for (index in chosen) {
             val info = records[index]
             try {
-                if (handle(info, history[index], history, ids)) made++
+                if (handle(info, history[index], kinds[index]!!, history, redact)) made++
             } catch (e: Throwable) {
                 Log.w(TAG, "exit record ${info.pid} not handled", e)
             }
@@ -286,15 +321,18 @@ object TelemetryStability {
     )
 
     @RequiresApi(30)
-    private fun handle(info: ApplicationExitInfo, record: ExitRecord, history: List<ExitRecord>, ids: MutableSet<String>): Boolean {
-        val app = SagerNet.application
-        val kind = TelemetryExits.processKind(info.processName, app.packageName) ?: return false
-        if (TelemetryExits.typeOf(record, kind) == null || !ids.add(TelemetryExits.exitId(kind, record, history))) return false
+    private fun handle(
+        info: ApplicationExitInfo,
+        record: ExitRecord,
+        kind: String,
+        history: List<ExitRecord>,
+        redact: (String) -> String,
+    ): Boolean {
         val bgDeath = kind == "bg"
         val lines = if (bgDeath) logcatLines(info.pid) else emptyList()
-        val bgFile = previousBg?.takeIf { it.first == info.pid }?.second
+        val bgFile = previousBgs.lastOrNull { it.first == info.pid }?.second
         val event = TelemetryExits.eventOf(
-            record, kind, current(), lines.filter { it.tag == "Go" }.map { it.message }, ::redact, bgFile, history,
+            record, kind, current(), lines.filter { it.tag == "Go" }.map { it.message }, redact, bgFile, history,
         ) ?: return false
         val queued = TelemetryQueue.recordNow(TelemetryQueue.event(event.type, event.fields, event.id))
         // The other record of this death was handled already (by either process): nothing more to do.
@@ -324,21 +362,31 @@ object TelemetryStability {
         }
     }
 
-    /** API 24-29, `:bg`: the crash of the previous `:bg` from its logcat lines (design D8). */
+    /** API 24-29, `:bg`: the crashes of the earlier `:bg` processes from their logcat lines (design D8). */
     private fun readLegacy(): Int {
         if (TelemetryQueue.process != "bg") return 0
-        val (pid, previous) = previousBg ?: return 0
-        previousBg = null
-        if (pid == Process.myPid()) return 0
-        val lines = logcatLines(pid)
-        if (lines.isEmpty()) return 0
-        val event = TelemetryExits.legacyCrash(pid, previous, lines, System.currentTimeMillis(), current(), ::redact)
-        if (event != null) TelemetryQueue.recordNow(TelemetryQueue.event(event.type, event.fields, event.id))
-        logDeath(pid, event?.label ?: "logged", lines)
-        if (event?.offerReport == true) {
-            offerReport(SagerNet.application.packageName + ":bg", event.fields.optLong("exit_t"), event)
+        val redact = redactor()
+        var made = 0
+        for ((pid, previous) in previousBgs) {
+            if (pid == Process.myPid()) continue
+            try {
+                if (readLegacy(pid, previous, redact)) made++
+            } catch (e: Throwable) {
+                Log.w(TAG, "previous :bg $pid not read", e)
+            }
         }
-        return if (event != null) 1 else 0
+        return made
+    }
+
+    private fun readLegacy(pid: Int, previous: ProcessSummary, redact: (String) -> String): Boolean {
+        val lines = logcatLines(pid)
+        if (lines.isEmpty()) return false
+        // Lines without a crash in them (a stopped or killed `:bg`) are no death to log.
+        val event = TelemetryExits.legacyCrash(pid, previous, lines, System.currentTimeMillis(), current(), redact) ?: return false
+        TelemetryQueue.recordNow(TelemetryQueue.event(event.type, event.fields, event.id))
+        logDeath(pid, event.label, lines)
+        if (event.offerReport) offerReport(SagerNet.application.packageName + ":bg", event.fields.optLong("exit_t"), event)
+        return true
     }
 
     /** The `Go` and `libc` lines of the dead [pid] still in this uid's logcat (no permission needed for its own). */
@@ -389,9 +437,19 @@ object TelemetryStability {
         ""
     }
 
-    private fun redact(text: String): String = try {
-        ReportRedactor(emptyList(), emptyList()).redact(text)
-    } catch (e: Throwable) {
-        ""
+    /**
+     * The redaction of the free texts of exit events (`panic`, `abort`, a `process_death` description): the user's
+     * servers, secret values and subscription links, as for the log package ([RepairReportExport.redactor]), built
+     * once per read and only when a text needs it. A failure gives an empty text, never the raw one.
+     */
+    private fun redactor(): (String) -> String {
+        val redactor by lazy { RepairReportExport.redactor() }
+        return { text ->
+            try {
+                redactor.redact(text)
+            } catch (e: Throwable) {
+                ""
+            }
+        }
     }
 }
