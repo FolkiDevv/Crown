@@ -82,6 +82,12 @@ class TelemetryStore(private val sql: TelemetrySql) {
         const val MAX_EVENT_BYTES = 64 * 1024
 
         const val KEY_ENABLED = "enabled"
+
+        /**
+         * Wall ms of the last switch-on (`enabled` 0 -> 1, a new or re-created file included), set in the same
+         * transaction: what happened before it (an exit record's death, an event file written then) is not queued.
+         */
+        const val KEY_ON_SINCE = "on_since"
         const val KEY_PAIRS = "pairs"
         const val KEY_DROPPED_AGE = "dropped_age"
         const val KEY_DROPPED_OVERFLOW = "dropped_overflow"
@@ -152,9 +158,12 @@ class TelemetryStore(private val sql: TelemetrySql) {
 
     /**
      * Queues [event] when telemetry is on: one `INSERT OR IGNORE`, then the age and size limits, in one transaction.
+     * [happenedAt]: wall ms of what the event tells of, when that is older than the event (an event file, an exit
+     * record); before the last switch-on ([KEY_ON_SINCE]) it is refused like telemetry off.
      */
-    fun insert(event: QueuedEvent, now: TelemetryNow): Insert = sql.transaction {
+    fun insert(event: QueuedEvent, now: TelemetryNow, happenedAt: Long? = null): Insert = sql.transaction {
         if (!enabled()) return@transaction Insert.OFF
+        if (happenedAt != null && happenedAt < (onSince() ?: Long.MIN_VALUE)) return@transaction Insert.OFF
         val size = event.size
         if (size > MAX_EVENT_BYTES) {
             addDropped(KEY_DROPPED_REJECTED, 1)
@@ -229,6 +238,9 @@ class TelemetryStore(private val sql: TelemetrySql) {
 
     fun enabled(): Boolean = get(KEY_ENABLED) == "1"
 
+    /** [KEY_ON_SINCE], or null in a file switched on by a build before it (nothing is cut then). */
+    fun onSince(): Long? = get(KEY_ON_SINCE)?.toLongOrNull()
+
     /** The flag was ever reconciled in this file; a new file (or one whose maker died first) has no flag yet. */
     fun reconciled(): Boolean = get(KEY_ENABLED) != null
 
@@ -259,12 +271,14 @@ class TelemetryStore(private val sql: TelemetrySql) {
      * reconciling at once only one sees the change. [pairs] (JSON) replace the stored ones while [own]; when the last
      * own subscription goes, the stored pairs stay for the farewell.
      */
-    fun reconcile(own: Boolean, pairs: String?): TelemetryTransition = sql.transaction {
+    fun reconcile(own: Boolean, pairs: String?, nowWall: Long = System.currentTimeMillis()): TelemetryTransition = sql.transaction {
         val was = enabled()
         if (own) {
             if (pairs != null && pairs != pairs()) put(KEY_PAIRS, pairs)
             if (was) TelemetryTransition.NONE else {
                 put(KEY_ENABLED, "1")
+                // Before this moment nothing is queued from an exit record or an event file (spec «События стабильности»).
+                put(KEY_ON_SINCE, nowWall.toString())
                 // C5: a new period of telemetry, the backend may not know this device: the next check queues a snapshot.
                 SnapshotQueue.forget(this)
                 TelemetryTransition.ON
