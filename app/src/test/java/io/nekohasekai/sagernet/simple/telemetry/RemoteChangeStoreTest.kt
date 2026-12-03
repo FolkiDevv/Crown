@@ -152,4 +152,46 @@ class RemoteChangeStoreTest {
         // last_n is not the history: it stays at the highest n.
         assertEquals(105L, s.lastN("HWID-A"))
     }
+
+    /**
+     * The trade-off of the own subscriptions' interval: it is cleared after the claim (through GroupRepo, outside the
+     * transaction). A death between the claim and that step leaves the global value written and the row pending; the
+     * first sync after the lease runs the effects again (the clear among them) and the actions without a result.
+     */
+    @Test
+    fun aDeathAfterTheClaimRepeatsTheIntervalClearAndOnlyTheActionsLeft() {
+        val s = store("resume.db")
+        val c = change(1, 5)
+        val record = JSONObject()
+            .put("settings", org.json.JSONArray().put(JSONObject().put("key", "sub_auto_update").put("before", -30).put("after", 120)))
+            .put("actions", RemoteChangePlan.actionsJson(listOf(RemoteAction(RemoteChangeCheck.UPDATE_SUBSCRIPTION), RemoteAction(RemoteChangeCheck.RECONNECT))))
+            .put("results", JSONObject())
+        assertTrue(s.claim(c, now = 1000, leaseMs = 600_000) { record })
+
+        // Death 1: right after the commit. Nothing resumes inside the lease (the claiming process may still be at it).
+        assertEquals(emptyList<String>(), s.stale(now = 1000 + 599_000))
+        val first = s.takeOver(c.id, now = 1000 + 600_001, leaseMs = 600_000)!!
+        RemoteChangePlan.remaining(first.record).let {
+            assertTrue(it.effects)
+            assertTrue(it.ownIntervals)
+            assertEquals(listOf("update_subscription", "reconnect"), it.actions)
+        }
+
+        // The resumed run ends its effects and the first action, then dies too.
+        first.record.put("effects", true)
+        first.record.getJSONObject("results").put("update_subscription", RemoteChangePlan.STARTED)
+        s.update(c.id, first.record, RemoteChangeStore.PENDING, 601_001 + 600_000)
+        val second = s.takeOver(c.id, now = 601_001 + 600_001, leaseMs = 600_000)!!
+        RemoteChangePlan.remaining(second.record).let {
+            assertFalse(it.effects)
+            assertFalse(it.ownIntervals)
+            assertEquals(listOf("reconnect"), it.actions)
+        }
+
+        // Done: nothing is resumed again.
+        second.record.getJSONObject("results").put("reconnect", RemoteChangePlan.SERVICE_OFF)
+        s.update(c.id, second.record, RemoteChangeStore.DONE, 0)
+        assertEquals(emptyList<String>(), s.stale(now = Long.MAX_VALUE / 2))
+        assertEquals(5L, s.lastN("HWID-A"))
+    }
 }

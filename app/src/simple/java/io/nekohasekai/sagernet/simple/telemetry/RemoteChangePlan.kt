@@ -54,6 +54,31 @@ object RemoteChangePlan {
         return Applied(lists, dropped)
     }
 
+    /**
+     * What a claimed change still has to do, read from its history record (each step is recorded when it ends): the
+     * effects ([effects]: the settings into effect, the own subscriptions' interval cleared when [ownIntervals]) run
+     * until the record says `effects`; the actions without a stored result run, in order. A change resumed after its
+     * process died between the claim and the end runs exactly this, nothing twice.
+     */
+    class Remaining(val effects: Boolean, val ownIntervals: Boolean, val actions: List<String>)
+
+    @JvmStatic
+    fun settingKeys(record: JSONObject): Set<String> {
+        val settings = record.optJSONArray("settings") ?: return emptySet()
+        return (0 until settings.length()).mapNotNull { settings.optJSONObject(it)?.optString("key") }.toSet()
+    }
+
+    @JvmStatic
+    fun remaining(record: JSONObject): Remaining {
+        val effects = !record.optBoolean("effects")
+        val results = record.optJSONObject("results")
+        return Remaining(
+            effects = effects,
+            ownIntervals = effects && "sub_auto_update" in settingKeys(record),
+            actions = actionsOf(record.optJSONArray("actions")).map { it.action }.filter { results?.has(it) != true },
+        )
+    }
+
     /** A split tunnel as the history keeps it: `{enabled, bypass, count}` (never the package names). */
     @JvmStatic
     fun splitJson(split: RemoteSplit): JSONObject = JSONObject()

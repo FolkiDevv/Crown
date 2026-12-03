@@ -35,7 +35,10 @@ class RepairRunEventTest {
     private fun results(): Map<RepairStep, StepResult> = linkedMapOf(
         RepairStep.INTERNET to StepResult.ok(values = mapOf(RepairValues.REACHED to 3L, RepairValues.ASKED to 3L, "secret" to 7L)),
         RepairStep.CLOCK to StepResult.skipped(SkipReason.ERROR, note = "IOException: $secretNote"),
-        RepairStep.DNS_DIRECT to StepResult(StepStatus.FAIL, setOf(Finding.DNS_NO_ANSWER), note = secretNote, elapsedMs = 2500),
+        RepairStep.DNS_DIRECT to StepResult(
+            StepStatus.FAIL, setOf(Finding.DNS_NO_ANSWER), note = secretNote, elapsedMs = 2500,
+            rolledBack = listOf(FixKind.DIRECT_DNS_WHITELISTED),
+        ),
         RepairStep.SUBSCRIPTION to StepResult(
             StepStatus.WARN, setOf(Finding.SUBSCRIPTION_ENDS_SOON), values = mapOf(RepairValues.DAYS_LEFT to 2L),
         ),
@@ -76,6 +79,9 @@ class RepairRunEventTest {
         assertEquals("error", clock.getString("skip_reason"))
         assertEquals("IOException", clock.getString("error_class"))
         assertEquals(2500, steps.getValue("DNS_DIRECT").getLong("elapsed_ms"))
+        // C7: the fixes tried and put back; a step without any has no field.
+        assertEquals("direct_dns_whitelisted", steps.getValue("DNS_DIRECT").getJSONArray("fixes_rolled_back").getString(0))
+        assertFalse(steps.getValue("INTERNET").has("fixes_rolled_back"))
         val subscription = steps.getValue("SUBSCRIPTION")
         assertEquals("foreign", subscription.getString("subscription"))
         assertFalse(subscription.has("values"))

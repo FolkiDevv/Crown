@@ -192,7 +192,7 @@ class RepairEngine(
                 // them makes it pass; this change stays either way.
                 if (recheck.status == StepStatus.WARN) {
                     val tried2 = tried + fix.kind
-                    val partial = recheck.copy(values = failed.values + recheck.values)
+                    val partial = recheck.copy(values = failed.values + recheck.values, rolledBack = failed.rolledBack + rolledBack)
                     // The follow-up fixes could not be looked up: the warning stays, it is no fix.
                     val more = candidates(step, recheck, done, tried2) ?: return partial
                     if (more.isNotEmpty()) {
@@ -213,6 +213,7 @@ class RepairEngine(
                     // chose for the checks through the VPN); a light one has none, and the summary found stays.
                     servers = recheck.servers ?: failed.servers,
                     values = failed.values + recheck.values,
+                    rolledBack = failed.rolledBack + rolledBack,
                 )
             }
             // connection-repair "Откат неудачного исправления": the setting goes back before anything else is tried.

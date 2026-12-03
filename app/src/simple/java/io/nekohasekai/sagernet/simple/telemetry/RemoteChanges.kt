@@ -267,9 +267,8 @@ object RemoteChanges {
     /** Everything after the claim, each step recorded; safe to run again on a resumed row. */
     private fun finish(row: RemoteChangeStore.Row, store: RemoteChangeStore): String {
         val record = row.record
-        val keys = (0 until (record.optJSONArray("settings")?.length() ?: 0)).mapNotNull {
-            record.optJSONArray("settings")?.optJSONObject(it)?.optString("key")
-        }.toSet()
+        val keys = RemoteChangePlan.settingKeys(record)
+        val left = RemoteChangePlan.remaining(record)
         val actions = RemoteChangePlan.actionsOf(record.optJSONArray("actions"))
         val results = record.optJSONObject("results") ?: JSONObject().also { record.put("results", it) }
         fun save(state: String = RemoteChangeStore.PENDING) {
@@ -279,7 +278,7 @@ object RemoteChanges {
         runBlocking {
             // The settings into effect, by the paths a local edit takes.
             var reloaded = false
-            if (!record.optBoolean("effects")) {
+            if (left.effects) {
                 if ("traffic_mode" in keys || "split_tunnel" in keys) {
                     val result = TrafficModeApplier.select(app, TrafficModes.mode())
                     reloaded = result.change != io.nekohasekai.sagernet.simple.modes.ServiceChange.NONE
@@ -287,7 +286,7 @@ object RemoteChanges {
                 if (keys.any { it in CORE_KEYS } && !reloaded) {
                     reloaded = TrafficModeApplier.reloadForRemoteChange("remote change ${row.id}: settings written, reload of the running service")
                 }
-                if ("sub_auto_update" in keys) {
+                if (left.ownIntervals) {
                     // spec: the own subscriptions follow the global interval (their own interval cleared; foreign ones
                     // keep theirs). Through GroupRepo, as every group write; idempotent, so a resumed change repeats it.
                     runCatching {
@@ -306,7 +305,7 @@ object RemoteChanges {
                 reloaded = record.optBoolean("reloaded")
             }
             for (action in actions) {
-                if (results.has(action.action)) continue
+                if (action.action !in left.actions || results.has(action.action)) continue
                 val result = try {
                     if (action.action == RemoteChangeCheck.SEND_LOG) {
                         // C8's seam: the id of the log package it made (Crown-Log-Id), null while there is none.
