@@ -55,7 +55,7 @@ class ReportRedactorScopeTest {
         assertTrue(values.toString(), values.containsAll(listOf(userUuid, "Tr0janPassScope")))
         assertFalse(values.toString(), "7" in values || "rule-direct" in values)
         // A user id of Xray that is not in the UUID form (Xray maps any string to one) is still a credential in users[].
-        val named = """{"inbounds":[{"settings":{"clients":[{"id":"just-a-user-pass"}]}}],"outbounds":[{"tag":"x","id":"t1"}]}"""
+        val named = """{"outbounds":[{"protocol":"vmess","settings":{"vnext":[{"users":[{"id":"just-a-user-pass","alterId":0}]}]}},{"tag":"x","id":"t1"}]}"""
         assertEquals(setOf("just-a-user-pass"), ReportRedactor.secretValues(JSONObject().put("type", "custom").put("config", named).toString()))
         // A UUID-shaped id is masked wherever it sits; a number never.
         assertEquals(setOf(userUuid), ReportRedactor.secretValues("""{"id":"$userUuid","group":{"id":12}}"""))
@@ -150,14 +150,15 @@ class ReportRedactorScopeTest {
     }
 
     /**
-     * A common word: matched as a whole token in its case only ("Proxy" leaves "proxy" and "Proxyless"); the words the
-     * app and the core write themselves (tags such as "proxy", "direct") are never names; a name under three
-     * characters ("DE") is not replaced: it would take ordinary text and spells no address.
+     * A common word: matched as a whole token in its case only ("Home" leaves "home" and "Homeless"); the words the
+     * app and the core write themselves (tags such as "proxy", "direct", in any case) are never names; a name under
+     * three characters ("DE") is not replaced: it would take ordinary text and spells no address.
      */
     @Test
     fun aCommonWordAndShortNames() {
-        val r = namesRedactor(mapOf("Proxy" to foreignHost, "direct" to manualIp, "DE" to customHost, "Own 1" to customHost))
-        assertEquals("[Info] <server-1> up; outbound/direct[direct]: proxy Proxyless", r.redact("[Info] Proxy up; outbound/direct[direct]: proxy Proxyless"))
+        val r = namesRedactor(mapOf("Home" to foreignHost, "Proxy" to manualIp, "direct" to manualIp, "DE" to customHost, "Own 1" to customHost))
+        assertEquals("[Info] <server-1> up; home Homeless", r.redact("[Info] Home up; home Homeless"))
+        assertEquals("[Info] outbound/direct[direct]: Proxy proxy", r.redact("[Info] outbound/direct[direct]: Proxy proxy"))
         assertEquals("[Info] DE 2 down", r.redact("[Info] DE 2 down"))
         assertNull(ReportRedactor.otherName("DE"))
         assertNull(ReportRedactor.otherName("  Direct "))
