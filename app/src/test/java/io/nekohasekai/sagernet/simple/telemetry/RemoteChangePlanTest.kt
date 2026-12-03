@@ -138,4 +138,20 @@ class RemoteChangePlanTest {
         assertEquals(reasons.size, ids.toSet().size)
         assertTrue(ids.all { it.length == 32 })
     }
+
+    /** One app swapped for another: the history row says the list changed instead of «1 → 1». */
+    @Test
+    fun aSwapWithTheSameCountIsMarkedReplaced() {
+        val one = RemoteSplit(enabled = true, bypass = true, packages = listOf("org.bank"))
+        val other = RemoteSplit(enabled = true, bypass = true, packages = listOf("org.mail"))
+        val (before, after) = RemoteChangePlan.splitRow(one, other)
+        assertFalse(before.has("replaced"))
+        assertTrue(after.optBoolean("replaced"))
+        assertEquals(1, after.getInt("count"))
+        // Same apps in another order, or another number of apps: no mark.
+        val two = RemoteSplit(enabled = true, bypass = true, packages = listOf("org.bank", "org.mail"))
+        assertFalse(RemoteChangePlan.splitRow(two, two.copy(packages = listOf("org.mail", "org.bank"))).second.has("replaced"))
+        assertFalse(RemoteChangePlan.splitRow(one, two).second.has("replaced"))
+        assertFalse(RemoteChangePlan.splitRow(one, one.copy(bypass = false, packages = listOf("org.mail"))).second.has("replaced"))
+    }
 }

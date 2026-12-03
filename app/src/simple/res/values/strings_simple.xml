@@ -645,8 +645,15 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_remote_on">on</string>
     <string name="simple_remote_off">off</string>
     <string name="simple_remote_split_off">off</string>
-    <string name="simple_remote_split_bypass">bypass the VPN: %1$d apps</string>
-    <string name="simple_remote_split_only">only through the VPN: %1$d apps</string>
+    <plurals name="simple_remote_split_bypass">
+        <item quantity="one">bypass the VPN: %d app</item>
+        <item quantity="other">bypass the VPN: %d apps</item>
+    </plurals>
+    <plurals name="simple_remote_split_only">
+        <item quantity="one">only through the VPN: %d app</item>
+        <item quantity="other">only through the VPN: %d apps</item>
+    </plurals>
+    <string name="simple_remote_split_replaced">(list changed)</string>
     <string name="simple_remote_interval_on">every %1$d min</string>
     <string name="simple_remote_interval_off">off</string>
     <string name="simple_remote_action_update_subscription">Subscription update</string>
@@ -660,7 +667,10 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_remote_status_applied">Applied</string>
     <string name="simple_remote_status_partially_skipped">Applied in part</string>
     <string name="simple_remote_status_pending">Being applied</string>
-    <string name="simple_remote_dropped">Apps not installed, skipped: %1$d</string>
+    <plurals name="simple_remote_dropped">
+        <item quantity="one">Not installed, skipped: %d app</item>
+        <item quantity="other">Not installed, skipped: %d apps</item>
+    </plurals>
     <string name="simple_remote_split_no_apps">App list not changed: no installed app left for «Selected apps only»</string>
     <string name="simple_remote_no_apps">«Selected apps only» was not turned on: no app is chosen</string>
 </resources>

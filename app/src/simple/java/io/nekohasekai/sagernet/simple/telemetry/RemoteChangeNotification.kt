@@ -116,7 +116,7 @@ object RemoteChangeText {
             val dropped = record.optJSONArray("dropped")
             if (dropped != null && dropped.length() > 0) {
                 // A count, never the names: the operator chose them.
-                out.add(context.getString(R.string.simple_remote_dropped, dropped.length()))
+                out.add(context.resources.getQuantityString(R.plurals.simple_remote_dropped, dropped.length(), dropped.length()))
             }
             val unapplied = RemoteChangePlan.strings(record.optJSONArray("unapplied"))
             if ("split_tunnel:${RemoteChangePlan.NO_APPS}" in unapplied) out.add(context.getString(R.string.simple_remote_split_no_apps))
@@ -175,11 +175,14 @@ object RemoteChangeText {
         "remote_dns", "direct_dns" -> (value as? String)?.let(::dnsShown).orEmpty()
         "vpn_ipv6" -> context.getString(if (value == true) R.string.simple_remote_on else R.string.simple_remote_off)
         "split_tunnel" -> (value as? JSONObject)?.let { split ->
-            when {
+            val count = split.optInt("count")
+            val shown = when {
                 !split.optBoolean("enabled") -> context.getString(R.string.simple_remote_split_off)
-                split.optBoolean("bypass", true) -> context.getString(R.string.simple_remote_split_bypass, split.optInt("count"))
-                else -> context.getString(R.string.simple_remote_split_only, split.optInt("count"))
+                split.optBoolean("bypass", true) -> context.resources.getQuantityString(R.plurals.simple_remote_split_bypass, count, count)
+                else -> context.resources.getQuantityString(R.plurals.simple_remote_split_only, count, count)
             }
+            // The same number of other apps: say the list changed (RemoteChangePlan.splitRow).
+            if (split.optBoolean("replaced")) shown + " " + context.getString(R.string.simple_remote_split_replaced) else shown
         }.orEmpty()
         "sub_auto_update" -> (value as? Number)?.toInt()?.let {
             if (it > 0) context.getString(R.string.simple_remote_interval_on, it) else context.getString(R.string.simple_remote_interval_off)

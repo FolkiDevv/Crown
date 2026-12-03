@@ -635,8 +635,19 @@
     <string name="simple_remote_on">вкл.</string>
     <string name="simple_remote_off">выкл.</string>
     <string name="simple_remote_split_off">выкл.</string>
-    <string name="simple_remote_split_bypass">мимо VPN: приложений %1$d</string>
-    <string name="simple_remote_split_only">только через VPN: приложений %1$d</string>
+    <plurals name="simple_remote_split_bypass">
+        <item quantity="one">мимо VPN: %d приложение</item>
+        <item quantity="few">мимо VPN: %d приложения</item>
+        <item quantity="many">мимо VPN: %d приложений</item>
+        <item quantity="other">мимо VPN: %d приложения</item>
+    </plurals>
+    <plurals name="simple_remote_split_only">
+        <item quantity="one">только через VPN: %d приложение</item>
+        <item quantity="few">только через VPN: %d приложения</item>
+        <item quantity="many">только через VPN: %d приложений</item>
+        <item quantity="other">только через VPN: %d приложения</item>
+    </plurals>
+    <string name="simple_remote_split_replaced">(список изменён)</string>
     <string name="simple_remote_interval_on">каждые %1$d мин</string>
     <string name="simple_remote_interval_off">выкл.</string>
     <string name="simple_remote_action_update_subscription">Обновление подписки</string>
@@ -650,7 +661,12 @@
     <string name="simple_remote_status_applied">Применено</string>
     <string name="simple_remote_status_partially_skipped">Применено частично</string>
     <string name="simple_remote_status_pending">Применяется</string>
-    <string name="simple_remote_dropped">Не установлены, пропущено приложений: %1$d</string>
+    <plurals name="simple_remote_dropped">
+        <item quantity="one">Не установлено, пропущено: %d приложение</item>
+        <item quantity="few">Не установлены, пропущено: %d приложения</item>
+        <item quantity="many">Не установлены, пропущено: %d приложений</item>
+        <item quantity="other">Не установлены, пропущено: %d приложения</item>
+    </plurals>
     <string name="simple_remote_split_no_apps">Список приложений не изменён: для «Только выбранные приложения» не осталось ни одного установленного приложения</string>
     <string name="simple_remote_no_apps">Режим «Только выбранные приложения» не включён: не выбрано ни одного приложения</string>
 </resources>

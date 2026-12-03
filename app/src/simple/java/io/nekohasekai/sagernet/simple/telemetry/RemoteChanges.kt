@@ -267,7 +267,8 @@ object RemoteChanges {
                 TrafficModes.bumpModeRevision()
             }
             if (splitRow) {
-                diff("split_tunnel", RemoteChangePlan.splitJson(RemoteChangePlan.split(current)), RemoteChangePlan.splitJson(RemoteChangePlan.split(after)))
+                val (before, now) = RemoteChangePlan.splitRow(RemoteChangePlan.split(current), RemoteChangePlan.split(after))
+                diff("split_tunnel", before, now)
             }
             if (modeRow) diff("traffic_mode", current.mode, after.mode)
         }

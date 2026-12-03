@@ -107,6 +107,20 @@ object RemoteChangePlan {
         .put("bypass", split.bypass != false)
         .put("count", split.packages?.size ?: 0)
 
+    /**
+     * The history row of a split tunnel change: [splitJson] of both sides; when only the apps changed and their number
+     * stayed the same, the after side is marked `replaced` so the row does not read as no change.
+     */
+    @JvmStatic
+    fun splitRow(before: RemoteSplit, after: RemoteSplit): Pair<JSONObject, JSONObject> {
+        val b = splitJson(before)
+        val a = splitJson(after)
+        if (b.toString() == a.toString() && before.packages.orEmpty().toSet() != after.packages.orEmpty().toSet()) {
+            a.put("replaced", true)
+        }
+        return b to a
+    }
+
     /** The change's own form (wire field names), kept with the history so a resumed change knows its actions. */
     @JvmStatic
     fun actionsJson(actions: List<RemoteAction>): JSONArray = JSONArray().apply {
