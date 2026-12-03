@@ -117,11 +117,11 @@
 
 ## 15. CI1. Загрузка mapping и символов
 
-- [ ] 15.1 `tools/gosymindex` (на основе `gosymelf` из `research/go-panic-probe`): индекс функций по ABI с build-id и базой `runtime.moduledata.text`.
-- [ ] 15.2 Шаг `release.yml` после сборки на `main`: `mapping.txt.gz` с `Crown-Build-Ids`, индексы символов после `HEAD`; Go ставится явно; нет `TELEMETRY_UPLOAD_TOKEN` или не-2xx — предупреждение. Ручной запуск на другой ветке на backend не грузит (design.md, R14). Ассет `Crown-<ver>-mapping.txt.gz` и артефакт на 90 дней — по `keep-r8-mapping-for-releases`.
+- [x] 15.1 `tools/gosymindex` (на основе `gosymelf` из `research/go-panic-probe`): индекс функций по ABI с build-id и базой `runtime.moduledata.text`.
+- [x] 15.2 Шаг `release.yml` после сборки на `main`: `mapping.txt.gz` с `Crown-Build-Ids`, индексы символов после `HEAD`; Go ставится явно; нет `TELEMETRY_UPLOAD_TOKEN` или не-2xx — предупреждение. Ручной запуск на другой ветке на backend не грузит (design.md, R14). Ассет `Crown-<ver>-mapping.txt.gz` и артефакт на 90 дней — по `keep-r8-mapping-for-releases`.
 - [ ] 15.3 Проверка: превью-выпуск — карта и индексы на backend (201, повтор — 200), падение превью в Панели с восстановленными строками; запуск без секрета — выпуск опубликован с предупреждением.
 
 ## 16. Спецификации и документация
 
 - [ ] 16.1 При архивации — после `simple-ui-redesign`; сверить дельты `diagnostics-logging` и `connection-repair` с основными спецификациями.
-- [ ] 16.2 `CROWN.md`: секреты сборки, `TELEMETRY_UPLOAD_TOKEN`, как отключить телеметрию в сборке (пустой адрес).
+- [x] 16.2 `CROWN.md`: секреты сборки, `TELEMETRY_UPLOAD_TOKEN`, как отключить телеметрию в сборке (пустой адрес).

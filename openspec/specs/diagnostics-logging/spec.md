@@ -47,3 +47,10 @@ An uncaught exception in any process of the app (the app's process, the service 
 #### Scenario: Crash on every opening
 - **WHEN** the app's process crashes again within 60 seconds of its previous crash
 - **THEN** the app is not restarted by itself and the next opening shows no dialog, only the notification
+
+### Requirement: Release stack traces can be retraced
+R8 renumbers the lines of a release build and inlines methods, so the mapping of every release build MUST be kept: a release published from `main` SHALL carry it as the asset `Crown-<version>-mapping.txt.gz` and as a 90-day workflow artifact; a manual release run on another branch SHALL put it into its APK artifact. `CROWN.md` SHALL describe how to turn a reported stack into source lines with `retrace`.
+
+#### Scenario: Crash report from a preview
+- **WHEN** a user sends the crash log of `v1.0.0-pre.12`
+- **THEN** `retrace` with the asset `Crown-1.0.0-pre.12-mapping.txt.gz` of that release gives the source lines and the inlined frames of the tag

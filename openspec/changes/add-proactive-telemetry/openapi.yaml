@@ -289,7 +289,7 @@ paths:
             const: gzip
       requestBody:
         required: true
-        description: Индекс `tools/gosymindex` в gzip, до 16 МиБ — заголовок с build-id, ABI и базой `runtime.moduledata.text`, затем строки `start end функция`.
+        description: Индекс `tools/gosymindex` в gzip, до 16 МиБ — заголовок с build-id, ABI и базой `runtime.moduledata.text`, затем строки `start end функция`. Точный формат (`Index.Write` в `tools/gosymindex/index.go`) — первая строка `gosymindex 1 build-id=<hex> abi=<abi> text=<hex>`, затем `<start> <end> <функция>`, отсортированные по `start` и не пересекающиеся; числа — hex в нижнем регистре без `0x`, адреса — виртуальные адреса ELF (те же, что `rel_pc` кадра в tombstone), `end` не входит в функцию; имя — остаток строки и может содержать пробелы; строки заканчиваются `\n`.
         content:
           text/plain:
             schema:
