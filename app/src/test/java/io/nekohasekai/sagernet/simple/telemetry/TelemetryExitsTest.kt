@@ -204,14 +204,25 @@ class TelemetryExitsTest {
         assertEquals("Blocked", f.getString("main_state"))
         assertEquals("dispatcher", f.getString("blocked_by"))
         val frames = f.getJSONArray("frames")
-        assertEquals(3, frames.length())
+        // Java frames only, when there are any.
+        assertEquals(2, frames.length())
         assertEquals("io.nekohasekai.sagernet.Foo", frames.getJSONObject(0).getString("class"))
         assertEquals("bar", frames.getJSONObject(0).getString("method"))
         assertEquals(42, frames.getJSONObject(0).getInt("line"))
         assertFalse(frames.getJSONObject(1).has("file"))
-        assertEquals("libc.so", frames.getJSONObject(2).getString("module"))
-        assertEquals("0x4e0e8", frames.getJSONObject(2).getString("rel_pc"))
         assertFalse(event.offerReport) // the UI's ANR is not a crash of the VPN service
+        // A main thread with native frames only keeps them.
+        val native = """
+            "main" prio=5 tid=1 Native
+              native: #00 pc 000000000004e0e8  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+24)
+        """.trimIndent()
+        val nativeFrames = TelemetryExits.eventOf(
+            record(process = pkg, reason = TelemetryExits.REASON_ANR, description = "Input dispatching timed out (x)", trace = native.toByteArray()),
+            "ui", current, emptyList(), redact,
+        )!!.fields.getJSONArray("frames")
+        assertEquals(1, nativeFrames.length())
+        assertEquals("libc.so", nativeFrames.getJSONObject(0).getString("module"))
+        assertEquals("0x4e0e8", nativeFrames.getJSONObject(0).getString("rel_pc"))
         assertEquals("service", TelemetryExits.anrType("executing service dev.folki.crown/.bg.VpnService"))
         assertEquals("broadcast", TelemetryExits.anrType("Broadcast of Intent { act=x }"))
         assertEquals("other", TelemetryExits.anrType(null))
