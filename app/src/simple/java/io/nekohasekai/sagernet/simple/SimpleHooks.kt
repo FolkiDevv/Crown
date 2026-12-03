@@ -8,6 +8,7 @@ import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
 import io.nekohasekai.sagernet.simple.modes.ManagedAuto
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
+import io.nekohasekai.sagernet.simple.repair.ServiceConnects
 import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
 import io.nekohasekai.sagernet.simple.subs.FetchMark
 import io.nekohasekai.sagernet.simple.subs.SubscriptionAlerts
@@ -50,6 +51,7 @@ object SimpleHooks {
         NetworkRegimeWatcher.serviceStarted()
         ConnectionTelemetry.onConnected()
         ConnectionTelemetry.closeDueLater()
+        ServiceConnects.started()
     }
 
     /**

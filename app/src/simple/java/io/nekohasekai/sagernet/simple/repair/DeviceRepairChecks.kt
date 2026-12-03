@@ -469,11 +469,13 @@ class DeviceRepairChecks(
      * to stay only while «Сайты через VPN» passes, and goes with a stop of «Починка».
      */
     private suspend fun ensureVpn(step: RepairStep, done: Map<RepairStep, StepResult>): SkipReason? {
+        // Read before the state: a connect just after the check below is still the one waited for.
+        val connectsBefore = env.connects()
         if (env.vpnConnected()) return null
         vpnProblem?.let { return it }
         if (!env.serviceOff()) {
             // Starting or stopping meanwhile (the user's button, a reload): a start in flight is waited for.
-            return if (env.awaitConnected(env.connects(), VPN_START_MS)) null else SkipReason.VPN_OFF
+            return if (env.awaitConnected(connectsBefore, VPN_START_MS)) null else SkipReason.VPN_OFF
         }
         if (!env.mayStartVpn) return SkipReason.VPN_OFF.also { vpnProblem = it }
         if (otherVpnActive()) return SkipReason.OTHER_VPN.also { vpnProblem = it }
