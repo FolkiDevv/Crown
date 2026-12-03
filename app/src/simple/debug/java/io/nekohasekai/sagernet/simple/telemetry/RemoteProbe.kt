@@ -16,6 +16,7 @@ import java.io.File
  *   settings took effect; after that action's result was stored). `--el at <wall ms>` waits until then first (up to
  *   8 s), so a feed to the UI and to `:bg` at once races for real.
  * - `remote_resume`: every pending lease runs out now and the resume runs (as the next `/v1/sync` would after 10 min).
+ *   Send it only after the process that died (`die`) is gone: a live holder's row would be run twice.
  */
 object RemoteProbe {
 
@@ -58,8 +59,7 @@ object RemoteProbe {
     }
 
     fun resume(): String {
-        RemoteChanges.store().expireLeases()
-        RemoteChanges.resumeStale()
+        RemoteChanges.resumeAllNow()
         return "remote_resume: " + state()
     }
 }

@@ -196,9 +196,9 @@ class RepairEngine(
                     // The follow-up fixes could not be looked up: the warning stays, it is no fix.
                     val more = candidates(step, recheck, done, tried2) ?: return partial
                     if (more.isNotEmpty()) {
-                        val further = tryFixes(step, recheck.copy(rolledBack = partial.rolledBack), done, tried2, fixedFrom)
+                        val further = tryFixes(step, partial, done, tried2, fixedFrom)
                         // A follow-up fix whose change could not be put back says so on the warning. The fixes put back
-                        // before and after the warning are all reported (further carries partial's list on).
+                        // before and after the warning are all reported (further carries partial's list and values on).
                         return if (further.status == StepStatus.FIXED) further else partial.copy(note = further.note ?: partial.note, rolledBack = further.rolledBack)
                     }
                     // No follow-up for a warning that says the check's own problem remains (the selected server does

@@ -202,8 +202,9 @@ object RemoteChanges {
         val dated = queue.keysWithPrefix(KEY_REJECTED).map { it to (queue.get(it)?.toLongOrNull() ?: 0L) }
         var today = 0
         for ((key, at) in dated) {
-            if (at < now - REJECTED_KEEP_MS || at > now + REJECTED_KEEP_MS) queue.put(key, null)
-            else if (at > now - DAY_MS) today++
+            // A key from a clock that ran ahead is dropped, so it cannot block today's results for weeks.
+            if (at < now - REJECTED_KEEP_MS || at > now + DAY_MS) queue.put(key, null)
+            else if (at in (now - DAY_MS + 1)..now) today++
         }
         return today < REJECTED_PER_DAY
     }
@@ -285,6 +286,15 @@ object RemoteChanges {
     } catch (e: Exception) {
         // Unknown: kept (the VPN ignores a package that is not installed).
         true
+    }
+
+    /**
+     * Debug builds only (RemoteProbe `remote_resume`): every pending lease runs out now and the resume runs, under the
+     * same lock as a feed. Only valid once the process that held the lease is gone (after a `die`).
+     */
+    internal fun resumeAllNow() = synchronized(lock) {
+        store().expireLeases()
+        resumeStale()
     }
 
     /** Resumes claimed changes whose process died before they were finished. */
