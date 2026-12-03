@@ -250,6 +250,20 @@ class BaseService {
         // Crown (touch point 27): «Починка»'s test, kept out of the telemetry's server_latency
         override fun urlTestUnrecorded(): Int = urlTest(record = false)
 
+        // Crown (touch point 27): the delay the simple home screen shows (WarmUrlTest)
+        override fun urlTestWarm(): Int {
+            val proxy = data?.proxy?.takeIf { it.isInitialized() } ?: error("core not started")
+            try {
+                return runBlocking {
+                    io.nekohasekai.sagernet.simple.home.WarmUrlTest.run(
+                        proxy.profile.id, DataStore.testUrl, DataStore.urlTestTimeoutMs,
+                    )
+                }
+            } catch (e: Exception) {
+                error(Protocols.genFriendlyMsg(e.readableMessage))
+            }
+        }
+
         private fun urlTest(record: Boolean): Int {
             val proxy = data?.proxy?.takeIf { it.isInitialized() } ?: error("core not started")
             val telemetry = io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
