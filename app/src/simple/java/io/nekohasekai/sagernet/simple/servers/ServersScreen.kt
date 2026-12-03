@@ -245,7 +245,8 @@ private fun LazyListScope.servers(
 ) {
     items(list, key = { "$prefix-${it.id}" }) { server ->
         // The background round covers a few servers per country; the others are checked as they come into view.
-        LaunchedEffect(server.id) { actions.serverShown(server.id) }
+        // A row that stays in view asks again once its delay is no longer shown (grown too old, another network).
+        LaunchedEffect(server.id, server.latency == 0) { actions.serverShown(server.id) }
         ChoiceRow(
             leading = { CountryFlag(server.country.code) },
             headline = CountryFromName.withoutLeadingFlag(server.name),

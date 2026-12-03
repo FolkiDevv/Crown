@@ -20,9 +20,10 @@ object ServerCatalog {
 
     /**
      * [detecting]: servers whose exit IP check runs now; [unnamed] stands in for a server without a name (its address
-     * is technical detail the simple interface does not show).
+     * is technical detail the simple interface does not show). A delay measured before [cutoff] (epoch seconds,
+     * [LatencyFreshness]) reads as not tested.
      */
-    fun load(keywords: List<String>, detecting: Set<Long>, unnamed: String): Snapshot {
+    fun load(keywords: List<String>, detecting: Set<Long>, unnamed: String, cutoff: Long): Snapshot {
         val whitelist = whitelistPattern(keywords)
         val groups = GroupRepo.all().filter { !it.archive }
         val entries = groups.map { GroupEntry(it.id, it.displayName(), it.isSubscription) }
@@ -33,7 +34,7 @@ object ServerCatalog {
                     id = profile.id,
                     groupId = group.id,
                     name = name,
-                    latency = profile.latency,
+                    latency = LatencyFreshness.shown(profile.latency, profile.latencyAt, cutoff),
                     country = CountryFromName.resolve(nameOf(profile), profile.testCountry, profile.id in detecting),
                     whitelist = whitelist.matcher(nameOf(profile)).find(),
                     placeholder = group.isSubscription && SubscriptionState.isPlaceholder(profile),

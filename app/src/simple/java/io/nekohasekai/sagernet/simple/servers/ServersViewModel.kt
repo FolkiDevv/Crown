@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.aidl.TrafficData
 import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorClient
 import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorStatus
@@ -159,6 +160,12 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
     private var visible = false
     private var hideJob: Job? = null
 
+    /** The section's checks of time and network while it is shown ([startTicks]). */
+    private var tickJob: Job? = null
+
+    /** Pull to refresh asked for a new round, whatever the interval. */
+    private var forceRound = false
+
     /** The add flow asked to test the new servers: that test runs even while the section is hidden. */
     private var addedTest = false
 
@@ -239,13 +246,40 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
         if (on == visible) return
         visible = on
         hideJob?.cancel()
+        tickJob?.cancel()
         if (on) {
             reload(thenTest = true)
+            startTicks()
             return
         }
         hideJob = viewModelScope.launch {
             delay(HIDE_STOP_MS)
             stopOwnTest()
+        }
+    }
+
+    /**
+     * While the section is shown: a new physical network hides the delays of the old one and starts a round at once;
+     * every [REFRESH_MS] the list is read again, so that delays grown too old go ([LatencyFreshness]), and a round
+     * starts once the last one is [REFRESH_ROUND_MS] old, before the delays it measured go.
+     */
+    private fun startTicks() {
+        tickJob = viewModelScope.launch {
+            var network = SagerNet.underlyingNetwork?.networkHandle
+            var waited = 0L
+            while (true) {
+                delay(NETWORK_POLL_MS)
+                waited += NETWORK_POLL_MS
+                val now = SagerNet.underlyingNetwork?.networkHandle
+                val moved = now != null && now != network
+                if (now != null) network = now
+                if (!moved && waited < REFRESH_MS) continue
+                waited = 0L
+                // Rows in view lose their delays with the old network: each may ask for a test again (serverShown).
+                if (moved) shownAsked.retainAll(wanted)
+                val last = record
+                reload(thenTest = moved || last != null && last.due(System.currentTimeMillis(), REFRESH_ROUND_MS))
+            }
         }
     }
 
@@ -349,6 +383,8 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
 
     /** Pull to refresh: updates every subscription of the list. */
     fun updateAll() {
+        // The delays are measured again now, whatever the interval; a round that runs already is fresh.
+        if (ownTest == NONE && !roundBusy) forceRound = true
         val ids = mutableState.value.cards.keys
         if (ids.isEmpty()) {
             reload(thenTest = true)
@@ -359,6 +395,8 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
         mutableState.update { it.copy(refreshing = true) }
         ids.forEach { update(it, pulled = true) }
         publishCards()
+        // Not after the updates: those may take a while, and their own check of the new servers waits for this one.
+        reload(thenTest = true)
         // Every deadline gets its publication: the indicator goes away then unless a pulled update still runs.
         viewModelScope.launch {
             delay(PULL_GRACE_MS)
@@ -518,11 +556,13 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
     private fun load(): ServersUiState {
         val context = getApplication<Application>()
         val keywords = SimpleConfigRepo.current().wlKeywords
-        val snapshot = ServerCatalog.load(keywords, detecting, context.getString(R.string.simple_server_unnamed))
+        val now = System.currentTimeMillis() / 1000
+        // A delay measured too long ago or in another network is not shown (and the next round measures it again).
+        val cutoff = LatencyFreshness.cutoff(now, LatencyNetwork.since(context, now))
+        val snapshot = ServerCatalog.load(keywords, detecting, context.getString(R.string.simple_server_unnamed), cutoff)
         val servers = snapshot.servers
         val locale = context.resources.configuration.locales[0]
         val sections = ServerList.build(snapshot.entries, servers) { CountryLabels.name(it, locale) }
-        val now = System.currentTimeMillis() / 1000
         val byGroup = servers.groupBy { it.groupId }
         val cards = snapshot.groups.filter { it.isSubscription }.associate { group ->
             val info = group.subInfo
@@ -604,7 +644,9 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
         val sections = mutableState.value.sections ?: return
         val last = record ?: return
         val now = System.currentTimeMillis()
-        val fresh = last.due(now, TEST_INTERVAL_MS)
+        // Pull to refresh, the interval is over, or the last round ran in another network (its delays are hidden now).
+        val fresh = forceRound || last.due(now, TEST_INTERVAL_MS) ||
+            last.at / 1000 < LatencyNetwork.since(getApplication(), now / 1000)
         val ids = if (fresh) {
             (wanted.asSequence() + RoundPlan.round(sections).asSequence()).distinct().take(RoundPlan.LIMIT).toList()
         } else {
@@ -636,6 +678,7 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
             addedTest = false
             return
         }
+        if (fresh) forceRound = false
         val all = sections.allServers.map { it.id }
         Logs.i("simple servers: background ${if (fresh) "round" else "follow-up"} of ${ids.size} of ${all.size} servers")
         // Every listed server counts as known: those the limit left out wait for their row to show or the next round.
@@ -742,6 +785,7 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
      */
     private fun stopOwnTest() {
         testAgain = false
+        forceRound = false
         addedTest = false
         testAfterLoad = false
         // Rows asked for but not tested yet are asked for again when they show.
@@ -886,6 +930,18 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
 
         /** A new round at most this often (from the start of the last one, kept on disk as [RoundRecord.at]). */
         const val TEST_INTERVAL_MS = 2 * 60_000L
+
+        /**
+         * While the section stays shown, a new round once the last one is this old: before the delays it measured grow
+         * older than [LatencyFreshness.MAX_AGE_S] and go.
+         */
+        const val REFRESH_ROUND_MS = 5 * 60_000L
+
+        /** While shown, the list is read again this often (delays grown too old go). */
+        const val REFRESH_MS = 60_000L
+
+        /** While shown, the physical network is looked at this often. */
+        const val NETWORK_POLL_MS = 5_000L
         const val PULL_GRACE_MS = 3_000L
 
         /** Hidden this long (not a rotation, not a glance elsewhere), the section's own session stops. */
