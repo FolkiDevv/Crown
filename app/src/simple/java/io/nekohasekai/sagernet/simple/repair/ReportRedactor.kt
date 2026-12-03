@@ -588,9 +588,9 @@ class ReportRedactor(
 
         /**
          * An `id` that is an Xray user id: any nonblank string. Xray takes any string of up to 30 bytes, the UUID form
-         * with or without dashes, and keeps it in `vnext[].users[]`, inbound `clients[]` or flat in `settings` (the
-         * app's own VLESS profile). The ids the app keeps of profiles, groups and an autoselector's history are numbers:
-         * never a secret.
+         * with or without dashes, and keeps it in `vnext[].users[]` or flat in `settings` (the app's own VLESS profile).
+         * The `inbounds` of a full Custom config are not walked ([embedded]): a local listener, not a server of the
+         * profile. The ids the app keeps of profiles, groups and an autoselector's history are numbers: never a secret.
          */
         private fun isUserId(value: Any?): Boolean = value is String && value.isNotBlank()
 
