@@ -154,6 +154,12 @@ object TelemetrySender {
                 val packet = next.packet ?: break
                 var answer: TelemetryProtocol.Answer? = null
                 val current = route
+                if (current != null && current.path == TelemetryPath.DIRECT && TelemetryPath.DIRECT !in TelemetryHttp.plan()) {
+                    // Another app's VPN took over (or Crown's went down) during the attempt: no more packets around it.
+                    // The events stay; the next attempt plans afresh.
+                    Log.i(TelemetryQueue.TAG, "direct route no longer allowed: attempt stops")
+                    return failed(current.path, syncNote, packets, events, delivered)
+                }
                 if (current != null) {
                     try {
                         answer = TelemetryHttp.post(current, "/v1/events", packet.gzip, gzip = false, maxBody = TelemetryProtocol.MAX_ERROR_BYTES, gzipped = true)

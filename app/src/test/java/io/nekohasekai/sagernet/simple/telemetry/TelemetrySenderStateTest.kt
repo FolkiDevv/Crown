@@ -194,6 +194,16 @@ class TelemetrySenderStateTest {
     }
 
     @Test
+    fun anAttemptWithTelemetryOffStoresNothing() {
+        goOff()
+        SenderState.endFarewell(store)
+        val gate = attempt(t0 + 5000)
+        assertFalse(gate.enabled || gate.farewell || gate.farewellQueued)
+        assertTrue(store.keysWithPrefix(SenderState.KEY_VERSION_PREFIX).isEmpty())
+        assertEquals(0L, store.size().first)
+    }
+
+    @Test
     fun anExpiredFarewellQueuesNoEvent() {
         goOff(t0)
         assertFalse(attempt(t0 + SenderState.FAREWELL_MS + 1).farewellQueued)

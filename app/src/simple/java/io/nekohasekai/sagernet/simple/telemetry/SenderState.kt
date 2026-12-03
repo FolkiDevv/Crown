@@ -148,7 +148,7 @@ object SenderState {
     @JvmStatic
     fun openAttempt(store: TelemetryStore, now: TelemetryNow, vc: Long, vn: String, core: String, farewellEvent: () -> QueuedEvent): AttemptGate =
         store.transaction {
-            rememberVersion(store, vc, vn, core)
+            if (store.enabled() || farewellPending(store)) rememberVersion(store, vc, vn, core)
             store.trimAge(now)
             val farewell = farewellPending(store)
             val expired = farewellExpired(store, now.t)

@@ -10,7 +10,8 @@ import io.nekohasekai.sagernet.simple.regime.BoundNetwork
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
+import okio.BufferedSink
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.util.concurrent.TimeUnit
@@ -75,9 +76,6 @@ object TelemetryHttp {
         .callTimeout(CALL_MS, TimeUnit.MILLISECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
-        // One request per call: a reset is "no answer" (TelemetryProtocol.eventsReaction(null)), retried after a
-        // pause, not posted again at once (contract: repeat with a pause).
-        .retryOnConnectionFailure(false)
 
     /** A route opened for one attempt; [close] it at the end. */
     class Route internal constructor(
@@ -149,7 +147,7 @@ object TelemetryHttp {
             .url(Telemetry.backendUrl() + path)
             .header("User-Agent", USER_AGENT)
             .apply { if (gzip || gzipped) header("Content-Encoding", "gzip") }
-            .post(payload.toRequestBody(JSON))
+            .post(OneShotBody(payload))
             .build()
         val client = if (callMs == CALL_MS) route.http else route.http.newBuilder()
             .callTimeout(callMs, TimeUnit.MILLISECONDS).readTimeout(callMs, TimeUnit.MILLISECONDS)
@@ -157,6 +155,20 @@ object TelemetryHttp {
         client.newCall(request).execute().use { response ->
             val text = readCapped(response.body.byteStream(), maxBody)
             return TelemetryProtocol.Answer(response.code, text, response.header("Retry-After"))
+        }
+    }
+
+    /**
+     * A body OkHttp sends at most once per call: after a connection failure before sending it still tries the name's
+     * next address (retryOnConnectionFailure stays on), but once the body began to go out, a reset is "no answer"
+     * (TelemetryProtocol.eventsReaction(null)) and the packet is repeated after a pause, not posted again at once.
+     */
+    private class OneShotBody(private val bytes: ByteArray) : RequestBody() {
+        override fun contentType() = JSON
+        override fun contentLength() = bytes.size.toLong()
+        override fun isOneShot() = true
+        override fun writeTo(sink: BufferedSink) {
+            sink.write(bytes)
         }
     }
 
