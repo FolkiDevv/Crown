@@ -120,6 +120,8 @@ fun HomeScreen(
      * shown only while no connection problem is.
      */
     notice: (@Composable (Modifier) -> Unit)? = null,
+    /** A new version of the app, given the width of the cards: under the other messages. */
+    update: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val banner: @Composable (Modifier, Dp) -> Unit = { bannerModifier, gap ->
         state.problem?.let { problem ->
@@ -132,6 +134,10 @@ fun HomeScreen(
         }
         state.whitelistZone?.let { use ->
             WhitelistZoneCard(use, state.whitelistZoneBusy, onLeaveWhitelists, bannerModifier)
+            Spacer(Modifier.height(gap))
+        }
+        if (update != null) {
+            update(bannerModifier)
             Spacer(Modifier.height(gap))
         }
     }

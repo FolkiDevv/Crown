@@ -141,7 +141,11 @@ import io.nekohasekai.sagernet.ui.VpnAuthActivity
 import io.nekohasekai.sagernet.ui.VpnRequestActivity
 import io.nekohasekai.sagernet.ui.profile.ProfileSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.profileSettingsIntent
+import io.nekohasekai.sagernet.simple.update.UpdateCard
+import io.nekohasekai.sagernet.simple.update.UpdatePrompt
 import io.nekohasekai.sagernet.update.UpdateActivity
+import io.nekohasekai.sagernet.update.UpdateManager
+import io.nekohasekai.sagernet.update.UpdateNotifications
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import io.nekohasekai.sagernet.utils.BatteryOptimizations
 import io.nekohasekai.sagernet.utils.Theme
@@ -273,6 +277,9 @@ class SimpleActivity : AppCompatActivity() {
                     CrashPromptDialog(crash, onSend = { answerCrash(true) }, onDismiss = { answerCrash(false) })
                 } else if (batteryPrompt.value) {
                     BatteryPromptDialog(onAllow = ::allowBackground, onLater = { batteryPrompt.value = false })
+                } else {
+                    // A new version (on entry, after a check, from the notification), after the questions above.
+                    UpdatePrompt()
                 }
             }
         }
@@ -335,6 +342,7 @@ class SimpleActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             // The end of a visit to a classic screen (EXTRA_SECTION) creates a new instance: not an entry.
             if (!askNotificationsOnce() && sectionOf(intent) == null) askBattery()
+            if (sectionOf(intent) == null && !showUpdate(intent)) UpdateManager.checkOnEntry()
             handleImportIntent(intent)
         } else {
             batteryPrompt.value = savedInstanceState.getBoolean(STATE_BATTERY_PROMPT)
@@ -375,7 +383,21 @@ class SimpleActivity : AppCompatActivity() {
         sectionOf(intent)?.let { requestedSection.value = it }
         openAnnouncement(intent)
         openProvider(intent)
+        showUpdate(intent)
         handleImportIntent(intent)
+    }
+
+    /**
+     * The update notification was tapped: the check runs in its dialog, and the release found opens in the sheet.
+     * Any app can send the extra to the launcher activity; it only starts a check.
+     */
+    private fun showUpdate(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(UpdateNotifications.EXTRA_SHOW_UPDATE, false) != true) return false
+        intent.removeExtra(UpdateNotifications.EXTRA_SHOW_UPDATE)
+        if (!BuildConfig.IN_APP_UPDATER) return false
+        requestedSection.value = SimpleSection.HOME
+        UpdateActivity.start(this, handoff = true)
+        return true
     }
 
     /** A section to show, asked by [EXTRA_SECTION] (the end of a visit to a classic screen: settings). */
@@ -437,6 +459,7 @@ class SimpleActivity : AppCompatActivity() {
         if (leftApp) {
             leftApp = false
             askBattery()
+            UpdateManager.checkOnEntry()
         }
         // A subscription whose import was interrupted (process killed during its first download) updates itself again.
         lifecycleScope.launch {
@@ -1081,6 +1104,9 @@ private fun HomeSection(
     val state by home.state.collectAsStateWithLifecycle()
     val noticesState by notices.state.collectAsStateWithLifecycle()
     val modesState by modes.state.collectAsStateWithLifecycle()
+    // A version the user skipped in the notification, or a pre-release once they are off, gets no card.
+    val known by UpdateManager.known.collectAsStateWithLifecycle()
+    val knownUpdate = remember(known) { known?.takeUnless(UpdateManager::unwanted) }
     val context = LocalContext.current
     LaunchedEffect(home) {
         home.messages.collect { snackbar.showSnackbar(context.getString(it)) }
@@ -1112,6 +1138,7 @@ private fun HomeSection(
                 notice = noticesState.home?.let { notice ->
                     { noticeModifier -> NoticeCard(notice, noticeActions, noticeModifier) }
                 },
+                update = knownUpdate?.let { offer -> { cardModifier -> UpdateCard(offer, cardModifier) } },
             )
         }
     }
@@ -1298,7 +1325,8 @@ private fun SettingsSection(
                     }
                 },
                 checkUpdates = if (BuildConfig.IN_APP_UPDATER) {
-                    { UpdateActivity.start(context) }
+                    // A release found opens in the update sheet (UpdatePrompt), as on entry.
+                    { UpdateActivity.start(context, handoff = true) }
                 } else {
                     null
                 },

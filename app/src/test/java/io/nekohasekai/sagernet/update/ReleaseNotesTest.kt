@@ -65,6 +65,31 @@ class ReleaseNotesTest {
     }
 
     @Test
+    fun blocksKeepKindsAndGaps() {
+        val blocks = ReleaseNotes.blocks("#### 1.0.1\r\n\r\n* One\n- Two\n\nText")
+        assertEquals(
+            listOf("HEADING 1.0.1 false", "BULLET One true", "BULLET Two false", "TEXT Text true"),
+            blocks.map { "${it.kind} ${it.text} ${it.gapBefore}" },
+        )
+    }
+
+    @Test
+    fun runsSplitBoldCodeAndLinks() {
+        val runs = ReleaseNotes.runs("a **b [c](https://x.y/z)** `d` [e](ftp://no)")
+        assertEquals(
+            listOf(
+                "a |false|false|null",
+                "b |true|false|null",
+                "c|true|false|https://x.y/z",
+                " |false|false|null",
+                "d|false|true|null",
+                " [e](ftp://no)|false|false|null",
+            ),
+            runs.map { "${it.text}|${it.bold}|${it.code}|${it.url}" },
+        )
+    }
+
+    @Test
     fun unparsableVersionsGiveNothing() {
         assertEquals("", ReleaseNotes.select(changelog, "", "v2.0.5"))
         assertEquals("", ReleaseNotes.select(changelog, "2.0.3", "latest"))
