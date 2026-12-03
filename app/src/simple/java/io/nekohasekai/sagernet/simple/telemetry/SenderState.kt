@@ -245,7 +245,8 @@ object SenderState {
         store.clearQueue()
         store.put(TelemetryStore.KEY_PAIRS, null)
         store.takeDropped()
-        for (key in listOf(KEY_LAST_ATTEMPT_T, KEY_LAST_OUTCOME, KEY_LAST_DELIVERY_T, KEY_NOT_BEFORE, KEY_FAREWELL_ID, KEY_FAREWELL_SINCE)) {
+        // C8: the pending log bundle and the last answer go too (its file: TelemetryLogs.cleanFiles).
+        for (key in listOf(KEY_LAST_ATTEMPT_T, KEY_LAST_OUTCOME, KEY_LAST_DELIVERY_T, KEY_NOT_BEFORE, KEY_FAREWELL_ID, KEY_FAREWELL_SINCE, LogBundles.KEY_PENDING, LogBundles.KEY_LAST)) {
             store.put(key, null)
         }
         store.removeKeysWithPrefix(KEY_VERSION_PREFIX)

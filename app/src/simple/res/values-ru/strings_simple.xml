@@ -574,6 +574,18 @@
     <string name="simple_crash_prompt_text">В прошлый раз Crown неожиданно закрылся. Отправить журнал разработчикам, чтобы они исправили ошибку?</string>
     <string name="simple_crash_prompt_service_text">Отправить журнал разработчикам, чтобы они исправили ошибку?</string>
     <string name="simple_crash_send">Отправить журнал</string>
+    <!-- Пакет журнала в поддержку (телеметрия C8): только при Своей подписке в сборке с адресом backend. -->
+    <string name="simple_support_send">Отправить в поддержку</string>
+    <string name="simple_support_sending">Отправляем в поддержку…</string>
+    <string name="simple_support_started">Отправляем журнал в поддержку…</string>
+    <string name="simple_support_sent">Журнал отправлен, номер %1$s</string>
+    <string name="simple_support_later">Отправим, когда появится связь</string>
+    <string name="simple_support_refused">Сервер не принял журнал</string>
+    <string name="simple_support_failed">Не удалось собрать журнал</string>
+    <string name="simple_telemetry_log_pending">Журнал ждёт отправки</string>
+    <string name="simple_telemetry_log_pending_summary">Собран %1$s. Уйдёт со следующей отправкой.</string>
+    <string name="simple_telemetry_log_last">Последний отправленный журнал</string>
+    <string name="simple_telemetry_log_last_summary">Номер %1$s, %2$s</string>
     <string name="simple_crash_dismiss">Не отправлять</string>
 
     <!-- Экран и уведомление об ошибке данных (stop-wiping-database-on-open-error) -->

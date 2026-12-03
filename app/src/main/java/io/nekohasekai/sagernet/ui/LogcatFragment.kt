@@ -35,6 +35,7 @@ import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.databinding.LayoutLogcatBinding
+import io.nekohasekai.sagernet.simple.telemetry.SupportLog
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.widget.applyInsetMargin
 import io.nekohasekai.sagernet.widget.applyInsetPadding
@@ -156,6 +157,8 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         toolbar?.inflateMenu(R.menu.logcat_menu)
         toolbar?.setOnMenuItemClickListener(this)
         updateExportOptions()
+        // Crown (touch point 31): «Отправить в поддержку» with an own subscription (telemetry log bundle).
+        SupportLog.attachMenu(this, toolbar)
 
         binding = LayoutLogcatBinding.bind(view)
 

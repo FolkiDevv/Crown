@@ -152,4 +152,34 @@ class TelemetryHttpTest {
         }
         assertEquals(1, server.requests.get())
     }
+
+    /** As TelemetryHttp.post does it on the attempt's route, at the moment [nowMs]. */
+    private fun sendOn(route: TelemetryHttp.Route, url: String, nowMs: Long) = try {
+        send(route.client(nowMs), url)
+    } finally {
+        route.ended(nowMs)
+    }
+
+    @Test
+    fun aPauseInsideAnAttemptLongerThanTheIdleLimitOpensAFreshConnection() {
+        // C8: the /v1/sync step builds a remote change's log bundle (seconds); the server closed the connection by its
+        // keep-alive meanwhile. The next request of the SAME attempt must not go on that dead connection.
+        val server = server(Mode.ANSWER_THEN_CLOSE)
+        TelemetryHttp.forAttempt(TelemetryPath.DEFAULT, base).use { route ->
+            assertEquals(200, sendOn(route, server.url, nowMs = 10_000).code)
+            assertEquals(200, sendOn(route, server.url, nowMs = 10_000 + TelemetryHttp.IDLE_MS + 1).code)
+        }
+        assertEquals(2, server.requests.get())
+        assertEquals(2, server.connections.get())
+    }
+
+    @Test
+    fun requestsThatFollowEachOtherAtOnceStillShareTheConnection() {
+        val server = server(Mode.KEEP_ALIVE)
+        TelemetryHttp.forAttempt(TelemetryPath.DEFAULT, base).use { route ->
+            for (t in listOf(10_000L, 10_050L, 10_000L + TelemetryHttp.IDLE_MS)) assertEquals(200, sendOn(route, server.url, t).code)
+        }
+        assertEquals(3, server.requests.get())
+        assertEquals(1, server.connections.get())
+    }
 }

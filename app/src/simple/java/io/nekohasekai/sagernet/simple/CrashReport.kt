@@ -207,6 +207,16 @@ object CrashReport {
 
     private fun pending(): CrashMarker? = CrashRules.decode(readSmall(marker))
 
+    /**
+     * The crash the report is about once «Отправить» is tapped: the last one taken (the dialog's answer and every
+     * notification take it before they offer the send). For the Пакет журнала (telemetry C8: `crash_id`, class, time).
+     */
+    fun lastReported(): CrashMarker? = try {
+        CrashRules.decode(readSmall(seen))
+    } catch (e: Exception) {
+        null
+    }
+
     /** Takes the pending crash: the first process to move the marker aside reports it. */
     private fun claim(): CrashMarker? {
         val file = marker ?: return null

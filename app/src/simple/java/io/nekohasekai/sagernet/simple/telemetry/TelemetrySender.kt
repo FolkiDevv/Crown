@@ -27,8 +27,8 @@ object TelemetrySync {
  * The attempt of the one sender (design D6, D10; spec «Порядок попытки и ответы backend», «Маршрут отправки»,
  * «Включение и Прощальная отправка»), run by [TelemetryWork] in `:bg` only:
  * `/v1/sync` (the route is chosen here and kept) → the settings snapshot check → packets of events, oldest version first,
- * until the queue is empty → (C8: the pending log package). A farewell skips `/v1/sync` and the snapshot, sends with the
- * stored pairs and chooses the route on its first packet.
+ * until the queue is empty → the pending log bundle ([TelemetryLogs.sendPending], C8). A farewell skips `/v1/sync` and
+ * the snapshot, sends with the stored pairs and chooses the route on its first packet.
  *
  * Never holds `telemetry.db` across a request: each read and write is its own short [TelemetryQueue.withStore]. Never
  * throws. Logs outcomes and routes, never bodies or pairs.
@@ -66,12 +66,15 @@ object TelemetrySender {
     /** One attempt now (blocking; attempts of this process run one at a time). Only `:bg` sends. */
     @JvmStatic
     fun attempt(trigger: String): Report = synchronized(lock) {
+        val started = System.currentTimeMillis()
         val report = try {
             run(trigger)
         } catch (e: Throwable) {
             Log.w(TelemetryQueue.TAG, "telemetry attempt failed ($trigger)", e)
             Report(Next.RETRY, null, null, null, 0, 0, "error ${e.javaClass.simpleName}")
         }
+        // C8: a log bundle this attempt could have sent but did not reach (an early stop): "later" for its button.
+        if (TelemetryQueue.process == "bg") TelemetryQueue.withStore { LogBundles.attemptEnded(it, started, System.currentTimeMillis()) }
         Log.i(TelemetryQueue.TAG, "attempt ($trigger): $report")
         report
     }
@@ -201,17 +204,25 @@ object TelemetrySender {
                 }
             }
 
-            // Step 4 (C8): the pending log package goes here, on [route], with TelemetryProtocol.logReaction.
+            // Step 4 (C8): the pending log bundle, on the attempt's route (a farewell without events chooses it here).
+            val log = TelemetryLogs.sendPending(route, plan)
+            route = log.route
 
             val more = TelemetryQueue.withStore { it.size().first } ?: 0L
-            if (gate.farewell && more == 0L) {
+            if (gate.farewell && more == 0L && !log.waiting) {
                 endFarewell()
-                return Report(Next.DONE, AttemptOutcome.DELIVERED, route?.path, syncNote, packets, events, "farewell done")
+                return Report(Next.DONE, AttemptOutcome.DELIVERED, route?.path, syncNote, packets, events, "farewell done ${log.note}".trim())
             }
             cleanVersions()
-            val outcome = if (rejected) AttemptOutcome.REJECTED else AttemptOutcome.DELIVERED
-            // Over MAX_PACKETS with more waiting: the next run goes on soon.
-            return finish(outcome, if (more > 0) Next.RETRY else Next.DONE, route?.path, syncNote, packets, events, delivered, if (more > 0) "more waiting $more" else "")
+            val outcome = when {
+                rejected -> AttemptOutcome.REJECTED
+                // C8: nothing answered this attempt (a farewell with only a waiting log bundle): not "delivered".
+                route == null && log.waiting -> if (TelemetryHttp.noNetwork()) AttemptOutcome.NO_NETWORK else AttemptOutcome.UNREACHABLE
+                else -> AttemptOutcome.DELIVERED
+            }
+            // Over MAX_PACKETS with more waiting, or a log bundle kept (507, no answer): the next run goes on soon.
+            val again = more > 0 || log.waiting
+            return finish(outcome, if (again) Next.RETRY else Next.DONE, route?.path, syncNote, packets, events, delivered, listOfNotNull(if (more > 0) "more waiting $more" else null, log.note.ifEmpty { null }).joinToString(" "))
         } finally {
             route?.close()
         }
@@ -330,6 +341,7 @@ object TelemetrySender {
         if (ended) {
             Log.i(TelemetryQueue.TAG, "farewell ended: queue, pairs and status cleared")
             TelemetryWork.cancelPeriodic()
+            TelemetryLogs.cleanFiles(graceMs = 0)
         }
     }
 

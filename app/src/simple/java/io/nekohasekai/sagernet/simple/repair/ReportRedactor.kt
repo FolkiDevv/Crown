@@ -18,11 +18,17 @@ import java.net.IDN
  * (Xray: ``service name: `…` ``).
  *
  * One instance per report: the labels of the hosts not known in advance are given out as they are met.
+ *
+ * [named] (the Пакет журнала, telemetry spec «Пакет журнала»): server names (as in [servers]) of the own subscriptions →
+ * their display names. Such a server becomes `<server:Имя>` ([namedLabel]) instead of `<server-N>`; the other servers
+ * are numbered among themselves. Empty (the «Починка» export): every server is numbered, as before.
  */
 class ReportRedactor(
     servers: Collection<String>,
     subscriptions: Collection<String>,
     secrets: Collection<String> = emptyList(),
+    named: Map<String, String> = emptyMap(),
+    others: Map<String, String> = emptyMap(),
 ) {
 
     private val log = LogRedactor(hideDestinations = true)
@@ -41,19 +47,31 @@ class ReportRedactor(
      */
     private val names: Regex?
 
+    /** Display name of a profile that is not an own server → the label of its server ([others]). */
+    private val otherLabels = LinkedHashMap<String, String>()
+
+    /** Those names as whole tokens, case as written, the longest first ([otherName]). */
+    private val otherNames: Regex?
+
+    /** The own servers' display names as whole tokens: another profile's name inside one of them stays ([spans]). */
+    private val ownNames: Regex?
+
     /**
      * The known secret values, longest first. Every length is masked — a password "12345" or "7" too: [MIN_ANYWHERE]
-     * characters and more anywhere, shorter ones as a whole token (not inside a word or a number: "17", "7ms", "v7",
-     * "1.7", "10.0.0.7" stay). A user with a one-character password sees that character standing alone in the log
-     * masked as well: privacy first.
+     * characters and more anywhere (a number of digits only: not inside a longer number), shorter ones as a whole token
+     * (not inside a word or a number: "17", "7ms", "v7", "1.7", "10.0.0.7" stay). A user with a one-character password
+     * sees that character standing alone in the log masked as well: privacy first. Which values come here is
+     * [secretValues]' rule (credential fields only: never a profile or history `id`).
      */
     private fun secretSourcesOf(values: List<String>): List<String> {
-        fun alternatives(range: IntRange) = values.filter { it.length in range }.joinToString("|") { Regex.escape(it) }
+        fun alternatives(list: List<String>) = list.joinToString("|") { Regex.escape(it) }.takeIf { it.isNotEmpty() }
+        // A long number (a numeric password) never as a part of a longer number: a timestamp, a byte count.
+        val (long, short) = values.partition { it.length >= MIN_ANYWHERE }
+        val (longDigits, longOther) = long.partition { value -> value.all(Char::isDigit) }
         return listOfNotNull(
-            alternatives(MIN_ANYWHERE..Int.MAX_VALUE).takeIf { it.isNotEmpty() },
-            alternatives(1 until MIN_ANYWHERE).takeIf { it.isNotEmpty() }?.let {
-                "(?<![\\p{L}\\p{N}_]|\\p{N}\\.)(?:$it)(?![\\p{L}\\p{N}_]|\\.\\p{N})"
-            },
+            alternatives(longOther),
+            alternatives(longDigits)?.let { "(?<!\\p{N}|\\p{N}\\.)(?:$it)(?!\\p{N}|\\.\\p{N})" },
+            alternatives(short)?.let { "(?<![\\p{L}\\p{N}_]|\\p{N}\\.)(?:$it)(?![\\p{L}\\p{N}_]|\\.\\p{N})" },
         )
     }
 
@@ -79,8 +97,15 @@ class ReportRedactor(
 
     init {
         // Every spelling of a server gets its label: IPv6 compressed / full / zero-padded, IDN as Unicode and punycode.
-        servers.mapNotNull { normalize(it) ?: singleLabel(it) }.distinct().forEachIndexed { i, name ->
-            for (form in forms(name)) labels.putIfAbsent(form, "<server-${i + 1}>")
+        val ownLabels = HashMap<String, String>()
+        for ((server, display) in named) {
+            val name = normalize(server) ?: singleLabel(server) ?: continue
+            namedLabel(display, name)?.let { ownLabels.putIfAbsent(name, it) }
+        }
+        var numbered = 0
+        servers.mapNotNull { normalize(it) ?: singleLabel(it) }.distinct().forEach { name ->
+            val label = ownLabels[name] ?: "<server-${++numbered}>"
+            for (form in forms(name)) labels.putIfAbsent(form, label)
         }
         val distinctLinks = subscriptions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         links = distinctLinks.mapIndexed { i, link -> link to "<subscription-${i + 1}>" }.sortedByDescending { it.first.length }
@@ -98,6 +123,18 @@ class ReportRedactor(
                     known.joinToString("|") { Regex.escape(it) } + ")(?![\\p{L}\\p{N}_\\-]|\\.[\\p{L}\\p{N}_\\-])",
             )
         }
+        // The names of the other profiles (foreign, manual, Custom) leave the device only as their server's label: a
+        // name often is the address or holds it, and other servers' names never leave it (spec «Свои и чужие серверы»).
+        // An own profile's name may (it is its label); a name that is also an own name is left to it.
+        val own = named.values.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        for ((display, server) in others) {
+            val name = otherName(display) ?: continue
+            if (name in own) continue
+            val label = (normalize(server) ?: singleLabel(server))?.let { labels[it] } ?: continue
+            otherLabels.putIfAbsent(name, label)
+        }
+        otherNames = tokens(otherLabels.keys)
+        ownNames = if (otherNames == null) null else tokens(own)
     }
 
     /**
@@ -178,6 +215,13 @@ class ReportRedactor(
         names?.findAll(s)?.forEach { m ->
             val name = m.groupValues[2]
             labels[normalize(name) ?: name.lowercase()]?.let { add(m.range, kindOf(it), it) }
+        }
+        otherNames?.let { regex ->
+            val inOwn by lazy { ownNames?.findAll(s)?.map { it.range }?.toList().orEmpty() }
+            for (m in regex.findAll(s)) {
+                if (inOwn.any { m.range.first >= it.first && m.range.last <= it.last }) continue
+                otherLabels[m.value]?.let { add(m.range, Kind.SERVER, it) }
+            }
         }
         // The domains of a destination line, decided on the ORIGINAL line: LogRedactor's own destination words
         // ("lookup", "connection to", "dns"…) and the ones Xray uses ("TCP Connect request to tcp:site:443", "taking
@@ -280,6 +324,8 @@ class ReportRedactor(
 
     private fun redactValue(value: Any?): Any? = when (value) {
         is String -> redact(value)
+        // A number that is a known secret value whole (a numeric password, a server's port given as a secret).
+        is Number -> if (secretPatterns.any { it.matches(value.toString()) }) "<redacted>" else value
         is JSONObject -> value.also(::redactTree)
         is JSONArray -> value.also { array -> for (i in 0 until array.length()) array.put(i, redactValue(array.opt(i))) }
         else -> value
@@ -333,6 +379,75 @@ class ReportRedactor(
         )
 
         private fun isPlaceholder(name: String) = name in PLACEHOLDERS || name.all(Char::isDigit)
+
+        /** Ports too common to say anything about a server (masking them would hide half the log's numbers). */
+        private val COMMON_PORTS = setOf(1080, 2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096, 3128, 8080, 8443, 8880)
+
+        /**
+         * A server's [port] as a secret value (the Пакет журнала): an uncommon one says which server it is even beside a
+         * label. Well-known ports (≤ 1024, [COMMON_PORTS]) and invalid ones: null.
+         */
+        fun portSecret(port: Int): String? = port.takeIf { it in 1025..65535 && it !in COMMON_PORTS }?.toString()
+
+        /** Longest display name in a [namedLabel]. */
+        private const val NAMED_MAX = 48
+
+        /**
+         * `<server:Имя>` for the own server [name] shown as [display], or null (then it is numbered): letters, digits,
+         * spaces and `_-()#+` only — no dot or colon, so no address or domain can be spelled in it, and no `<>` to end
+         * the label early — and never a name that holds this server's own address.
+         */
+        fun namedLabel(display: String, name: String): String? = namedLabel(display, listOf(name))
+
+        /**
+         * [namedLabel] for a server known by several [names] (its address, its SNI, its transport host): null when the
+         * name holds any of them. The check runs on the whole cleaned name, before it is cut to [NAMED_MAX], with every
+         * run of separators as one space on both sides ("2001:db8::1" in a name is "2001 db8 1").
+         */
+        fun namedLabel(display: String, names: Collection<String>): String? {
+            val full = display.map { if (it.isLetterOrDigit() || it in "_-()#+") it else ' ' }.joinToString("")
+                .replace(SPACES, " ").trim()
+            val clean = full.take(NAMED_MAX).trim()
+            if (clean.isEmpty()) return null
+            val lower = " ${full.lowercase()} "
+            for (name in names) {
+                for (form in forms(name)) {
+                    val spaced = form.replace(SEPARATORS, " ").trim()
+                    if (spaced.length >= 3 && lower.contains(spaced)) return null
+                }
+            }
+            return "<server:$clean>"
+        }
+
+        private val SPACES = Regex("\\s+")
+
+        /** Shortest name of another profile that is replaced ([otherName]), not counting spaces. */
+        private const val OTHER_NAME_MIN = 3
+
+        /**
+         * The display name of a profile that is not an own server as it is matched in the text: trimmed, exact (case as
+         * written), as a whole token: not inside a word ("Proxy" does not touch "Proxyless" or "proxy"). Null below
+         * [OTHER_NAME_MIN] characters: "DE", "A1" would take ordinary text, and they hold no address.
+         */
+        fun otherName(display: String): String? = display.trim().takeIf { name ->
+            name.count { !it.isWhitespace() } >= OTHER_NAME_MIN && name.lowercase() !in CONFIG_WORDS
+        }
+
+        /**
+         * Words the app and the core write themselves (outbound tags, rule actions, inbound types): a profile named so
+         * would take them out of every config and log line, and the word says nothing about the profile.
+         */
+        private val CONFIG_WORDS = setOf(
+            "proxy", "direct", "block", "bypass", "dns", "dns-out", "dns-direct", "dns-remote", "dns-local", "dns-block",
+            "global", "rule", "route", "reject", "default", "auto", "any", "tun", "mixed", "socks", "http", "https",
+        )
+
+        /** [names] as whole tokens (not inside a word or a number), exact case, the longest first; null for none. */
+        private fun tokens(names: Collection<String>): Regex? = names.takeIf { it.isNotEmpty() }
+            ?.sortedByDescending { it.length }
+            ?.let { known -> Regex("(?<![\\p{L}\\p{N}_])(?:" + known.joinToString("|") { Regex.escape(it) } + ")(?![\\p{L}\\p{N}_])") }
+
+        private val SEPARATORS = Regex("[.:\\s\\[\\]]+")
 
 
         /**
@@ -419,7 +534,9 @@ class ReportRedactor(
          * is private) and Xray's own wording beyond them.
          */
         private val DESTINATION_LINE = Regex(
-            """(?i)connection (?:to|from)|domain|dns|exchang|lookup|resolv|sniff|connect request to|taking detour|dialing|creating connection to|tunnel(?:l)?ing request|received request for|accepted (?:tcp|udp):"""
+            // Also any `tcp:`/`udp:` destination token, whatever the words around it (Xray's "proxy/freedom: connection
+            // opened to tcp:site:443", "app/dispatcher: default route for tcp:site:443").
+            """(?i)connection (?:to|from)|domain|dns|exchang|lookup|resolv|sniff|connect request to|taking detour|dialing|creating connection to|tunnel(?:l)?ing request|received request for|accepted (?:tcp|udp):|connection opened to|default route for|(?<![\w/])(?:tcp|udp):(?=[a-z0-9\[])"""
         )
 
         /**
@@ -458,6 +575,26 @@ class ReportRedactor(
         fun isSecretKey(key: String): Boolean = SECRET_KEY.matches(key)
 
         /**
+         * Keys [isSecretKey] takes for their "key", "auth" or "pass" that hold a setting, not a credential: the OpenVPN
+         * `key_direction` (0/1), `rekey_after_time`, `auth_retry`, `*_disabled` switches, SSH `host_key_algorithms`,
+         * the autoselector's `passive`, `bypass_domain`.
+         */
+        private val NOT_CREDENTIAL = Regex(
+            """(?i)[\w\-]*_(?:length|time|timeout|retry|direction|disabled|algorithms?|interval|count|mode)|passive|bypass[\w\-]*"""
+        )
+
+        /** A key whose value is a credential of the profile (a password, a uuid, a key, a psk, a short id…). */
+        fun isCredentialKey(key: String): Boolean = isSecretKey(key) && !NOT_CREDENTIAL.matches(key)
+
+        /**
+         * An `id` that is an Xray user id: any nonblank string. Xray takes any string of up to 30 bytes, the UUID form
+         * with or without dashes, and keeps it in `vnext[].users[]` or flat in `settings` (the app's own VLESS profile).
+         * The `inbounds` of a full Custom config are not walked ([embedded]): a local listener, not a server of the
+         * profile. The ids the app keeps of profiles, groups and an autoselector's history are numbers: never a secret.
+         */
+        private fun isUserId(value: Any?): Boolean = value is String && value.isNotBlank()
+
+        /**
          * The keys of a profile whose values name a server: its address, the TLS name, the transport's host; the DNS
          * tunnels (Dnstt, MasterDns) keep their server under "domain".
          */
@@ -468,18 +605,28 @@ class ReportRedactor(
         )
 
         /**
-         * The secret values of one profile ([outboundJson]): every nonempty string or number (also in arrays) under a key
-         * the patterns treat as secret, or the Xray user `id`, whatever its length — a password "12345" or "7" too. Not
-         * credentials by their field: the server names (they get labels from [serverNames]) and paths (a transport path,
-         * a key file), kept only from [MIN_ANYWHERE] characters ("/ws" is a word of the config).
+         * The secret values of one profile ([outboundJson]) that are masked wherever they stand in the text. A value is a
+         * secret by the field it is the credential of, not by a key that merely contains "key", "auth" or "pass":
+         * - a string or number under a credential key ([isCredentialKey]: password, uuid, private_key, psk, short_id…;
+         *   not a setting such as `key_direction` or `rekey_timeout`), also in arrays and in a Custom `config`;
+         * - an Xray user `id` ([isUserId]: a string); never a number `id`: profile, group, history ids.
+         * Every length counts, a password "12345" or "7" too: it comes from a credential field, so it is a real one, and
+         * [secretSourcesOf] masks it only as a whole number or token. Not credentials by their field: the server names
+         * (they get labels from [serverNames]) and paths (a transport path, a key file), kept only from [MIN_ANYWHERE]
+         * characters ("/ws" is a word of the config).
          */
         fun secretValues(outboundJson: String): Set<String> {
             val out = LinkedHashSet<String>()
             val root = runCatching { JSONObject(outboundJson) }.getOrNull() ?: return out
+            fun keep(raw: String, path: Boolean) {
+                val value = raw.trim()
+                if (value.isEmpty() || (path && value.length < MIN_ANYWHERE)) return
+                out += value
+            }
             fun addValue(value: Any?, path: Boolean) {
                 when (value) {
-                    is String -> value.trim().takeIf { it.isNotEmpty() && (!path || it.length >= MIN_ANYWHERE) }?.let(out::add)
-                    is Number -> if (!path) out += value.toString()
+                    is String -> keep(value, path)
+                    is Number -> if (!path) keep(value.toString(), false)
                     is JSONArray -> for (i in 0 until value.length()) addValue(value.opt(i), path)
                 }
             }
@@ -488,11 +635,16 @@ class ReportRedactor(
                     is JSONObject -> node.keys().forEach { key ->
                         val value = node.opt(key)
                         val lower = key.lowercase()
-                        if (lower !in SERVER_KEYS && (lower == "id" || isSecretKey(key))) addValue(value, lower.endsWith("path"))
+                        when {
+                            lower in SERVER_KEYS -> Unit
+                            lower == "id" -> if (isUserId(value)) addValue(value, false)
+                            isCredentialKey(key) -> addValue(value, lower.endsWith("path"))
+                        }
                         walk(value)
                     }
 
                     is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                    is String -> embedded(node)?.let(::walk)
                 }
             }
             walk(root)
@@ -555,6 +707,65 @@ class ReportRedactor(
                     }
 
                     is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                    is String -> embedded(node)?.let(::walk)
+                }
+            }
+            walk(root)
+            return out
+        }
+
+        /**
+         * A JSON document kept as a string value (a Custom profile's `config`), parsed; null for any other string. Of a
+         * full core config the sections that hold no server of the profile are left out (DNS servers, route rules,
+         * inbounds, log, experimental); everything else is walked: `outbounds`, `endpoints` (WireGuard, Tailscale)…
+         */
+        private fun embedded(value: String): Any? {
+            val s = value.trim()
+            return when {
+                s.startsWith("{") -> runCatching { JSONObject(s) }.getOrNull()?.also { config ->
+                    if (config.has("outbounds") || config.has("endpoints")) NOT_SERVERS.forEach(config::remove)
+                }
+                s.startsWith("[") -> runCatching { JSONArray(s) }.getOrNull()
+                else -> null
+            }
+        }
+
+        /** Sections of a sing-box or Xray full config that name no server of the profile. */
+        private val NOT_SERVERS = listOf("dns", "route", "routing", "inbounds", "log", "experimental", "ntp")
+
+        private val HOST_PORT = Regex("""[\w.\-\]]:(\d{1,5})(?![\d:])""")
+
+        private val PORT_KEYS = setOf("port", "server_port", "serverport", "ports", "server_ports", "port_range", "port_ranges", "hop_ports")
+
+        /**
+         * Every port of one profile ([outboundJson], with a Custom `config` inside it): the numbers under a [PORT_KEYS] key
+         * at any depth, also in "20000:30000" or "443,8443" strings and arrays. For the Пакет журнала ([portSecret]).
+         */
+        fun serverPorts(outboundJson: String): Set<Int> {
+            val out = LinkedHashSet<Int>()
+            val root = runCatching { JSONObject(outboundJson) }.getOrNull() ?: return out
+            fun addValue(value: Any?) {
+                when (value) {
+                    is Number -> out += value.toInt()
+                    is String -> Regex("\\d{1,5}").findAll(value).forEach { m -> m.value.toIntOrNull()?.let(out::add) }
+                    is JSONArray -> for (i in 0 until value.length()) addValue(value.opt(i))
+                }
+            }
+            fun walk(node: Any?) {
+                when (node) {
+                    is JSONObject -> node.keys().forEach { key ->
+                        val value = node.opt(key)
+                        val lower = key.lowercase()
+                        if (lower in PORT_KEYS) addValue(value)
+                        // "server": "host:51234", "[v6]:51234", "a:1,b:2": the port after the host.
+                        if (lower in SERVER_KEYS && value is String) {
+                            HOST_PORT.findAll(value).forEach { m -> m.groupValues[1].toIntOrNull()?.let(out::add) }
+                        }
+                        walk(value)
+                    }
+
+                    is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                    is String -> embedded(node)?.let(::walk)
                 }
             }
             walk(root)
