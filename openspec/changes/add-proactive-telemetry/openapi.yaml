@@ -1110,6 +1110,10 @@ components:
                 source:
                   type: string
                   enum: [builtin, own, foreign, remote, raw, user]
+                name:
+                  type: string
+                  maxLength: 200
+                  description: Только у `builtin` (постоянная метка `smart` или `whitelist`, не имя профиля) и у `own` (имя профиля).
             selected_kind:
               type: string
               enum: [own, auto, foreign, none]
