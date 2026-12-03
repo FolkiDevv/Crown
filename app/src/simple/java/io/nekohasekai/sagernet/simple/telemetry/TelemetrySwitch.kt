@@ -33,19 +33,34 @@ object TelemetrySwitch {
     @JvmStatic
     fun reconcileNow(reason: String): TelemetryTransition? {
         if (!Telemetry.configured) return null
-        val state = try {
-            OwnState.of(SagerDatabase.groupDao.allGroups())
-        } catch (e: Throwable) {
-            Log.w(TelemetryQueue.TAG, "telemetry reconciliation skipped: groups not read", e)
-            return null
-        }
-        val transition = TelemetryQueue.withStore { it.reconcile(state.own, state.pairs) } ?: return null
+        // First read outside the queue's transaction: it opens `sager_net.db` (seconds on a cold start), which must not
+        // hold the other process's queue writes past SQLite's busy timeout. A failure here skips the reconciliation.
+        if (ownState() == null) return null
+        // The read that decides is inside the queue's write transaction, so reconciliations of both processes are
+        // serialized and the last one reads the newest groups: a read made before another process's group write can
+        // never overwrite the flag that write set (a group write always reconciles after its commit).
+        val transition = TelemetryQueue.withStore { store ->
+            store.transaction {
+                ownState()?.let { store.reconcile(it.own, it.pairs) }
+            }
+        } ?: return null
         when (transition) {
             TelemetryTransition.ON -> onTelemetryOn(reason)
             TelemetryTransition.OFF -> onTelemetryOff(reason)
             TelemetryTransition.NONE -> Unit
         }
         return transition
+    }
+
+    /**
+     * The stored groups' own state; null when `sager_net.db` cannot be read. Its errors are caught here: one escaping
+     * into a queue use would be judged as damage of `telemetry.db`.
+     */
+    private fun ownState(): OwnState? = try {
+        OwnState.of(SagerDatabase.groupDao.allGroups())
+    } catch (e: Throwable) {
+        Log.w(TelemetryQueue.TAG, "telemetry reconciliation skipped: groups not read", e)
+        null
     }
 
     /** Whether own subscriptions are stored, and their identity pairs as JSON (null without one). */

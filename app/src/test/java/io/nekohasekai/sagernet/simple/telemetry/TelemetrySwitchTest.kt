@@ -127,10 +127,21 @@ class TelemetrySwitchTest {
     }
 
     @Test
+    fun theDecidingReadIsInsideTheQueueTransaction() {
+        // Reconciliations of UI and :bg are serialized by the queue's write transaction, and the groups read that
+        // decides happens inside it: a read taken before another process's group write cannot overwrite its flag.
+        val reconcile = body(source("src/simple/java/io/nekohasekai/sagernet/simple/telemetry/TelemetrySwitch.kt"), "fun reconcileNow(")
+        val transaction = reconcile.indexOf("store.transaction {")
+        assertTrue(transaction >= 0)
+        val decide = reconcile.indexOf("ownState()?.let { store.reconcile(", transaction)
+        assertTrue(decide > transaction)
+    }
+
+    @Test
     fun groupsAreWrittenOnlyThroughGroupRepoOrARestore() {
         // Imports (both interfaces, the addsub link), URL edits and deletes all end in GroupRepo.add/save/delete.
         val dollar = '$'
-        val write = Regex("""groupDao\.(insert|update|deleteById|deleteAll)\(|DELETE FROM `\${dollar}GROUPS`|DELETE FROM `groups`""")
+        val write = Regex("""groupDao\.(insert|update|deleteById|reset)\(|DELETE FROM `\${dollar}GROUPS`|DELETE FROM `groups`""")
         val allowed = setOf("GroupRepo.kt", "BackupRestore.kt", "ProxyGroup.kt")
         val offenders = listOf(File("src/main/java"), File("src/simple/java")).flatMap { root ->
             root.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name !in allowed }

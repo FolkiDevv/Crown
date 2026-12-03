@@ -296,10 +296,18 @@ object TelemetryQueue {
      * all of the process's fcntl locks on it, so the generation is read through the same channel.
      */
     private class FileProcessLock(private val file: File) : TelemetryProcessLock {
-        private val channel: FileChannel by lazy {
-            file.parentFile?.mkdirs()
-            RandomAccessFile(file, "rw").channel
-        }
+        private var open: FileChannel? = null
+
+        /**
+         * The channel, opened again when an interrupt closed it (a FileChannel closes itself when a thread blocked in it
+         * is interrupted), or the queue would stay unusable until the process restarts. Calls are serialized by
+         * TelemetryDb; a closed channel holds no lock any more, so nothing is lost by reopening.
+         */
+        private val channel: FileChannel
+            get() = open?.takeIf { it.isOpen } ?: run {
+                file.parentFile?.mkdirs()
+                RandomAccessFile(file, "rw").channel.also { open = it }
+            }
 
         override fun <T> shared(block: () -> T): T {
             val held = channel.lock(0L, Long.MAX_VALUE, true)

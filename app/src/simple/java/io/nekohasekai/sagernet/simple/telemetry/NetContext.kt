@@ -25,9 +25,11 @@ data class NetContext(val type: String, val mccMnc: String? = null, val simMccMn
         val NO_NETWORK = NetContext(NONE)
 
         /**
-         * The context of a network with these transports (the VPN transport is never one of them: a VPN alone is
-         * [OTHER]); [present] false is [NONE]. The telephony values are read only for `cellular`, and the SIM only when
-         * [roaming] says so; a value that is not 5 or 6 digits is left out.
+         * The context of a network with these transports (the VPN transport is never one of them); [present] false is
+         * [NONE], and so is [offlineVpn]: a VPN whose capabilities would show its physical network (Android 9+) and show
+         * none (Crown's tunnel stays up while the phone is offline). Any other network without a known transport
+         * (an Android 7-8 VPN, Bluetooth, USB) is [OTHER], never `vpn`. The telephony values are read only for
+         * `cellular`, and the SIM only when [roaming] says so; a value that is not 5 or 6 digits is left out.
          */
         @JvmStatic
         fun of(
@@ -35,11 +37,13 @@ data class NetContext(val type: String, val mccMnc: String? = null, val simMccMn
             wifi: Boolean,
             cellular: Boolean,
             ethernet: Boolean,
+            offlineVpn: Boolean,
             networkOperator: () -> String?,
             simOperator: () -> String?,
             roaming: () -> Boolean,
         ): NetContext {
             if (!present) return NO_NETWORK
+            if (offlineVpn && !wifi && !cellular && !ethernet) return NO_NETWORK
             val type = when {
                 wifi -> WIFI
                 ethernet -> ETHERNET

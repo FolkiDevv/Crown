@@ -18,27 +18,36 @@ class NetContextTest {
     private val untouchableRoaming: () -> Boolean = { throw AssertionError("roaming read for a non-cellular network") }
 
     private fun cellular(operator: String?, sim: String?, roaming: Boolean) =
-        NetContext.of(true, wifi = false, cellular = true, ethernet = false, { operator }, { sim }, { roaming })
+        NetContext.of(true, wifi = false, cellular = true, ethernet = false, offlineVpn = false, { operator }, { sim }, { roaming })
 
     @Test
     fun noNetworkIsNone() {
-        val context = NetContext.of(false, wifi = true, cellular = true, ethernet = true, untouchable, untouchable, untouchableRoaming)
+        val context = NetContext.of(false, wifi = true, cellular = true, ethernet = true, offlineVpn = true, untouchable, untouchable, untouchableRoaming)
         assertEquals(NetContext("none"), context)
         assertEquals("""{"type":"none"}""", context.json().toString())
     }
 
     @Test
     fun wifiEthernetAndOtherCarryNoOperator() {
-        assertEquals(NetContext("wifi"), NetContext.of(true, true, false, false, untouchable, untouchable, untouchableRoaming))
-        assertEquals(NetContext("ethernet"), NetContext.of(true, false, false, true, untouchable, untouchable, untouchableRoaming))
+        assertEquals(NetContext("wifi"), NetContext.of(true, true, false, false, false, untouchable, untouchable, untouchableRoaming))
+        assertEquals(NetContext("ethernet"), NetContext.of(true, false, false, true, false, untouchable, untouchable, untouchableRoaming))
         // A VPN alone (Android 7-8 report no underlying transport), Bluetooth, USB: never "vpn".
-        assertEquals(NetContext("other"), NetContext.of(true, false, false, false, untouchable, untouchable, untouchableRoaming))
+        assertEquals(NetContext("other"), NetContext.of(true, false, false, false, false, untouchable, untouchable, untouchableRoaming))
+    }
+
+    @Test
+    fun aVpnWithoutAPhysicalNetworkIsNone() {
+        // Crown's tunnel up, the phone offline (Android 9+: the VPN shows no underlying transport): none, not other.
+        assertEquals(NetContext("none"), NetContext.of(true, false, false, false, true, untouchable, untouchable, untouchableRoaming))
+        // A VPN over Wi-Fi or cellular is that network.
+        assertEquals(NetContext("wifi"), NetContext.of(true, true, false, false, true, untouchable, untouchable, untouchableRoaming))
+        assertEquals(NetContext("cellular", "250-01"), NetContext.of(true, false, true, false, true, { "25001" }, untouchable, { false }))
     }
 
     @Test
     fun wifiWinsOverCellularOnOneNetwork() {
         // A carrier Wi-Fi network can carry both transports: it is Wi-Fi, and no MCC-MNC goes with it.
-        assertEquals(NetContext("wifi"), NetContext.of(true, true, true, false, untouchable, untouchable, untouchableRoaming))
+        assertEquals(NetContext("wifi"), NetContext.of(true, true, true, false, false, untouchable, untouchable, untouchableRoaming))
     }
 
     @Test
@@ -60,7 +69,7 @@ class NetContextTest {
 
     @Test
     fun theSimIsNotReadAtHome() {
-        val context = NetContext.of(true, false, true, false, { "25001" }, untouchable, { false })
+        val context = NetContext.of(true, false, true, false, false, { "25001" }, untouchable, { false })
         assertNull(context.simMccMnc)
     }
 
@@ -107,9 +116,11 @@ class NetContextTest {
         val root = File("src/simple/java/io/nekohasekai/sagernet/simple/telemetry")
         val reader = File(root, "TelemetryNet.kt").readText()
         for (forbidden in listOf("ssid", "SSID", "LinkProperties", "linkProperties", "OperatorName", "operatorName",
-            "WifiManager", "WifiInfo", "transportInfo", "TRANSPORT_VPN")) {
+            "WifiManager", "WifiInfo", "transportInfo")) {
             assertFalse("TelemetryNet reads $forbidden", reader.contains(forbidden))
         }
+        // The VPN transport is only a condition, never a type.
+        assertFalse(File(root, "NetContext.kt").readText().contains("\"vpn\""))
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertFalse(manifest.contains("READ_PHONE_STATE"))
         val queue = File(root, "TelemetryQueue.kt").readText()

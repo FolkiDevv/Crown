@@ -2,6 +2,7 @@ package io.nekohasekai.sagernet.simple.telemetry
 
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Looper
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
@@ -17,7 +18,7 @@ import io.nekohasekai.sagernet.SagerNet
  * request without the VPN capability, so never Crown's own tunnel). Before its first callback (a just-started process)
  * and in `:watch`, which keeps none, the process's active network stands in; when that is a VPN, its own transport is
  * dropped: from Android 9 a VPN's capabilities carry its underlying network's transports, so the type is still right,
- * and a VPN with no other transport (Android 7-8) is `other`, never `vpn`.
+ * and a VPN with none of them is `none` (offline under the tunnel); on Android 7-8 it is `other`, never `vpn`.
  *
  * MCC-MNC comes from the data SIM's TelephonyManager: the network's code only for `cellular`, the SIM's only when that
  * network roams. Each read is a few binder calls, so it is done per event and never on the main thread: [now] returns
@@ -48,11 +49,28 @@ object TelemetryNet {
             wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
             cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
             ethernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+            offlineVpn = offlineVpn(caps),
             networkOperator = { runCatching { telephony?.networkOperator }.getOrNull() },
             simOperator = { runCatching { telephony?.simOperator }.getOrNull() },
             roaming = { runCatching { telephony?.isNetworkRoaming }.getOrNull() == true },
         )
     }
+
+    /**
+     * A VPN that shows no physical network: from Android 9 a VPN's capabilities carry its underlying network's
+     * transports, so none left means the phone is offline under Crown's (or another) tunnel. Bluetooth, Wi-Fi Aware
+     * and LoWPAN count as physical (they are `other`); Android 7-8 VPNs carry nothing and stay `other`.
+     */
+    private fun offlineVpn(caps: NetworkCapabilities): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI_AWARE) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_LOWPAN) &&
+            !caps.hasTransport(TRANSPORT_USB)
+
+    /** NetworkCapabilities.TRANSPORT_USB (API 31); an older system has no such transport and answers false. */
+    private const val TRANSPORT_USB = 8
 
     /** The TelephonyManager of the SIM that carries mobile data (dual-SIM phones), else the default one. */
     private fun telephony(): TelephonyManager? {

@@ -198,7 +198,12 @@ class TelemetryDb(
                     failedAt = clock()
                     return@exclusive false
                 }
-                lock.bump()
+                try {
+                    lock.bump()
+                } catch (e: Throwable) {
+                    runCatching { created.close() }
+                    throw e
+                }
                 handle = created
                 generation = lock.generation()
                 log("telemetry.db re-created", null)
