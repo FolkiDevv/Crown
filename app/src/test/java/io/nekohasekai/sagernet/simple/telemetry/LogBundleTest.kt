@@ -128,7 +128,7 @@ class LogBundleTest {
             val inMeta = json.getJSONArray("identities")
             assertEquals(inMeta.toString(), header.toString())
             // As the backend parses them: each pair exactly {sub, hwid}.
-            for (i in 0 until header.length()) assertEquals(setOf("sub", "hwid"), header.getJSONObject(i).keySet())
+            for (i in 0 until header.length()) assertEquals(setOf("sub", "hwid"), header.getJSONObject(i).keys().asSequence().toSet())
             // The stored form gives the same headers.
             assertEquals(headers, LogBundle.headers(m.id, TelemetryProtocol.parsePairs(inMeta.toString())))
             assertEquals(m.reason.wire, json.getString("reason"))
