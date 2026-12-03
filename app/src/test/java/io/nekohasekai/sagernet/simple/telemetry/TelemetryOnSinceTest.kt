@@ -44,10 +44,11 @@ class TelemetryOnSinceTest {
         "%032x".format(++ids), "crash", "bg", t, now(t).mono, 1, vc = 20, fields = JSONObject().put("kind", "native"),
     )
 
-    /** What TelemetryQueue.moveFiles does with each file. */
+    /** What TelemetryQueue.moveFiles does with each file (the queue is always available here). */
     private fun moveFiles(nowWall: Long) = files.drain(nowWall) { text ->
         val queued = TelemetryEvent.fromFile(text) ?: return@drain true
-        store.insert(queued, now(nowWall), happenedAt = queued.t) != null
+        store.insert(queued, now(nowWall), happenedAt = queued.t)
+        true
     }
 
     private fun queued(): Long = store.size().first
