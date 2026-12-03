@@ -37,8 +37,18 @@ object TelemetryLogs {
 
     private val UUID_FORM = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
-    /** The backend's `Identity.hwid` pattern (openapi.yaml). */
+    /** The backend's `Identity` patterns (openapi.yaml). */
     private val HWID_FORM = Regex("[a-zA-Z0-9=-]{10,64}")
+    private val SUB_FORM = Regex("[0-9a-f]{64}")
+
+    /** A pair the backend accepts; any other could not go in the `Crown-Identity` header either (OkHttp: ASCII only). */
+    private fun sendable(pair: TelemetryIdentity) = HWID_FORM.matches(pair.hwid) && SUB_FORM.matches(pair.sub)
+
+    /**
+     * The pairs can carry a bundle: at least one, each one the backend accepts. Else the places keep the share sheet
+     * (spec: without a bundle that can go, everything works as before) instead of a bundle that the backend refuses.
+     */
+    private fun sendable(identities: List<TelemetryIdentity>) = identities.isNotEmpty() && identities.all { sendable(it) }
 
     @JvmStatic
     fun dir(): File = File(SagerNet.application.noBackupFilesDir, DIR)
@@ -49,7 +59,7 @@ object TelemetryLogs {
      */
     @JvmStatic
     fun available(): Boolean = try {
-        Telemetry.configured && TelemetryQueue.process.let { it == "ui" || it == "bg" } && Telemetry.identities().isNotEmpty()
+        Telemetry.configured && TelemetryQueue.process.let { it == "ui" || it == "bg" } && sendable(Telemetry.identities())
     } catch (e: Throwable) {
         false
     }
@@ -75,7 +85,7 @@ object TelemetryLogs {
         try {
             if (!available()) return null
             val identities = Telemetry.identities()
-            if (identities.isEmpty()) return null
+            if (!sendable(identities)) return null
             val redactor = redactor()
             val log = redactor.redactText(String(rawLog(), Charsets.UTF_8))
             val extra = repair?.invoke(redactor).orEmpty()
@@ -149,6 +159,8 @@ object TelemetryLogs {
      */
     @JvmStatic
     fun sendPending(route: TelemetryHttp.Route?, plan: List<TelemetryPath>): Step {
+        // Outside the try: a route this step opened goes back to the attempt (which closes it) even on an error.
+        var used = route
         try {
             val now = System.currentTimeMillis()
             val pending = TelemetryQueue.withStore { LogBundles.pending(it) } ?: return Step(route, false, "")
@@ -159,7 +171,7 @@ object TelemetryLogs {
                 file.length() > LogBundle.MAX_BYTES -> "too large"
                 pending.identities.isEmpty() -> "no pairs"
                 // The backend's Identity pattern; anything else could not even go in the header (OkHttp: ASCII only).
-                pending.identities.any { !HWID_FORM.matches(it.hwid) } -> "a pair the backend refuses"
+                pending.identities.any { !sendable(it) } -> "a pair the backend refuses"
                 else -> null
             }
             if (drop != null) {
@@ -170,14 +182,18 @@ object TelemetryLogs {
             }
             val body = file.readBytes()
             val headers = LogBundle.headers(pending.id, pending.identities)
-            var used = route
             var answer: TelemetryProtocol.Answer? = null
             if (used != null) {
                 answer = post(used, body, headers)
             } else {
                 for (path in plan) {
                     val opened = TelemetryHttp.open(path) ?: continue
-                    answer = post(opened, body, headers)
+                    answer = try {
+                        post(opened, body, headers)
+                    } catch (e: Throwable) {
+                        opened.close()
+                        throw e
+                    }
                     if (answer != null) {
                         used = opened
                         break
@@ -193,7 +209,7 @@ object TelemetryLogs {
             return when (val reaction = TelemetryProtocol.logReaction(answer)) {
                 is TelemetryProtocol.LogReaction.Accepted -> {
                     // The number is shown to the user: printable characters only, whatever the server sent.
-                    val number = reaction.logId.filter { it.isLetterOrDigit() || it in "-_." }.take(64).ifEmpty { "?" }
+                    val number = reaction.logId.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "-_." }.take(64).ifEmpty { "?" }
                     // Not stored (store unreadable): the file stays, the next attempt sends it again (same id).
                     TelemetryQueue.withStore { LogBundles.done(it, pending.id, done, number, null) }
                         ?: return Step(used, true, "log sent, not stored")
@@ -216,7 +232,7 @@ object TelemetryLogs {
             }
         } catch (e: Throwable) {
             Log.w(TelemetryQueue.TAG, "log bundle step failed", e)
-            return Step(route, true, "log step failed")
+            return Step(used, true, "log step failed")
         }
     }
 

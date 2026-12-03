@@ -271,14 +271,14 @@ object LogBundles {
 
     /**
      * Bundle [id] leaves the queue: [logId] on a 200, [code] when refused (400, 403, 413, 429), neither when it expired
-     * or its file is gone. Only if it is still the pending one (a newer bundle may have replaced it meanwhile: the newer
-     * one stays). Returns whether it was removed.
+     * or its file is gone. It leaves only if it is still the pending one (a newer bundle may have replaced it meanwhile:
+     * the newer one stays); the answer is kept either way, for a button still waiting for [id]. Returns whether it left.
      */
     @JvmStatic
     fun done(store: TelemetryStore, id: String, now: Long, logId: String?, code: Int?): Boolean = store.transaction {
+        if (logId != null || code != null) store.put(KEY_LAST, Last(id, now, logId, code).json())
         if (pending(store)?.id != id) return@transaction false
         store.put(KEY_PENDING, null)
-        if (logId != null || code != null) store.put(KEY_LAST, Last(id, now, logId, code).json())
         true
     }
 

@@ -39,6 +39,8 @@ class LogBundlePrivacyTest {
     private val customJsonPassword = "CustomJs0nPassw0rd"
     private val clientIp = "192.0.2.41"
     private val crashUrlHost = "crash-url-host-test.example"
+    private val visitedHost = "www.visited-site-test.example"
+    private val routedHost = "bank-routed-test.example"
 
     private val ownProfile = """{"type":"vless","name":"Нидерланды 1","server":"$ownHost","server_port":$ownPort,"uuid":"$ownUuid"}"""
     private val ownIpProfile = """{"type":"trojan","name":"Нидерланды 2","server":"$ownIp","server_port":$ownPort,"password":"$ownUuid"}"""
@@ -55,7 +57,8 @@ class LogBundlePrivacyTest {
 
     private val secrets = listOf(
         ownToken, ownSub, foreignToken, foreignSub, ownHost, ownIp, ownUuid, foreignHost, foreignPassword, manualIp,
-        manualPrivateKey, webdavPassword, customJsonHost, customJsonPassword, clientIp, crashUrlHost,
+        manualPrivateKey, webdavPassword, customJsonHost, customJsonPassword, clientIp, crashUrlHost, visitedHost,
+        "visited-site-test", routedHost, "bank-routed-test",
         "own-panel-test", "foreign-subs-test", "own-vpn-test", "foreign-vpn-test", "$ownPort", "$foreignPort", "$manualPort",
         "$customPort", ownSniHost, "sni-own-test", "198 51 100 77",
     )
@@ -96,6 +99,9 @@ class LogBundlePrivacyTest {
         "2026/12/03 10:01:02 [Info] subscription: fetching $ownSub",
         "2026/12/03 10:01:03 [Info] subscription: fetching $foreignSub",
         "2026/12/03 10:01:04 [Info] inbound/tun: new connection from $clientIp:53000 to 93.184.216.34:443",
+        // Xray at info level names destinations in its own words.
+        "2026/12/03 10:01:04 [Info] proxy/freedom: connection opened to tcp:$visitedHost:443, local endpoint 10.0.0.2:40000, remote endpoint 93.184.216.34:443",
+        "2026/12/03 10:01:04 [Info] app/dispatcher: default route for udp:$routedHost:443",
         "2026/12/03 10:01:05 [Warn] webdav: login with password $webdavPassword failed",
         "2026/12/03 10:01:06 [Info] import vless://$ownUuid@$ownHost:$ownPort?security=tls#NL",
         "2026/12/03 10:01:07 [Error] java.lang.IllegalStateException: fetch https://$crashUrlHost/path/to/thing?token=$ownToken failed",
@@ -184,6 +190,13 @@ class LogBundlePrivacyTest {
     @Test
     fun portsOfTheWholeProfileAreFound() {
         assertTrue(customPort in ReportRedactor.serverPorts(customConfig))
+        assertTrue(51234 in ReportRedactor.serverPorts("""{"type":"socks","server":"host-port-test.example:51234"}"""))
+        // A full config inside a Custom profile: its outbounds only, not its DNS servers or route rules.
+        val full = JSONObject().put("type", "custom").put("subtype", "fullconfig").put(
+            "config",
+            """{"dns":{"servers":[{"address":"tls://8.8.8.8"}]},"route":{"rules":[{"domain":["$routedHost"]}]},"outbounds":[{"type":"vless","server":"$customJsonHost","server_port":$customPort}]}""",
+        ).toString()
+        assertEquals(setOf(customJsonHost), ReportRedactor.serverNames("", full))
         assertEquals(setOf(20000, 30000, 443), ReportRedactor.serverPorts("""{"type":"hysteria2","server_ports":"20000:30000","server_port":443}"""))
         assertTrue(customJsonHost in ReportRedactor.serverNames("", customConfig))
         assertTrue(customJsonPassword in ReportRedactor.secretValues(customConfig))

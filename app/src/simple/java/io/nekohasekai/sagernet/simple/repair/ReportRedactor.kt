@@ -475,7 +475,9 @@ class ReportRedactor(
          * is private) and Xray's own wording beyond them.
          */
         private val DESTINATION_LINE = Regex(
-            """(?i)connection (?:to|from)|domain|dns|exchang|lookup|resolv|sniff|connect request to|taking detour|dialing|creating connection to|tunnel(?:l)?ing request|received request for|accepted (?:tcp|udp):"""
+            // Also any `tcp:`/`udp:` destination token, whatever the words around it (Xray's "proxy/freedom: connection
+            // opened to tcp:site:443", "app/dispatcher: default route for tcp:site:443").
+            """(?i)connection (?:to|from)|domain|dns|exchang|lookup|resolv|sniff|connect request to|taking detour|dialing|creating connection to|tunnel(?:l)?ing request|received request for|accepted (?:tcp|udp):|connection opened to|default route for|(?<![\w/])(?:tcp|udp):(?=[a-z0-9\[])"""
         )
 
         /**
@@ -619,15 +621,20 @@ class ReportRedactor(
             return out
         }
 
-        /** A JSON document kept as a string value (a Custom profile's `config`), parsed; null for any other string. */
+        /**
+         * A JSON document kept as a string value (a Custom profile's `config`), parsed; null for any other string. Of a
+         * full core config only its `outbounds`: its DNS, route rules and inbounds are no servers of the profile.
+         */
         private fun embedded(value: String): Any? {
             val s = value.trim()
             return when {
-                s.startsWith("{") -> runCatching { JSONObject(s) }.getOrNull()
+                s.startsWith("{") -> runCatching { JSONObject(s) }.getOrNull()?.let { it.optJSONArray("outbounds") ?: it }
                 s.startsWith("[") -> runCatching { JSONArray(s) }.getOrNull()
                 else -> null
             }
         }
+
+        private val HOST_PORT = Regex("""[\w.\-\]]:(\d{1,5})(?![\d:])""")
 
         private val PORT_KEYS = setOf("port", "server_port", "serverport", "ports", "server_ports", "port_range", "port_ranges", "hop_ports")
 
@@ -649,7 +656,12 @@ class ReportRedactor(
                 when (node) {
                     is JSONObject -> node.keys().forEach { key ->
                         val value = node.opt(key)
-                        if (key.lowercase() in PORT_KEYS) addValue(value)
+                        val lower = key.lowercase()
+                        if (lower in PORT_KEYS) addValue(value)
+                        // "server": "host:51234", "[v6]:51234", "a:1,b:2": the port after the host.
+                        if (lower in SERVER_KEYS && value is String) {
+                            HOST_PORT.findAll(value).forEach { m -> m.groupValues[1].toIntOrNull()?.let(out::add) }
+                        }
                         walk(value)
                     }
 

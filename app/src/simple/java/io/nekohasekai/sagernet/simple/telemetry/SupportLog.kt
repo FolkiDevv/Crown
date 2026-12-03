@@ -68,17 +68,14 @@ object SupportLog {
     fun available(): Boolean = Telemetry.configured && TelemetryLogs.available()
 
     /**
-     * Builds and sends a bundle for [reason] in the background; the outcome is a toast, then [done] on the main thread.
-     * False when one is already under way in this process (nothing started).
+     * Builds and sends a bundle for [reason] in the background; the outcome is a toast. False when one is already under
+     * way in this process (nothing started).
      */
-    @JvmStatic
-    @JvmOverloads
     fun start(
         context: Context,
         reason: LogReason,
         crash: CrashMarker? = null,
         repair: ((ReportRedactor) -> List<Pair<String, String>>)? = null,
-        done: (Result) -> Unit = {},
     ): Boolean {
         if (!busyState.compareAndSet(false, true)) return false
         val app = context.applicationContext
@@ -90,14 +87,7 @@ object SupportLog {
                 Result.Failed
             }
             busyState.value = false
-            withContext(Dispatchers.Main) {
-                toast(app, result)
-                try {
-                    done(result)
-                } catch (e: Exception) {
-                    Log.w(TelemetryQueue.TAG, "support log callback failed", e)
-                }
-            }
+            withContext(Dispatchers.Main) { toast(app, result) }
         }
         return true
     }
@@ -153,7 +143,8 @@ object SupportLog {
             item.isVisible = false
             val context = fragment.requireContext().applicationContext
             item.setOnMenuItemClickListener {
-                start(context, LogReason.BUTTON)
+                // The item sits in the closed overflow menu: its inactive state is not seen, a toast says it started.
+                if (start(context, LogReason.BUTTON)) Toast.makeText(context, R.string.simple_support_started, Toast.LENGTH_SHORT).show()
                 true
             }
             val owner = fragment.viewLifecycleOwner

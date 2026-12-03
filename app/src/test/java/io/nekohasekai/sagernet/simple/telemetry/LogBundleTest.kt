@@ -245,6 +245,10 @@ class LogBundleTest {
         LogBundles.put(store, pending("c"))
         LogBundles.put(store, pending("d"))
         assertEquals(LogBundles.Outcome.Later, LogBundles.outcome(store, "c", since = 750L))
+        // Replaced while its upload was under way, then accepted: its button still gets the number; the newer one stays.
+        assertFalse(LogBundles.done(store, "c", 900L, "K8A1", null))
+        assertEquals(LogBundles.Outcome.Sent("K8A1"), LogBundles.outcome(store, "c", since = 750L))
+        assertEquals("d", LogBundles.pending(store)!!.id)
     }
 
     @Test
