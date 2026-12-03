@@ -24,17 +24,28 @@ class ExitRecord(
     val trace: () -> ByteArray? = { null },
 )
 
-/** What a process wrote with `setProcessStateSummary` (at most 128 bytes): versions, VPN state, start time. */
-data class ProcessSummary(val vc: Long, val core: String, val vpn: String, val startWall: Long) {
+/**
+ * What a process wrote with `setProcessStateSummary` (at most 128 bytes): versions, VPN state, start time, and
+ * [selfExit] once the process ends itself (a handled crash, the database gate): its death is then no `process_death`.
+ */
+data class ProcessSummary(
+    val vc: Long,
+    val core: String,
+    val vpn: String,
+    val startWall: Long,
+    val selfExit: Boolean = false,
+) {
 
-    fun encode(): ByteArray = listOf(VERSION, vc.toString(), core.take(16), vpn.take(16), startWall.toString())
-        .joinToString(";") { it.replace(";", "") }.toByteArray(Charsets.US_ASCII).let { it.copyOf(minOf(it.size, 128)) }
+    fun encode(): ByteArray = listOf(
+        VERSION, vc.toString(), core.take(16), vpn.take(16), startWall.toString(), if (selfExit) SELF_EXIT else "",
+    ).joinToString(";") { it.replace(";", "") }.toByteArray(Charsets.US_ASCII).let { it.copyOf(minOf(it.size, 128)) }
 
     /** The VPN was on, or being brought up, when the process died: a crash of `:bg` is offered for a report. */
     val vpnOn: Boolean get() = vpn == VPN_CONNECTED || vpn == VPN_STARTING || vpn == VPN_RESTARTING
 
     companion object {
         private const val VERSION = "c1"
+        private const val SELF_EXIT = "x"
         const val VPN_CONNECTED = "connected"
         const val VPN_STARTING = "starting"
         const val VPN_RESTARTING = "restarting"
@@ -45,7 +56,7 @@ data class ProcessSummary(val vc: Long, val core: String, val vpn: String, val s
             val parts = bytes?.toString(Charsets.US_ASCII)?.split(';') ?: return null
             if (parts.size < 5 || parts[0] != VERSION) return null
             val vc = parts[1].toLongOrNull() ?: return null
-            return ProcessSummary(vc, parts[2], parts[3], parts[4].toLongOrNull() ?: 0L)
+            return ProcessSummary(vc, parts[2], parts[3], parts[4].toLongOrNull() ?: 0L, parts.getOrNull(5) == SELF_EXIT)
         }
     }
 }
@@ -91,7 +102,7 @@ object TelemetryExits {
     const val IMPORTANCE_PERCEPTIBLE = 230
 
     /** A record younger than this may still lack its signal and tombstone: it waits for the next start. */
-    const val MIN_AGE_MS = 5_000L
+    const val MIN_AGE_MS = 10_000L
 
     const val MAX_FRAMES = 30
     const val MAX_CAUSES = 3
@@ -121,6 +132,15 @@ object TelemetryExits {
         return digest.copyOf(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
+    /**
+     * The id of the event of [record]: keyed by the process's start time from its summary when there is one, so the
+     * two records Android can leave for one death of one process (a Java crash dialog, then "Close app") share it;
+     * otherwise by the time of death.
+     */
+    @JvmStatic
+    fun exitId(kind: String, record: ExitRecord): String =
+        exitId(kind, record.pid, record.summary?.startWall?.takeIf { it > 0 } ?: record.timestamp)
+
     /** The records to read now ([timestamps] in any order) and the new "read up to" mark. */
     class Selection(val indices: List<Int>, val mark: Long)
 
@@ -140,7 +160,13 @@ object TelemetryExits {
     /** What a record is: `crash`, `process_death`, or null (nothing to send). [kind] from [processKind]. */
     @JvmStatic
     fun typeOf(record: ExitRecord, kind: String): String? = when (record.reason) {
+        // An ANR at any importance: a startup ANR of a restored :bg is recorded at 400 (cached).
         REASON_CRASH_NATIVE, REASON_ANR -> "crash"
+        // The process ended itself (a Java crash it handled, the database gate): no death by the system.
+        else -> if (record.summary?.selfExit == true) null else typeOfOther(record, kind)
+    }
+
+    private fun typeOfOther(record: ExitRecord, kind: String): String? = when (record.reason) {
         // Our own exit with code 2 can only be the Go runtime's `fatal error` (research #76).
         REASON_EXIT_SELF -> if (kind == "bg" && record.status == 2) "crash" else null
         // A Java crash is written by the crashing process itself (CrashHandler), with its frames.
@@ -195,7 +221,7 @@ object TelemetryExits {
         fields.put("abi", current.abi.take(32))
         summary?.vpn?.takeIf { it.isNotEmpty() }?.let { fields.put("vpn_state", it.take(32)) }
         summary?.startWall?.takeIf { it in 1..record.timestamp }?.let { fields.put("uptime_s", (record.timestamp - it) / 1000) }
-        val id = exitId(kind, record.pid, record.timestamp)
+        val id = exitId(kind, record)
         if (type == "process_death") {
             fields.put("reason", deathReason(record.reason, record.description))
             fields.put("status", record.status)
@@ -229,7 +255,10 @@ object TelemetryExits {
         val tombstone = record.trace()?.let { Tombstone.parse(it) }
         tombstone?.uptimeS?.takeIf { it > 0 }?.let { fields.put("uptime_s", it) }
         val panicLine = goLines.firstOrNull { it.startsWith("panic: ") }
-        if (tombstone?.isGoPanic == true || panicLine != null) {
+        // A Go panic always aborts (SIGABRT); an external kill -SEGV also leaves one frame in the core, so the signal
+        // decides. The logcat line counts only with the abort too (API 30 has no tombstone: the status is the signal).
+        val aborted = (tombstone?.signalNumber ?: record.status) == 6
+        if (aborted && (tombstone?.isGoPanic == true || panicLine != null)) {
             fields.put("kind", "go_panic")
             panicLine?.let { panicText(it, redact) }?.let { fields.put("panic", it) }
             val pc = goLines.firstNotNullOfOrNull { SIGNAL_PC.find(it)?.groupValues?.get(1) }
@@ -297,7 +326,7 @@ object TelemetryExits {
 
     private val ANR_HEADER = Regex("""^"(.*)" .*\btid=(\d+) (\S+)""")
     private val JAVA_AT = Regex("""^\s+at (\S+)\.([^.(\s]+)\(([^)]*)\)""")
-    private val NATIVE_AT = Regex("""^\s+native: #\d+ pc ([0-9a-fA-F]+)\s+(\S+)(?: \((.+?)\+(\d+)\))?""")
+    private val NATIVE_AT = Regex("""^\s+native: #\d+ pc ([0-9a-fA-F]+)\s+(\S+)(?: \(([^()]+?)\+(\d+)\))?(?:.*\(BuildId: ([0-9a-fA-F]+)\))?""")
     private val HELD_BY = Regex("""held by (?:thread|tid=)\s*(\d+)""")
 
     /** `anr_type`, `main_state`, `blocked_by` and the main thread's frames from the ANR dump [text]. */
@@ -311,24 +340,31 @@ object TelemetryExits {
         val start = lines.indexOfFirst { line -> ANR_HEADER.find(line)?.groupValues?.get(2) == "1" }
         if (start < 0) return
         ANR_HEADER.find(lines[start])?.let { fields.put("main_state", it.groupValues[3].take(32)) }
-        val frames = JSONArray()
+        // The main thread's Java frames; only when it has none (stuck before any Java code ran), its native frames.
+        val java = JSONArray()
+        val native = JSONArray()
         var blocked: String? = null
         for (line in lines.drop(start + 1)) {
             if (line.isBlank() || ANR_HEADER.containsMatchIn(line)) break
             if (blocked == null) HELD_BY.find(line)?.let { blocked = threads[it.groupValues[1].toInt()] ?: "" }
-            if (frames.length() >= MAX_FRAMES) continue
-            JAVA_AT.find(line)?.let { frames.put(javaFrame(it.groupValues[1], it.groupValues[2], it.groupValues[3])) }
-                ?: NATIVE_AT.find(line)?.let { m ->
-                    frames.put(JSONObject().apply {
-                        put("module", m.groupValues[2].substringAfterLast('/').take(200))
-                        put("rel_pc", "0x" + m.groupValues[1].trimStart('0').lowercase().ifEmpty { "0" })
-                        if (m.groupValues[3].isNotEmpty()) {
-                            put("function", m.groupValues[3].take(300))
-                            put("offset", m.groupValues[4].toLong())
-                        }
-                    })
+            val at = JAVA_AT.find(line)
+            if (at != null) {
+                if (java.length() < MAX_FRAMES) java.put(javaFrame(at.groupValues[1], at.groupValues[2], at.groupValues[3]))
+                continue
+            }
+            val m = NATIVE_AT.find(line) ?: continue
+            if (native.length() >= MAX_FRAMES) continue
+            native.put(JSONObject().apply {
+                put("module", m.groupValues[2].substringAfterLast('/').take(200))
+                put("rel_pc", "0x" + m.groupValues[1].trimStart('0').lowercase().ifEmpty { "0" })
+                if (m.groupValues[3].isNotEmpty()) {
+                    put("function", m.groupValues[3].trim().take(300))
+                    put("offset", m.groupValues[4].toLong())
                 }
+                m.groupValues[5].lowercase().takeIf { BUILD_ID.matches(it) }?.let { put("build_id", it) }
+            })
         }
+        val frames = if (java.length() > 0) java else native
         if (frames.length() > 0) fields.put("frames", frames)
         blocked?.let { fields.put("blocked_by", threadCategory(it, isMain = it == "main")) }
     }
@@ -337,12 +373,14 @@ object TelemetryExits {
         put("class", cls.take(300))
         put("method", method.take(200))
         val file = location.substringBefore(':')
-        if (file.isNotEmpty() && file != "Native Method" && file != "Unknown Source") put("file", file.take(200))
+        if (file.isNotEmpty() && !file.equals("Native Method", true) && !file.equals("Unknown Source", true)) put("file", file.take(200))
         location.substringAfter(':', "").toIntOrNull()?.let { put("line", it) }
     }
 
     @JvmStatic
     fun anrType(description: String?): String {
+        // Android prefixes the reason ("user request after error: Input dispatching timed out (…)", "[BIND APPLICATION
+        // ANR] bg anr: … failed to complete startup"): matched anywhere in the text.
         val d = description ?: return "other"
         return when {
             d.contains("Input dispatching timed out", ignoreCase = true) -> "input"
@@ -351,6 +389,22 @@ object TelemetryExits {
             d.contains("ContentProvider", ignoreCase = true) -> "provider"
             else -> "other"
         }
+    }
+
+    // ------------------------------------------------------------------------------------------------ data
+
+    /**
+     * `data_unavailable`: the class of what failed the open (the cause of `DatabaseUnavailableException` when that is
+     * what came, else [failure] itself), never a message.
+     */
+    @JvmStatic
+    fun dataUnavailableFields(failure: Throwable?): JSONObject {
+        val fields = JSONObject()
+        val chain = generateSequence(failure) { it.cause }.take(8).toList()
+        val gate = chain.indexOfFirst { it.javaClass.simpleName == "DatabaseUnavailableException" }
+        val cause = if (gate >= 0) chain.getOrNull(gate + 1) else chain.firstOrNull()
+        cause?.let { fields.put("exception", it.javaClass.name.take(300)) }
+        return fields
     }
 
     // ------------------------------------------------------------------------------------------------ Java

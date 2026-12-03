@@ -281,8 +281,12 @@ class TelemetryExitsTest {
         assertNotEquals(a, TelemetryExits.exitId("ui", 4321, 1_800_000_000_000L))
         assertNotEquals(a, TelemetryExits.exitId("bg", 4322, 1_800_000_000_000L))
         assertNotEquals(a, TelemetryExits.exitId("bg", 4321, 1_800_000_000_001L))
+        // The event is keyed by the start of the dead process (its summary), so two records of one death share it;
+        // without a summary, by the time of death.
         val event = TelemetryExits.eventOf(record(reason = TelemetryExits.REASON_CRASH_NATIVE, status = 11), "bg", current, emptyList(), redact)!!
-        assertEquals(a, event.id)
+        assertEquals(TelemetryExits.exitId("bg", 4321, 1_800_000_000_000L - 60_000), event.id)
+        val bare = TelemetryExits.eventOf(record(reason = TelemetryExits.REASON_CRASH_NATIVE, status = 11, summary = null), "bg", current, emptyList(), redact)!!
+        assertEquals(a, bare.id)
     }
 
     @Test

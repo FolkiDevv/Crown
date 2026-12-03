@@ -67,6 +67,11 @@ object CrashReport {
      * saw (native, Go, ANR) while the VPN was on, with its `crash` event [id]. Never throws.
      */
     fun recordExit(processName: String, time: Long, exception: String, id: String) {
+        // One marker file: a crash newer than this one, not reported yet, keeps it (it is the one to report).
+        try {
+            if (CrashRules.keepsPending(pending(), time)) return
+        } catch (_: Throwable) {
+        }
         write(processName, time, exception, id)
     }
 
@@ -257,6 +262,9 @@ object CrashRules {
             now >= previous.time && now - previous.time < REPEAT_MS
         return CrashMarker(process, now, exception, if (repeat) (previous?.repeats ?: 0) + 1 else 0)
     }
+
+    /** A crash found later in the exit records at [time] does not replace a [pending] report of a newer crash. */
+    fun keepsPending(pending: CrashMarker?, time: Long): Boolean = pending != null && pending.time > time
 
     /** The interface asks about a crash of its own process; a repeat or a service process's crash gets a notification. */
     fun prompts(crash: CrashMarker): Boolean = isApp(crash.process) && crash.repeats == 0

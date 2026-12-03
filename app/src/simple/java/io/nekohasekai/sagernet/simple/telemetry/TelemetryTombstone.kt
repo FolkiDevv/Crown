@@ -27,9 +27,15 @@ class Tombstone(
         val module: String get() = file.substringAfterLast('/')
     }
 
-    /** A Go panic: the Go runtime aborts itself, the unwinder stops at `runtime.raise` in the core (research #76). */
+    /**
+     * A Go panic: the Go runtime aborts itself (SIGABRT, no abort message) and the unwinder stops at its one frame,
+     * `runtime.raise` in the core (research #76). The shipped core has no `.symtab`, so on a device the frame has no
+     * function name: the rule is SIGABRT + exactly one frame + in `libthrone.so` + a name that is empty or
+     * `runtime.raise`. An external `kill -SEGV` gives the same single frame with SIGSEGV (Go re-raises it): not a panic.
+     */
     val isGoPanic: Boolean
-        get() = frames.firstOrNull()?.let { it.function == "runtime.raise" && it.module == THRONE } == true
+        get() = signalNumber == 6 && abortMessage.isEmpty() && frames.size == 1 &&
+            frames[0].module == THRONE && (frames[0].function.isEmpty() || frames[0].function == "runtime.raise")
 
     companion object {
         const val THRONE = "libthrone.so"

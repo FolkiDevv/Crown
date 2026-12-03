@@ -64,16 +64,28 @@ object TelemetryStability {
     fun onProcessCreate() {
         if (!enabled) return
         try {
-            TelemetryQueue.executor.execute {
-                startWall // fixed now
-                if (TelemetryQueue.process == "bg") {
-                    vpnState = ProcessSummary.VPN_STOPPED
-                    swapBgFile()
-                }
-                updateSummary()
-            }
+            if (TelemetryQueue.process == "bg") vpnState = ProcessSummary.VPN_STOPPED
+            // At once (one binder call): a process can die before its onCreate ends (a startup ANR), and a summary
+            // set later would not be in its record.
+            updateSummary()
+            if (TelemetryQueue.process == "bg") TelemetryQueue.executor.execute { swapBgFile() }
         } catch (e: Throwable) {
             Log.w(TAG, "telemetry summary not set", e)
+        }
+    }
+
+    /** This process is ending itself (a handled crash, the database gate): its exit record is no `process_death`. */
+    @Volatile
+    private var selfExit = false
+
+    /** Marks the summary at once, on the calling thread: the process may be gone a moment later. Never throws. */
+    @JvmStatic
+    fun onSelfExit() {
+        try {
+            if (!enabled || selfExit) return
+            selfExit = true
+            updateSummary()
+        } catch (e: Throwable) {
         }
     }
 
@@ -109,7 +121,7 @@ object TelemetryStability {
         }
     }
 
-    private fun summary() = ProcessSummary(BuildConfig.VERSION_CODE.toLong(), coreRef(), vpnState, startWall)
+    private fun summary() = ProcessSummary(BuildConfig.VERSION_CODE.toLong(), coreRef(), vpnState, startWall, selfExit)
 
     private fun coreRef() = BuildConfig.THRONE_CORE_REF.take(8)
 
@@ -151,6 +163,9 @@ object TelemetryStability {
      */
     @JvmStatic
     fun onJavaCrash(thread: Thread, throwable: Throwable): String? = try {
+        // Android records it as REASON_CRASH (sometimes twice, around the "keeps stopping" dialog); a fallback kill
+        // records SIGNALED: neither is a death by the system.
+        onSelfExit()
         val kind = TelemetryQueue.process
         if (!enabled || kind == null) {
             null
@@ -170,16 +185,22 @@ object TelemetryStability {
         null
     }
 
-    /** DataGate.onUncaught: the database did not open, `data_unavailable` as a file. Never throws. */
+    @Volatile
+    private var dataUnavailableRecorded = false
+
+    /**
+     * The database did not open and the process is ending itself: `data_unavailable` as a file, once per process, and
+     * the summary marked (the self-kill must not read as a `process_death`). Callers: DataGate.onUncaught (UI, any
+     * process that met the error), DataGate.endProcessSoon and refuseStart (`:bg`, which never gets an exception).
+     * [failure] is what failed the open or the exception that carries it. Never throws.
+     */
     @JvmStatic
-    fun onDataUnavailable(throwable: Throwable) {
+    fun onDataUnavailable(failure: Throwable?) {
         try {
-            if (!enabled || TelemetryQueue.process == null) return
-            // The class of what failed the open (the cause of DatabaseUnavailableException), never a message.
-            val chain = generateSequence(throwable) { it.cause }.take(8).toList()
-            val failure = chain.dropWhile { it.javaClass.simpleName != "DatabaseUnavailableException" }.getOrNull(1)
-                ?: chain.last()
-            TelemetryQueue.recordFile(TelemetryQueue.event("data_unavailable", org.json.JSONObject().put("exception", failure.javaClass.name.take(300))))
+            onSelfExit()
+            if (!enabled || TelemetryQueue.process == null || dataUnavailableRecorded) return
+            dataUnavailableRecorded = true
+            TelemetryQueue.recordFile(TelemetryQueue.event("data_unavailable", TelemetryExits.dataUnavailableFields(failure)))
         } catch (e: Throwable) {
         }
     }
@@ -234,9 +255,11 @@ object TelemetryStability {
             }
         } ?: return 0
         var made = 0
+        // One death may leave two records of one process (same id): the second adds no log lines and no report.
+        val ids = HashSet<String>()
         for (info in chosen) {
             try {
-                if (handle(info)) made++
+                if (handle(info, ids)) made++
             } catch (e: Throwable) {
                 Log.w(TAG, "exit record ${info.pid} not handled", e)
             }
@@ -245,7 +268,7 @@ object TelemetryStability {
     }
 
     @RequiresApi(30)
-    private fun handle(info: ApplicationExitInfo): Boolean {
+    private fun handle(info: ApplicationExitInfo, ids: MutableSet<String>): Boolean {
         val app = SagerNet.application
         val kind = TelemetryExits.processKind(info.processName, app.packageName) ?: return false
         val record = ExitRecord(
@@ -261,13 +284,15 @@ object TelemetryStability {
             summary = ProcessSummary.decode(info.processStateSummary),
             trace = { readTrace(info) },
         )
-        if (TelemetryExits.typeOf(record, kind) == null) return false
+        if (TelemetryExits.typeOf(record, kind) == null || !ids.add(TelemetryExits.exitId(kind, record))) return false
         val bgDeath = kind == "bg"
         val lines = if (bgDeath) logcatLines(info.pid) else emptyList()
         val bgFile = previousBg?.takeIf { it.first == info.pid }?.second
         val event = TelemetryExits.eventOf(record, kind, current(), lines.filter { it.tag == "Go" }.map { it.message }, ::redact, bgFile)
             ?: return false
-        TelemetryQueue.recordNow(TelemetryQueue.event(event.type, event.fields, event.id))
+        val queued = TelemetryQueue.recordNow(TelemetryQueue.event(event.type, event.fields, event.id))
+        // The other record of this death was handled already (by either process): nothing more to do.
+        if (queued == TelemetryStore.Insert.DUPLICATE) return false
         Log.i(TAG, "exit record: ${info.processName} pid ${info.pid} -> ${event.label}")
         if (bgDeath) logDeath(info.pid, event.label, lines)
         if (event.offerReport) offerReport(info.processName, info.timestamp, event)
