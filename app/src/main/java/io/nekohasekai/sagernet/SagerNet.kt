@@ -75,6 +75,8 @@ class SagerNet : Application(),
 
         if (isMainProcess || isBgProcess) {
             SettingsMapper.installOutboundHooks()
+            // Crown (touch point 25): the telemetry flag is reconciled and event files move into the queue (in the background).
+            io.nekohasekai.sagernet.simple.telemetry.TelemetryQueue.onProcessStart()
             if (isBgProcess) {
                 // The tile, shortcuts, widgets and the boot receiver start the foreground service from here.
                 updateNotificationChannels()

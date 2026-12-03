@@ -35,6 +35,7 @@ import io.nekohasekai.sagernet.outbound.json.JsonArray
 import io.nekohasekai.sagernet.outbound.json.JsonInput
 import io.nekohasekai.sagernet.outbound.json.JsonValues
 import io.nekohasekai.sagernet.route.RouteProfile
+import io.nekohasekai.sagernet.simple.telemetry.TelemetrySwitch
 import java.io.File
 import java.io.InputStream
 
@@ -85,6 +86,9 @@ object BackupRestore {
             if (choice.any()) {
                 val staged = stage(backup.database, choice, warnings)
                 commit(staged, choice, backup.contents.isAndroid, warnings)
+                // Crown (touch point 25): the restored groups decide the "telemetry on" flag (ADR 0004: never the queue).
+                // Here and now (a background thread): the restart that follows may kill the process before queued work.
+                if (choice.profiles) TelemetrySwitch.reconcileNow("backup restored")
                 if (choice.profiles || choice.settings) SubscriptionScheduler.schedule()
                 if (choice.settings) RemoteRouteUpdater.schedule()
                 if (choice.ipLists) {

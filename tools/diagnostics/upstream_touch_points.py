@@ -29,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # design.md D2, the touch-point table (接入点清单). Keep both in sync: a new touch point is added there first.
 TOUCH_POINTS: dict[str, str] = {
     "build.gradle.kts": "1: Compose compiler plugin declaration",
-    "app/build.gradle.kts": "2: Compose plugin, buildFeatures.compose, dependencies, simple source dirs; 24: the unit tests compile the telemetry build check (buildSrc/src/main/kotlin/telemetry)",
+    "app/build.gradle.kts": "2: Compose plugin, buildFeatures.compose, dependencies, simple source dirs; 24: the unit tests compile the telemetry build check (buildSrc/src/main/kotlin/telemetry); 25: the debug-only telemetry queue probe source set (src/simple/debug), sqlite-jdbc for the queue tests",
     "app/src/main/AndroidManifest.xml": "3: SimpleActivity and WhitelistZoneReceiver declarations; crown: the crown:// link filter; 12: the restore watchdog service and check job; 15: ScannerActivity not singleTask (returns its result); 18: the shortcut executors not exported, ShortcutEntryActivity and ExternalControlReceiver; 21: DataProblemActivity declaration",
     "app/src/main/res/menu/main_drawer_menu.xml": "4: 'New interface' drawer item",
     "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt": "5: SimpleUi.redirect in onCreate/onNewIntent and the drawer handler; crown: crown:// links opened from outside; 13: importProfile catches StackOverflowError; 14: crash report dialog on opening; 15: imports from other apps confirmed, scanner texts only from the app itself, nothing imported again from Recents; 21: notice of data rebuilt after a corruption",
@@ -44,7 +44,7 @@ TOUCH_POINTS: dict[str, str] = {
     "app/src/main/java/io/nekohasekai/sagernet/outbound/import/ClashYaml.kt": "11: limit on the values YAML aliases expand to, no collection keys or self-containing aliases; 13: nesting limit",
     "app/src/main/java/io/nekohasekai/sagernet/BootReceiver.kt": "12: PackageReplacedReceiver restores a connection the user wanted; 18: only the boot actions count as a boot",
     "app/src/main/java/io/nekohasekai/sagernet/bg/ServiceNotification.kt": "12: no notification post racing destroy() outlives it",
-    "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "12: a new :bg reports a wanted connection no restart brought back; 14: CrashHandler.install keeps Android's handler, a new :bg reports a crash; crown: displayed version with the Throne base; 21: start-up stops when the database does not open",
+    "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "12: a new :bg reports a wanted connection no restart brought back; 14: CrashHandler.install keeps Android's handler, a new :bg reports a crash; crown: displayed version with the Throne base; 21: start-up stops when the database does not open; 25: UI and :bg reconcile the telemetry flag and move event files into the queue (TelemetryQueue.onProcessStart)",
     "app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt": "12: restore keys are device-local; crown: pre-releases looked for by default on a preview build; 18: the external control switch is device-local",
     "app/src/main/java/io/nekohasekai/sagernet/outbound/json/JsonInput.kt": "13: nesting limit of the JSON read",
     "app/src/main/java/io/nekohasekai/sagernet/scan/IpListsRepo.kt": "23: replaceEntries takes the rows per write transaction (default unchanged); neverWritten",
@@ -65,6 +65,8 @@ TOUCH_POINTS: dict[str, str] = {
     "app/src/main/java/io/nekohasekai/sagernet/database/ProfileManager.kt": "19: URL test results stored in batches without reading the profiles",
     "app/src/main/java/io/nekohasekai/sagernet/bg/test/TestSession.kt": "19: URL test results stored in batches; a log line per session",
     "app/src/main/java/io/nekohasekai/sagernet/database/SagerDatabase.kt": "21: a failed open keeps the file (only a corruption with a copy rebuilds it), no destructive fallback but for versions before 8",
+    "app/src/main/java/io/nekohasekai/sagernet/database/GroupRepo.kt": "25: add, save and delete reconcile the telemetry flag (TelemetrySwitch.groupsChanged)",
+    "app/src/main/java/io/nekohasekai/sagernet/database/backup/BackupRestore.kt": "25: a restore with groups reconciles the telemetry flag (TelemetrySwitch.reconcileNow, synchronously: the restart may end the process before queued work)",
 }
 
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.

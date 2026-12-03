@@ -56,6 +56,11 @@ android {
     sourceSets.named("test") {
         java.srcDir("../buildSrc/src/main/kotlin/telemetry")
     }
+    // Crown (touch point 25): the telemetry queue probe exists only in debug builds (add-proactive-telemetry C2).
+    sourceSets.named("debug") {
+        java.srcDir("src/simple/debug/java")
+        manifest.srcFile("src/simple/debug/AndroidManifest.xml")
+    }
 }
 
 tasks.matching { it.name == "preBuild" }.configureEach {
@@ -91,6 +96,8 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
+    // Crown (touch point 25): the telemetry queue's SQL runs on a real SQLite in the unit tests.
+    testImplementation("org.xerial:sqlite-jdbc:3.49.1.0")
 
     implementation("com.simplecityapps:recyclerview-fastscroll:2.0.1") {
         exclude(group = "androidx.recyclerview")

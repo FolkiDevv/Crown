@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only (app/build.gradle.kts adds this source set to the debug build type): the telemetry queue probe
+     (TelemetryProbeReceiver). DUMP: the adb shell holds it, no app can get it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="io.nekohasekai.sagernet.simple.telemetry.TelemetryProbeReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+        <receiver
+            android:name="io.nekohasekai.sagernet.simple.telemetry.TelemetryProbeBgReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:process=":bg" />
+    </application>
+</manifest>
