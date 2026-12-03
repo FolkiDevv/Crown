@@ -101,7 +101,7 @@ class TelemetryRouteFieldTest {
         assertEquals(values, TelemetryPath.entries.map { it.wire }.toSet())
         for (name in listOf("BatchHeader", "SyncRequest")) {
             val text = schema(name)
-            assertTrue("$name.route", Regex("\n        route:\n          \\\$ref: '#/components/schemas/SendRoute'\n").containsMatchIn(text))
+            assertTrue("$name.route", Regex("\n        route:\n          \\\$ref: '#/components/schemas/SendRoute'(\n|$)").containsMatchIn(text))
             // Optional: an older client without it stays valid.
             val required = Regex("required: \\[([^]]*)]").find(text)!!.groupValues[1]
             assertTrue("$name: route not required", "route" !in required.split(',').map { it.trim() })
