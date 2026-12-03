@@ -278,12 +278,13 @@ object TelemetryLogs {
     // ------------------------------------------------------------------------------------------------ the texts
 
     /**
-     * The cleaning of the bundle: [RepairReportExport.redactor] with the own subscriptions' servers named and the values
-     * of the secret settings (the keys the settings snapshot masks as `secret`, and the device name) masked too.
+     * The cleaning of the bundle: [RepairReportExport.redactor] with the own subscriptions' servers named, the other
+     * profiles' names as their server's label, and the values of the secret settings (the keys the settings snapshot
+     * masks as `secret`, and the device name) masked too.
      */
     private fun redactor(): ReportRedactor {
         val own = SagerDatabase.groupDao.allGroups().filter(Telemetry::isOwnSubscription).map { it.id }.toSet()
-        return RepairReportExport.redactor(own, secretSettings(), hidePorts = true)
+        return RepairReportExport.redactor(own, secretSettings(), hidePorts = true, hideNames = true)
     }
 
     /** The values of the secret settings, wherever they would show up in a log line. */

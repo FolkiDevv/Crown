@@ -99,12 +99,19 @@ object RepairReportExport {
     /**
      * [redactor] for the Пакет журнала (telemetry): the servers of the groups [ownGroups] (the own subscriptions) become
      * `<server:Имя>` by their profile's name ([ReportRedactor.namedLabel]); [extraSecrets] are masked too; [hidePorts]: the
-     * uncommon ports of the profiles as well ([ReportRedactor.portSecret]).
+     * uncommon ports of the profiles as well ([ReportRedactor.portSecret]); [hideNames]: the names of the other profiles
+     * (foreign, manual, Custom; an own one whose name cannot be its label) become their server's label in the text.
      */
-    internal fun redactor(ownGroups: Set<Long>, extraSecrets: Collection<String>, hidePorts: Boolean): ReportRedactor {
+    internal fun redactor(
+        ownGroups: Set<Long>,
+        extraSecrets: Collection<String>,
+        hidePorts: Boolean,
+        hideNames: Boolean = false,
+    ): ReportRedactor {
         val servers = LinkedHashSet<String>()
         val secrets = LinkedHashSet<String>(extraSecrets)
         val named = LinkedHashMap<String, String>()
+        val others = LinkedHashMap<String, String>()
         for (profile in SagerDatabase.proxyDao.getAll()) {
             val server = runCatching { profile.outbound.server }.getOrDefault("")
             val names = ReportRedactor.serverNames(server, profile.outboundJson)
@@ -120,11 +127,18 @@ object RepairReportExport {
                 val display = runCatching { profile.outbound.name }.getOrNull().orEmpty()
                 if (display.isNotBlank() && ReportRedactor.namedLabel(display, names) != null) {
                     for (name in names) named.putIfAbsent(name, display)
+                    continue
                 }
+            }
+            // A profile with a server of its own only: an autoselector or a chain has no label to give its name.
+            if (hideNames) {
+                val display = runCatching { profile.outbound.name }.getOrNull().orEmpty()
+                val name = names.firstOrNull()
+                if (display.isNotBlank() && name != null) others.putIfAbsent(display, name)
             }
         }
         val subscriptions = SagerDatabase.groupDao.allGroups().map { it.url }.filter { it.isNotBlank() }
-        return ReportRedactor(servers, subscriptions, secrets, named)
+        return ReportRedactor(servers, subscriptions, secrets, named, others)
     }
 
     /**

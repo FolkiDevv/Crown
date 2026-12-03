@@ -61,6 +61,8 @@ class LogBundlePrivacyTest {
         "visited-site-test", routedHost, "bank-routed-test",
         "own-panel-test", "foreign-subs-test", "own-vpn-test", "foreign-vpn-test", "$ownPort", "$foreignPort", "$manualPort",
         "$customPort", ownSniHost, "sni-own-test", "198 51 100 77",
+        // The names of the other profiles (spec «Свои и чужие серверы»: a foreign server only as {foreign}).
+        "Foreign A", "Custom X", "Manual WG",
     )
 
     /** As [TelemetryLogs] builds it through RepairReportExport.redactor(ownGroups, secretSettings). */
@@ -77,15 +79,23 @@ class LogBundlePrivacyTest {
         val servers = LinkedHashSet<String>()
         val values = LinkedHashSet<String>(listOf(webdavPassword))
         val named = LinkedHashMap<String, String>()
+        // hideNames: a profile that is not own (or whose name cannot be its label) gives its name to its server's label.
+        val others = LinkedHashMap<String, String>()
+        val displays = mapOf(foreignProfile to "Foreign A", manualProfile to "Manual WG", customConfig to "Custom X", ownSniProfile to "NL $ownIp")
         for ((server, json, own) in profiles) {
             val names = ReportRedactor.serverNames(server, json)
             servers += names
             values += ReportRedactor.secretValues(json)
             // hidePorts: every port of the profile JSON (443 and 1080 are common and stay).
             ReportRedactor.serverPorts(json).mapNotNull(ReportRedactor::portSecret).forEach { values += it }
-            if (own != null && ReportRedactor.namedLabel(own, names) != null) for (n in names) named.putIfAbsent(n, own)
+            if (own != null && ReportRedactor.namedLabel(own, names) != null) {
+                for (n in names) named.putIfAbsent(n, own)
+                continue
+            }
+            val display = displays[json]
+            if (display != null && names.isNotEmpty()) others.putIfAbsent(display, names.first())
         }
-        return ReportRedactor(servers, listOf(ownSub, foreignSub), values, named)
+        return ReportRedactor(servers, listOf(ownSub, foreignSub), values, named, others)
     }
 
     private val rawLog = listOf(
@@ -107,14 +117,15 @@ class LogBundlePrivacyTest {
         "2026/12/03 10:01:07 [Error] java.lang.IllegalStateException: fetch https://$crashUrlHost/path/to/thing?token=$ownToken failed",
         "2026/12/03 10:01:08 [Info] socks: $customJsonHost:$customPort auth $customJsonPassword",
         "2026/12/03 10:01:08 [Info] outbound/vless[NL]: tls handshake with $ownSniHost ($ownIp) failed",
+        "2026/12/03 10:01:09 [Info] selector: Foreign A failed, Manual WG failed, trying Custom X",
         "",
         "===== logcat (this app, last 2000 lines) =====",
         "12-03 10:01:09.000  1234  1250 W CrownRepair: dns lookup $ownHost -> $ownIp",
     ).joinToString("\n")
 
-    private val report = """{"steps":{"servers":{"note":"$ownHost:$ownPort timed out, $foreignHost answered"}},"subscription":"$ownSub"}"""
+    private val report = """{"steps":{"servers":{"note":"$ownHost:$ownPort timed out, $foreignHost answered, Custom X skipped"}},"subscription":"$ownSub"}"""
     private val config = """{"sing_box":{"outbounds":[{"type":"vless","server":"$ownHost","server_port":$ownPort,"uuid":"$ownUuid"},
-        {"type":"shadowsocks","server":"$foreignHost","password":"$foreignPassword"}],"dns":{"servers":[{"address":"https://$customJsonHost/dns-query"}]}}}"""
+        {"type":"shadowsocks","tag":"Foreign A","server":"$foreignHost","password":"$foreignPassword"}],"dns":{"servers":[{"address":"https://$customJsonHost/dns-query"}]}}}"""
 
     private fun files(zip: ByteArray): Map<String, String> {
         val out = LinkedHashMap<String, String>()
