@@ -126,6 +126,15 @@ class SettingsSnapshotTest {
         assertEquals("https" to "dns.example", SettingsSnapshot.addressParts("https://al%40ice:p%23ss@dns.example/q"))
         assertEquals("https" to "dns.example", SettingsSnapshot.addressParts("https://al ice:pa ss@dns.example/q"))
         assertEquals(null to "dns.example", SettingsSnapshot.addressParts("alice@dns.example"))
+        // A password with '@' and '/', '?' or '#'; a user name with '@'.
+        assertNull(SettingsSnapshot.addressParts("https://user:p@ss/x@dns.example/dns-query"))
+        assertNull(SettingsSnapshot.addressParts("https://user:p@ss?x@dns.example"))
+        assertNull(SettingsSnapshot.addressParts("https://user:p@ss#x@dns.example"))
+        assertNull(SettingsSnapshot.addressParts("https://me@mail.com:1234/abc@dns.example"))
+        assertNull(SettingsSnapshot.addressParts("https://tok?en/x@dns.example"))
+        // An '@' deeper in a path is not user info.
+        assertEquals("https" to "cdn.jsdelivr.net",
+            SettingsSnapshot.addressParts("https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/geoip.dat"))
         val built = build(input(mapOf(SettingsRegistry.REMOTE_DNS.key to "https://carol:se#cret@dns.example.org/dns-query")))
         assertEquals("""{"set":true}""", SettingsSnapshot.canonical(built.content.getJSONObject("settings").get(SettingsRegistry.REMOTE_DNS.key)))
         assertAbsent(built.canonical, "carol", "se#cret")
@@ -140,6 +149,11 @@ class SettingsSnapshotTest {
         assertEquals("""[{"host":"1.1.1.1"},{"host":"local"}]""", dns("1.1.1.1, local"))
         // A number after a URL path is part of it, not a host.
         assertEquals("""{"host":"dns.example","scheme":"https"}""", dns("https://dns.example/q/1,42"))
+        assertEquals("""[{"host":"1.1.1.1"},{"host":"2606:4700:4700::1111"}]""", dns("1.1.1.1, 2606:4700:4700::1111"))
+        // Commas inside user info never let a piece of it start a server.
+        assertEquals("""{"host":"dns.example","scheme":"https"}""", dns("https://user:pa,ss,wo,rd@dns.example"))
+        assertEquals("""{"host":"dns.example","scheme":"https"}""", dns("https://user:12,34,56@dns.example"))
+        assertEquals("""{"host":"dns.example","scheme":"https"}""", dns("https://u,s,er:pw@dns.example"))
     }
 
     @Test

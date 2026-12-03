@@ -160,6 +160,7 @@ object TelemetrySnapshot {
         }
     }
 
+    private val EMPTY_MAP = Regex("<map\\s*/>")
     private val ADVANCED = Regex("<boolean\\s+name=\"${SimpleUi.KEY_ADVANCED}\"\\s+value=\"(true|false)\"")
 
     /**
@@ -176,7 +177,7 @@ object TelemetrySnapshot {
         } else {
             val text = source.readText()
             // Half written: unknown, not "off".
-            if ("</map>" !in text) null else ADVANCED.find(text)?.groupValues?.get(1)?.toBoolean() ?: false
+            if ("</map>" !in text && !EMPTY_MAP.containsMatchIn(text)) null else ADVANCED.find(text)?.groupValues?.get(1)?.toBoolean() ?: false
         }
     } catch (e: Exception) {
         null

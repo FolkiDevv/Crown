@@ -257,12 +257,16 @@ object SettingsSnapshot {
      * of it as a host.
      */
     private fun dnsServers(text: String): List<String> {
+        // The app's DNS fields refuse user info: an '@' comes only from a restore or a remote change, and a comma
+        // inside it must never let a piece of a user name or password start a server. Such a value is one URL.
+        if ('@' in text) return listOf(text.trim()).filter { it.isNotEmpty() }
         val servers = ArrayList<String>()
         for (piece in text.split(',')) {
             val trimmed = piece.trim()
             val last = servers.lastOrNull()
-            val starts = last == null || SERVER.matches(trimmed) && (!mayHoldComma(last) || "://" in trimmed ||
-                PLAIN_IP.matches(trimmed) || trimmed.equals("local", true) || trimmed.equals("localhost", true))
+            val bareIpv6 = ':' in trimmed && Hosts.parseIpv6(trimmed) != null
+            val starts = last == null || (SERVER.matches(trimmed) || bareIpv6) && (!mayHoldComma(last) || "://" in trimmed ||
+                bareIpv6 || PLAIN_IP.matches(trimmed) || trimmed.equals("local", true) || trimmed.equals("localhost", true))
             if (starts) servers.add(trimmed) else servers[servers.size - 1] = "$last,$piece"
         }
         return servers.filter { it.isNotEmpty() }
@@ -271,7 +275,7 @@ object SettingsSnapshot {
     private val SERVER = Regex("^([a-zA-Z][a-zA-Z0-9+.-]{0,15}://)?(\\[[0-9a-fA-F:.]+]|[A-Za-z0-9.-]+)(:\\d{1,5})?(/[^@]*)?$")
     private val PLAIN_IP = Regex("^(\\d{1,3}(\\.\\d{1,3}){3}|\\[[0-9a-fA-F:.]+])(:\\d{1,5})?$")
 
-    private fun mayHoldComma(server: String) = server.substringAfter("://").any { it == '/' || it == '?' || it == '#' || it == '@' }
+    private fun mayHoldComma(server: String) = server.substringAfter("://").any { it == '/' || it == '?' || it == '#' }
 
     private val SCHEME = Regex("^[a-z][a-z0-9+.-]{0,15}$")
     private val HOST = Regex("^[a-z0-9._%:-]{1,253}$")
@@ -289,8 +293,14 @@ object SettingsSnapshot {
         }
         val end = rest.indexOfFirst { it == '/' || it == '?' || it == '#' || it == '\\' }
         var authority = if (end >= 0) rest.substring(0, end) else rest
-        // An '@' past the cut: a password with '/', '?' or '#' in it; what comes before is the user name, not a host.
-        if ('@' !in authority && rest.indexOf('@') > end && end >= 0) return null
+        // An '@' past the cut belongs to user info (a password with '/', '?' or '#', maybe with '@' too) when the cut
+        // authority already has one, the cut is not a '/', or no '/' comes before it; deeper in a path (jsDelivr's
+        // repo@version) it does not.
+        val at = if (end >= 0) rest.indexOf('@', end) else -1
+        if (at >= 0) {
+            val slash = rest.indexOf('/', end + 1)
+            if ('@' in authority || rest[end] != '/' || slash < 0 || at < slash) return null
+        }
         authority = authority.substring(authority.lastIndexOf('@') + 1)
         val host = when {
             authority.startsWith("[") -> {
