@@ -5,7 +5,6 @@ import io.nekohasekai.sagernet.database.DnsServerHistory
 import io.nekohasekai.sagernet.database.SettingsRegistry
 import io.nekohasekai.sagernet.database.SettingsRegistry.Setting
 import io.nekohasekai.sagernet.simple.ServiceRestore
-import io.nekohasekai.sagernet.simple.SimpleDefaults
 import io.nekohasekai.sagernet.simple.SimpleHooks
 import io.nekohasekai.sagernet.simple.control.ExternalControl
 import io.nekohasekai.sagernet.simple.home.AutoRecheck
@@ -31,6 +30,9 @@ enum class SnapshotMask {
 
     /** An address or URL (or a comma-separated list of them): only scheme and host, never user, port, path or query. */
     ADDRESS,
+
+    /** A DNS server list (comma-separated): [ADDRESS] for each server, at most 8. */
+    DNS,
 
     /** Free text: `{"set": true}`. */
     TEXT,
@@ -121,13 +123,13 @@ object SnapshotLabels {
             ROUTE_AUTO_UPDATE to send(),
             ROUTE_AUTO_UPDATE_LAST to skip(TIME),
             // dns
-            REMOTE_DNS to mask(SnapshotMask.ADDRESS, DnsServerHistory.REMOTE_PRESETS),
+            REMOTE_DNS to mask(SnapshotMask.DNS, DnsServerHistory.REMOTE_PRESETS),
             REMOTE_DNS_DISABLE_IPV6 to send(),
-            DIRECT_DNS to mask(SnapshotMask.ADDRESS, DnsServerHistory.DIRECT_PRESETS),
+            DIRECT_DNS to mask(SnapshotMask.DNS, DnsServerHistory.DIRECT_PRESETS),
             DIRECT_DNS_DISABLE_IPV6 to send(),
             REMOTE_DNS_HISTORY to skip("servers typed before, not in effect"),
             DIRECT_DNS_HISTORY to skip("servers typed before, not in effect"),
-            CORE_BOX_UNDERLYING_DNS to mask(SnapshotMask.ADDRESS, DnsServerHistory.DIRECT_PRESETS),
+            CORE_BOX_UNDERLYING_DNS to mask(SnapshotMask.DNS, DnsServerHistory.DIRECT_PRESETS),
             DNS_FINAL_OUT to send(),
             ENABLE_DNS_ROUTING to send(),
             FAKEDNS to send(),
@@ -306,7 +308,8 @@ object SnapshotLabels {
         Key.SERVICE_ERROR_GEO to skip(STATE),
         Key.SERVICE_ERROR_RULE_SETS to skip(STATE),
         Key.START_WITHOUT_RULE_SETS to skip(STATE),
-        Key.WEBDAV_SERVER to mask(SnapshotMask.ADDRESS, SnapshotType.STRING, ""),
+        // The WebDAV host is the user's own account (often named after them): only whether it is set.
+        Key.WEBDAV_SERVER to mask(SnapshotMask.TEXT, SnapshotType.STRING, ""),
         Key.WEBDAV_USERNAME to mask(SnapshotMask.SECRET, SnapshotType.STRING, ""),
         Key.WEBDAV_PASSWORD to mask(SnapshotMask.SECRET, SnapshotType.STRING, ""),
         Key.WEBDAV_PATH to mask(SnapshotMask.TEXT, SnapshotType.STRING, "Throne"),
@@ -333,12 +336,14 @@ object SnapshotLabels {
         TrafficModes.KEY_MANAGED_AUTO to skip("an id"),
         TrafficModes.KEY_MANAGED_AUTO_WHITELIST to skip("an id"),
         TrafficModes.KEY_MANAGED_COUNTRY to skip("an id"),
+        // TrafficModes.ensureSelector: <managed key> + "_tuning", the tuning version of each managed auto-selector.
+        TrafficModes.KEY_MANAGED_AUTO + "_tuning" to skip(STATE),
+        TrafficModes.KEY_MANAGED_AUTO_WHITELIST + "_tuning" to skip(STATE),
+        TrafficModes.KEY_MANAGED_COUNTRY + "_tuning" to skip(STATE),
         TrafficModes.KEY_COUNTRY_CHOICE to send(SnapshotType.STRING, null),
         RegimeStore.KEY_REGIME to skip("the network regime, sent by `regime_change`"),
         RegimeStore.KEY_NETWORK_SINCE to skip(STATE),
         AutoRecheck.KEY_LAST_AT to skip(TIME),
-        SimpleDefaults.KEY_APPLIED to skip(STATE),
-        SimpleDefaults.KEY_THEME_APPLIED to skip(STATE),
     )
 
     /** Key families Crown code keeps per group (`SubscriptionState`). */

@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.simple.telemetry
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.database.SettingsRegistry
 import io.nekohasekai.sagernet.database.preference.SettingsStore
+import io.nekohasekai.sagernet.outbound.link.Hosts
 import io.nekohasekai.sagernet.route.OutboundIds
 import io.nekohasekai.sagernet.route.RouteProfile
 import io.nekohasekai.sagernet.route.RouteRule
@@ -181,7 +182,8 @@ object SettingsSnapshot {
         // Defaults and built-in variants go as they are: they say nothing about the person.
         if (value == default || value is String && value in rule.builtin) return json(value)
         return when (mask) {
-            SnapshotMask.ADDRESS -> address(value as? String ?: "")
+            SnapshotMask.ADDRESS -> address(value as? String ?: "", list = false)
+            SnapshotMask.DNS -> address(value as? String ?: "", list = true)
             SnapshotMask.TEXT -> JSONObject().put("set", isSet(value))
             SnapshotMask.LIST -> JSONObject().put("set", isSet(value)).put("count", count(value))
             SnapshotMask.JSON -> ownJson(value as? String ?: "")
@@ -202,26 +204,54 @@ object SettingsSnapshot {
         else -> 0
     }
 
+    /**
+     * A sent value, bounded: settings meant to be sent are short enums, numbers and ids, so a longer text (typed, or
+     * restored from a crafted backup) shows only `{"set": true}`, and a list at most [MAX_LIST] such entries.
+     */
     private fun json(value: Any?): Any = when (value) {
         null -> JSONObject.NULL
-        is Collection<*> -> JSONArray().also { array -> value.forEach { array.put(it?.toString()) } }
+        is Collection<*> -> JSONArray().also { array ->
+            value.take(MAX_LIST).forEach { item -> array.put(item?.toString()?.takeIf { it.length <= MAX_TEXT } ?: LONG) }
+        }
         is Boolean, is Int, is Long -> value
-        else -> value.toString()
+        else -> value.toString().takeIf { it.length <= MAX_TEXT } ?: JSONObject().put("set", true)
     }
 
+    /** The longest sent text and the most entries of a sent list. */
+    const val MAX_TEXT = 64
+    const val MAX_LIST = 32
+    private const val LONG = "<long>"
+
+    /** The most servers of a DNS list shown. */
+    const val MAX_SERVERS = 8
+
     /**
-     * Only the scheme and host of each address of [text] (a comma-separated list counts as several): never the user,
-     * password, port, path, query or fragment. `{"set": true}` when no host can be told apart.
+     * Only the scheme and host of [text]: never the user, password, port, path, query or fragment; `{"set": true}`
+     * when no host can be told apart. A DNS [list] may name several servers separated by commas: a piece starts a new
+     * server only with a scheme, as an IP literal or as `localhost`, so a comma inside a URL never cuts it.
      */
     @JvmStatic
-    fun address(text: String): Any {
-        val parts = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    fun address(text: String, list: Boolean): Any {
+        val parts = if (list) dnsServers(text) else listOf(text.trim()).filter { it.isNotEmpty() }
         if (parts.isEmpty()) return JSONObject().put("set", false)
-        val shown = parts.map { part -> addressParts(part)?.let { (scheme, host) ->
+        val shown = parts.take(MAX_SERVERS).map { part -> addressParts(part)?.let { (scheme, host) ->
             JSONObject().apply { if (scheme != null) put("scheme", scheme); put("host", host) }
         } ?: JSONObject().put("set", true) }
         return if (shown.size == 1) shown[0] else JSONArray(shown)
     }
+
+    private fun dnsServers(text: String): List<String> {
+        val servers = ArrayList<String>()
+        for (piece in text.split(',')) {
+            val trimmed = piece.trim()
+            val starts = "://" in trimmed || trimmed == "localhost" || isIpLiteral(trimmed)
+            if (servers.isEmpty() || starts) servers.add(trimmed) else servers[servers.size - 1] += ",$piece"
+        }
+        return servers.filter { it.isNotEmpty() }
+    }
+
+    private fun isIpLiteral(text: String): Boolean =
+        Hosts.parseIpv4(text) != null || ':' in text && Hosts.parseIpv6(text.removePrefix("[").removeSuffix("]")) != null
 
     private val SCHEME = Regex("^[a-z][a-z0-9+.-]{0,15}$")
     private val HOST = Regex("^[a-z0-9._%:-]{1,253}$")
@@ -245,14 +275,20 @@ object SettingsSnapshot {
             else -> authority
         }.lowercase().removeSuffix(".")
         if (!HOST.matches(host)) return null
+        // A colon only in an IPv6 literal: "user:pass" or "host:port:x" is not a host.
+        if (':' in host && Hosts.parseIpv6(host.substringBefore('%')) == null) return null
         return scheme to host
     }
+
+    /** Own JSON longer than this is not parsed (only `set` and `large` are shown). */
+    const val MAX_JSON_CHARS = 64 * 1024
 
     /** The user's own JSON: whether it is set, and its top-level keys (sorted, at most [MAX_JSON_KEYS]). */
     @JvmStatic
     fun ownJson(text: String): JSONObject {
         val out = JSONObject().put("set", text.isNotBlank())
         if (text.isBlank()) return out
+        if (text.length > MAX_JSON_CHARS) return out.put("large", true)
         val parsed = try {
             JSONObject(text)
         } catch (e: Exception) {
@@ -286,13 +322,11 @@ object SettingsSnapshot {
     private val HWID_OPTIONS = setOf("hwid", "hwid_os", "hwid_os_version", "hwid_model")
 
     private fun group(group: Group): JSONObject {
-        val options = try {
+        val stored = try {
             JSONObject(group.optionsJson)
         } catch (e: Exception) {
             JSONObject()
         }
-        for (key in HWID_OPTIONS) options.remove(key)
-        if (options.has("user_agent")) options.put("user_agent", JSONObject().put("set", true))
         return JSONObject()
             .put("sub", group.sub)
             .put("archive", group.archive)
@@ -302,7 +336,31 @@ object SettingsSnapshot {
             .put("landing_proxy", group.landingProxy)
             .put("own_route", group.ownRoute)
             .put("import_sub_route", group.importSubRoute)
-            .put("options", options)
+            .put("options", groupOptions(stored))
+    }
+
+    private val COUNTRY_FILTER = Regex("^!?[A-Z]{2}(,!?[A-Z]{2}){0,49}$")
+    private val TYPE_ID = Regex("^[a-z0-9_-]{1,32}$")
+
+    /**
+     * A group's options without `hwid*`: switches and numbers as they are, the normalized country filter and protocol
+     * ids when they look like that, any other text (user agent, name filters) only `{"set": true}`.
+     */
+    private fun groupOptions(stored: JSONObject): JSONObject {
+        val out = JSONObject()
+        for (key in stored.keys().asSequence().toList()) {
+            if (key in HWID_OPTIONS) continue
+            val value = stored.opt(key)
+            out.put(key.take(MAX_KEY_CHARS), when {
+                value is Boolean || value is Int || value is Long -> value
+                key == "country_filter" && value is String && COUNTRY_FILTER.matches(value) -> value
+                key == "type_exclude" && value is JSONArray -> JSONArray().also { ids ->
+                    for (i in 0 until minOf(value.length(), MAX_LIST)) value.optString(i).takeIf { TYPE_ID.matches(it) }?.let(ids::put)
+                }
+                else -> JSONObject().put("set", true)
+            })
+        }
+        return out
     }
 
     private fun matcher(name: String, uses: (RouteRule) -> Boolean) = name to uses
@@ -324,6 +382,8 @@ object SettingsSnapshot {
         matcher("network") { it.network.isNotEmpty() || it.protocol.isNotEmpty() || it.network_type.isNotEmpty() },
         matcher("wifi") { it.wifi_ssid.isNotEmpty() || it.wifi_bssid.isNotEmpty() },
     )
+
+    private val ACTIONS = setOf("route-options", "reject", "hijack-dns", "sniff", "resolve")
 
     private fun outboundName(id: Long): String = when (id) {
         OutboundIds.PROXY -> "proxy"
@@ -348,9 +408,11 @@ object SettingsSnapshot {
             if (rule.remote) remote++
             val token = RuleType.ofId(rule.type).token
             types.put(token, types.optInt(token) + 1)
-            val action = when (val a = rule.action.ifEmpty { "route" }) {
-                "route" -> "route:" + outboundName(rule.outbound_id)
-                else -> a.take(32)
+            // Only the actions sing-box knows: anything else a crafted profile carries is "other".
+            val action = when (val a = rule.effectiveAction().ifEmpty { "route" }) {
+                "route", "bypass" -> a + ":" + outboundName(rule.outbound_id)
+                in ACTIONS -> a
+                else -> "other"
             }
             actions.put(action, actions.optInt(action) + 1)
             for ((name, uses) in MATCHERS) if (uses(rule)) matchers.put(name, matchers.optInt(name) + 1)

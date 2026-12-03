@@ -91,9 +91,68 @@ class SettingsSnapshotTest {
         // Spec scenario «Задан пароль WebDAV»: {"set": true}, no length, no hash.
         assertEquals("""{"set":true}""", SettingsSnapshot.canonical(settings.getJSONObject(Key.WEBDAV_PASSWORD)))
         assertEquals("""{"set":true}""", SettingsSnapshot.canonical(settings.getJSONObject(Key.WEBDAV_USERNAME)))
-        assertEquals("""{"host":"dav.private-host.example","scheme":"https"}""",
-            SettingsSnapshot.canonical(settings.getJSONObject(Key.WEBDAV_SERVER)))
-        assertAbsent(built.canonical, "Hunter2", "WebDAV-Secret", "alice", "DavUrlPass", "8443", "remote.php", "files")
+        // The WebDAV host is the user's own account: only whether it is set.
+        assertEquals("""{"set":true}""", SettingsSnapshot.canonical(settings.getJSONObject(Key.WEBDAV_SERVER)))
+        assertAbsent(built.canonical, "Hunter2", "WebDAV-Secret", "alice", "DavUrlPass", "8443", "remote.php", "files",
+            "private-host")
+    }
+
+    @Test
+    fun aCommaInsideAUrlNeverCutsIt() {
+        val built = build(input(mapOf(
+            SettingsRegistry.REMOTE_DNS.key to "https://dns.example.org/dns-query?a=1,secret_token",
+            SettingsRegistry.DIRECT_DNS.key to "https://dnsuser:p,ass@dns2.example.org/q",
+            SettingsRegistry.TEST_URL.key to "https://probe.example.com/files/alice,secret_folder",
+        )))
+        val settings = built.content.getJSONObject("settings")
+        assertEquals("""{"host":"dns.example.org","scheme":"https"}""",
+            SettingsSnapshot.canonical(settings.get(SettingsRegistry.REMOTE_DNS.key)))
+        assertEquals("""{"host":"dns2.example.org","scheme":"https"}""",
+            SettingsSnapshot.canonical(settings.get(SettingsRegistry.DIRECT_DNS.key)))
+        assertEquals("""{"host":"probe.example.com","scheme":"https"}""",
+            SettingsSnapshot.canonical(settings.get(SettingsRegistry.TEST_URL.key)))
+        assertAbsent(built.canonical, "secret_token", "dnsuser", "ass@", "secret_folder", "alice")
+    }
+
+    @Test
+    fun textWithColonsIsNotAHost() {
+        assertNull(SettingsSnapshot.addressParts("socks:user:pass"))
+        assertNull(SettingsSnapshot.addressParts("urn:secret:token"))
+        assertNull(SettingsSnapshot.addressParts("host.example:8443:extra"))
+        assertEquals(null to "2001:db8::1", SettingsSnapshot.addressParts("2001:db8::1"))
+        assertEquals(null to "1.1.1.1", SettingsSnapshot.addressParts("1.1.1.1:53"))
+    }
+
+    @Test
+    fun longSentTextIsOnlySetAndRouteActionsAreKnown() {
+        val smuggled = "SmuggledText" + "x".repeat(200)
+        val built = build(input(
+            mapOf(
+                SettingsRegistry.UTLS_FINGERPRINT.key to smuggled,
+                SettingsRegistry.SERVICE_CHECK_DISABLED.key to org.json.JSONArray((1..500).map { "id$it" }).toString(),
+            ),
+            route = RouteProfile().apply {
+                rules = MutableList(300) { i -> RouteRule().apply { action = "CraftedAction$i" } }
+            },
+            source = "user",
+        ))
+        val settings = built.content.getJSONObject("settings")
+        assertEquals("""{"set":true}""", SettingsSnapshot.canonical(settings.get(SettingsRegistry.UTLS_FINGERPRINT.key)))
+        assertEquals(SettingsSnapshot.MAX_LIST, settings.getJSONArray(SettingsRegistry.SERVICE_CHECK_DISABLED.key).length())
+        assertEquals("""{"other":300}""", SettingsSnapshot.canonical(built.content.getJSONObject("route").get("actions")))
+        assertAbsent(built.canonical, "SmuggledText", "CraftedAction")
+    }
+
+    @Test
+    fun groupOptionsKeepOnlySwitchesAndNormalizedValues() {
+        val group = SettingsSnapshot.ownGroups(listOf(ownGroup), domains, { it.url }) { _, sub ->
+            SettingsSnapshot.Group(sub, false, false, false, false, false, false, false,
+                """{"name_filter":"MyPrivateFilter","name_exclude":"Other","country_filter":"NL,!RU","type_exclude":["vless","Bad Id!"],"url_test":true,"update_interval":60}""")
+        }
+        val options = build(SettingsSnapshot.Input(emptyMap(), group, null, null, { false }, null, null))
+            .content.getJSONArray("groups").getJSONObject(0).getJSONObject("options")
+        assertEquals("""{"country_filter":"NL,!RU","name_exclude":{"set":true},"name_filter":{"set":true},""" +
+            """"type_exclude":["vless"],"update_interval":60,"url_test":true}""", SettingsSnapshot.canonical(options))
     }
 
     @Test
@@ -242,12 +301,15 @@ class SettingsSnapshotTest {
     @Test
     fun aHugeOwnJsonIsBounded() {
         val json = JSONObject()
-        for (i in 1..5000) json.put("${i}_${"k".repeat(100)}", "203.0.113.$i")
+        for (i in 1..400) json.put("${i}_${"k".repeat(100)}", "203.0.113.$i")
         val built = build(input(mapOf(SettingsRegistry.DNS_OBJECT.key to json.toString())))
         val shown = built.content.getJSONObject("settings").getJSONObject(SettingsRegistry.DNS_OBJECT.key)
         assertEquals(SettingsSnapshot.MAX_JSON_KEYS, shown.getJSONArray("keys").length())
         assertTrue(shown.getJSONArray("keys").getString(0).length <= SettingsSnapshot.MAX_KEY_CHARS)
         assertAbsent(built.canonical, "203.0.113")
+        // Larger than 64 KiB of text: not even parsed.
+        val huge = "{\"servers\":\"" + "x".repeat(SettingsSnapshot.MAX_JSON_CHARS) + "\"}"
+        assertEquals("""{"large":true,"set":true}""", SettingsSnapshot.canonical(SettingsSnapshot.ownJson(huge)))
     }
 
     @Test

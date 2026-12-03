@@ -32,7 +32,8 @@ object TelemetrySnapshot {
         if (!Telemetry.configured) return null
         return try {
             // Telemetry off: do not read the settings for nothing.
-            if (TelemetryQueue.withStore { it.enabled() } != true) return SnapshotQueue.Outcome.OFF
+            val enabled = TelemetryQueue.withStore { it.enabled() } ?: return null
+            if (!enabled) return SnapshotQueue.Outcome.OFF
             val built = SettingsSnapshot.build(gather())
             if (built == null) {
                 Log.w(TelemetryQueue.TAG, "settings snapshot over the size limit ($reason)")
@@ -92,8 +93,8 @@ object TelemetrySnapshot {
                 archive = group.archive,
                 skipAutoUpdate = group.skipAutoUpdate,
                 autoClearUnavailable = group.autoClearUnavailable,
-                frontProxy = group.frontProxyId >= 0,
-                landingProxy = group.landingProxyId >= 0,
+                frontProxy = group.frontProxyId > 0,
+                landingProxy = group.landingProxyId > 0,
                 ownRoute = group.routeId > 0,
                 importSubRoute = group.importSubRoute,
                 optionsJson = group.subOptions.toJsonString(),
@@ -107,7 +108,8 @@ object TelemetrySnapshot {
         val selected = when {
             profile == null -> null
             profile.id in autos -> SettingsSnapshot.Selected.Auto
-            own(byId[profile.groupId]) -> SettingsSnapshot.Selected.Own(profile.displayName())
+            // Its name, never displayName(): an unnamed server would show its address and port.
+            own(byId[profile.groupId]) -> SettingsSnapshot.Selected.Own(profile.outbound.name.ifBlank { profile.displayType() })
             else -> SettingsSnapshot.Selected.Foreign
         }
 
@@ -135,9 +137,10 @@ object TelemetrySnapshot {
     private fun routeSource(profile: RouteProfile, managed: Set<Long>, groups: Map<Long, ProxyGroup>): String {
         val domains = Telemetry.config.domains
         return when {
-            profile.id in managed -> "builtin"
+            // A managed id restored from a backup must not make a profile of another origin "builtin".
+            profile.id in managed && !profile.is_raw && !profile.is_remote && profile.source_gid <= 0 -> "builtin"
             profile.is_raw -> "raw"
-            profile.source_gid >= 0 -> {
+            profile.source_gid > 0 -> {
                 val group = groups[profile.source_gid]
                 if (group != null && group.isSubscription && OwnSubscriptions.isOwn(group.url, domains)) "own" else "foreign"
             }
