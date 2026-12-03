@@ -131,6 +131,12 @@ class TelemetryStore(private val sql: TelemetrySql) {
         sql.query("SELECT `key`, `value` FROM `state` LIMIT 0") { }
     }
 
+    /** Our schema and `PRAGMA quick_check` says "ok"; throws or returns false for a damaged file. */
+    fun healthy(): Boolean {
+        check()
+        return sql.query("PRAGMA quick_check(1)") { it.string(0) }.firstOrNull() == "ok"
+    }
+
     // ------------------------------------------------------------------------------------------------ queue
 
     /**

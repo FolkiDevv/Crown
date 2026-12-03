@@ -17,8 +17,12 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.SagerNet
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The telemetry queue on the device (design D3, D5, ADR 0004; spec «Очередь телеметрии»): `telemetry.db` in WAL mode,
@@ -48,10 +52,6 @@ object TelemetryQueue {
         Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "crown-telemetry").apply { isDaemon = true } }
     }
 
-    private val lock = Any()
-    private var helper: SupportSQLiteOpenHelper? = null
-    private var store: TelemetryStore? = null
-    private var failedAt = 0L
 
     /** `ui`, `bg`, `watch`, or null for another process (none writes). */
     @JvmStatic
@@ -175,28 +175,34 @@ object TelemetryQueue {
 
     // ------------------------------------------------------------------------------------------------ database
 
+    /** The file lock and generation shared with the other process (TelemetryDb): next to the event files, no backup. */
+    private const val LOCK_FILE = "telemetry.db.lock"
+
+    private val db: TelemetryDb by lazy {
+        TelemetryDb(
+            ops = AndroidFileOps,
+            lock = FileProcessLock(File(SagerNet.application.noBackupFilesDir, LOCK_FILE)),
+            // A new file says "off": the flag is set again at once, before either process writes into it.
+            onRecreated = { TelemetrySwitch.reconcileNow("re-created") },
+            log = { message, error -> if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error) },
+            clock = SystemClock::elapsedRealtime,
+            reopenAfterMs = REOPEN_AFTER_MS,
+        )
+    }
+
     /**
-     * Runs [block] on the store; null when the queue cannot be used now. A corruption found on the way re-creates the
-     * file silently and runs [block] once more. Never throws.
+     * Runs [block] on the store; null when the queue cannot be used now. A damaged file is re-created silently (see
+     * [TelemetryDb] for how the two processes agree on it) and [block] runs once more. Never throws. Off the main thread.
      */
     @JvmStatic
     fun <T> withStore(block: (TelemetryStore) -> T): T? {
         if (!writer) return null
-        for (attempt in 0..1) {
-            val current = open() ?: return null
-            try {
-                return block(current)
-            } catch (e: Throwable) {
-                if (attempt == 0 && damaged(e)) {
-                    Log.w(TAG, "telemetry.db damaged", e)
-                    recreate()
-                } else {
-                    Log.w(TAG, "telemetry write failed", e)
-                    return null
-                }
-            }
+        return try {
+            db.withStore(block)
+        } catch (e: Throwable) {
+            Log.w(TAG, "telemetry queue failed", e)
+            null
         }
-        return null
     }
 
     /**
@@ -212,48 +218,34 @@ object TelemetryQueue {
             e !is SQLiteAccessPermException && e !is SQLiteOutOfMemoryException
     }
 
-    private fun open(): TelemetryStore? = synchronized(lock) {
-        store?.let { return it }
-        if (failedAt != 0L && SystemClock.elapsedRealtime() - failedAt < REOPEN_AFTER_MS) return null
-        for (attempt in 0..1) {
-            val opened = newHelper()
+    private object AndroidFileOps : TelemetryFileOps {
+        override fun open(): TelemetryHandle {
+            val corruption = AtomicBoolean(false)
+            val helper = newHelper(corruption)
             try {
-                val db = opened.writableDatabase
+                val opened = TelemetryStore(SupportSql(helper.writableDatabase))
                 // A file of our version but not our tables (another schema under the name) fails here, not later.
-                TelemetryStore(SupportSql(db)).check()
-                helper = opened
-                failedAt = 0L
-                return TelemetryStore(SupportSql(db)).also { store = it }
-            } catch (e: Throwable) {
-                runCatching { opened.close() }
-                // Android re-creates a file damaged at its header itself (assumptions.md 3); this is the rest.
-                if (attempt == 0 && damaged(e)) {
-                    Log.w(TAG, "telemetry.db damaged on open", e)
-                    deleteFiles()
-                } else {
-                    Log.w(TAG, "telemetry.db not opened", e)
-                    break
+                opened.check()
+                return object : TelemetryHandle {
+                    override val store = opened
+                    override fun takeCorruption() = corruption.getAndSet(false)
+                    override fun close() = helper.close()
                 }
+            } catch (e: Throwable) {
+                runCatching { helper.close() }
+                throw e
             }
         }
-        failedAt = SystemClock.elapsedRealtime()
-        null
+
+        override fun delete() {
+            val deleted = SagerNet.application.deleteDatabase(DB_NAME)
+            Log.w(TAG, "telemetry.db deleted for re-creation ($deleted)")
+        }
+
+        override fun damaged(e: Throwable): Boolean = TelemetryQueue.damaged(e)
     }
 
-    /** Closes and deletes a corrupt `telemetry.db` (with its WAL); the next use creates it again. */
-    private fun recreate() = synchronized(lock) {
-        runCatching { helper?.close() }
-        helper = null
-        store = null
-        deleteFiles()
-    }
-
-    private fun deleteFiles() {
-        val deleted = SagerNet.application.deleteDatabase(DB_NAME)
-        Log.w(TAG, "telemetry.db re-created (deleted: $deleted)")
-    }
-
-    private fun newHelper(): SupportSQLiteOpenHelper {
+    private fun newHelper(corruption: AtomicBoolean): SupportSQLiteOpenHelper {
         val callback = object : SupportSQLiteOpenHelper.Callback(TelemetryStore.VERSION) {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 TelemetryStore(SupportSql(db)).create()
@@ -270,9 +262,14 @@ object TelemetryQueue {
                 onCreate(db)
             }
 
+            /**
+             * Not the default, which closes the database inside the running transaction and deletes the file BY PATH
+             * (possibly a healthy file another process just made). Only noted here: the error still reaches the caller,
+             * the transaction ends normally, and TelemetryDb decides at the path under the process lock.
+             */
             override fun onCorruption(db: SupportSQLiteDatabase) {
-                Log.w(TAG, "telemetry.db corrupt: deleted by SQLite's handler, created again")
-                super.onCorruption(db)
+                corruption.set(true)
+                Log.w(TAG, "telemetry.db corruption reported by SQLite")
             }
         }
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(SagerNet.application)
@@ -282,6 +279,54 @@ object TelemetryQueue {
         return FrameworkSQLiteOpenHelperFactory().create(configuration).apply {
             // Both processes use the file: readers in either one run while the other writes.
             setWriteAheadLoggingEnabled(true)
+        }
+    }
+
+    /**
+     * [TelemetryProcessLock] as an fcntl lock on [file] (FileChannel.lock, which blocks across processes) with the
+     * generation in its first 8 bytes. One channel for the life of the process: closing any descriptor of a file drops
+     * all of the process's fcntl locks on it, so the generation is read through the same channel.
+     */
+    private class FileProcessLock(private val file: File) : TelemetryProcessLock {
+        private val channel: FileChannel by lazy {
+            file.parentFile?.mkdirs()
+            RandomAccessFile(file, "rw").channel
+        }
+
+        override fun <T> shared(block: () -> T): T {
+            val held = channel.lock(0L, Long.MAX_VALUE, true)
+            try {
+                return block()
+            } finally {
+                runCatching { held.release() }
+            }
+        }
+
+        override fun <T> exclusive(block: () -> T): T {
+            val held = channel.lock(0L, Long.MAX_VALUE, false)
+            try {
+                return block()
+            } finally {
+                runCatching { held.release() }
+            }
+        }
+
+        override fun generation(): Long {
+            val buffer = ByteBuffer.allocate(8)
+            var read = 0
+            while (buffer.hasRemaining()) {
+                val n = channel.read(buffer, read.toLong())
+                if (n <= 0) break
+                read += n
+            }
+            return if (read == 8) buffer.getLong(0) else 0L
+        }
+
+        override fun bump() {
+            val buffer = ByteBuffer.allocate(8).putLong(0, generation() + 1)
+            var written = 0
+            while (buffer.hasRemaining()) written += channel.write(buffer, written.toLong())
+            channel.force(false)
         }
     }
 }
