@@ -286,25 +286,75 @@ class TelemetryContractTest {
 
     @Test
     fun aPacketStaysWellUnderTheBackendCeilings() {
-        // Contract: 256 KiB gzipped, 1 MiB uncompressed; the client keeps to 192 KiB and 960 KiB.
-        assertTrue(TelemetryProtocol.MAX_GZIP_BYTES <= 256 * 1024 * 3 / 4)
+        // Contract: 256 KiB gzipped, 1 MiB uncompressed, and the body within 10 s (503 `overloaded` otherwise).
+        // The client keeps to 64 KiB gzipped (10 s at ~6.4 KiB/s) and 960 KiB of JSON.
+        assertTrue(TelemetryProtocol.MAX_GZIP_BYTES <= 64 * 1024)
         assertTrue(TelemetryProtocol.MAX_BYTES <= 1024 * 1024 - 64 * 1024)
         assertTrue(openapi.contains("256 КиБ сжатого и 1 МиБ распакованного"))
-        // Events that do not compress (random hex): 960 KiB of them would gzip to about 500 KiB, so the packet is halved.
-        val random = java.util.Random(7)
-        val rows = (1L..200L).map { seq ->
-            val pad = buildString { repeat(4000) { append("%x".format(random.nextInt(16))) } }
-            QueueRow(seq, "%032x".format(seq), 1, 1, 1, 1, JSONObject().put("id", "%032x".format(seq)).put("type", "t").put("pad", pad).toString(), 4000)
-        }
-        val packet = TelemetryProtocol.packet(header(), rows)!!
+        assertTrue(openapi.contains("тело не пришло за 10 с"))
+        // Events that do not compress (random hex): 800 KiB of them would gzip to about 440 KiB, so the packet is halved.
+        val packet = TelemetryProtocol.packet(header(), randomRows(200, 4000))!!
         assertTrue("gzip ${packet.gzip.size}", packet.gzip.size <= TelemetryProtocol.MAX_GZIP_BYTES)
         assertTrue(packet.bytes.size <= TelemetryProtocol.MAX_BYTES)
-        assertTrue("halved: ${packet.seqs.size}", packet.seqs.size in 30..120)
+        assertTrue("halved: ${packet.seqs.size}", packet.seqs.size in 10..40)
         assertEquals((1L..packet.seqs.size).toList(), packet.seqs)
         // What goes out is the gzip of exactly the JSON, with exactly those events.
         val unzipped = java.util.zip.GZIPInputStream(packet.gzip.inputStream()).use { it.readBytes() }
         assertTrue(unzipped.contentEquals(packet.bytes))
         assertEquals(packet.seqs.size, JSONObject(String(packet.bytes, Charsets.UTF_8)).getJSONArray("events").length())
+        // One event whose gzip alone is over the cap still goes, alone (it is never dropped for it).
+        val single = TelemetryProtocol.packet(header(), randomRows(3, 140_000))!!
+        assertEquals(listOf(1L), single.seqs)
+        assertTrue(single.gzip.size > TelemetryProtocol.MAX_GZIP_BYTES)
+    }
+
+    private fun randomRows(n: Int, hexChars: Int): List<QueueRow> {
+        val random = java.util.Random(7)
+        return (1L..n.toLong()).map { seq ->
+            val pad = buildString { repeat(hexChars) { append("%x".format(random.nextInt(16))) } }
+            QueueRow(seq, "%032x".format(seq), 1, 1, 1, 1, JSONObject().put("id", "%032x".format(seq)).put("type", "t").put("pad", pad).toString(), hexChars)
+        }
+    }
+
+    @Test
+    fun theSyncBodyIsGzipAsTheContractRequires() {
+        // crown-telemetry feat/telemetry-b3 4f1f8b9c: `/v1/sync` takes only a gzip body (`Content-Encoding: gzip`).
+        val sync = openapi.substring(openapi.indexOf("\n  /v1/sync:"), openapi.indexOf("\n  /v1/logs:"))
+        assertTrue(Regex("name: Content-Encoding\\s+in: header\\s+required: true\\s+schema:\\s+type: string\\s+const: gzip").containsMatchIn(sync))
+        val reference = JSONObject(fixture("sync.request.json"))
+        val pair = reference.getJSONArray("identities").getJSONObject(0)
+        val identities = listOf(TelemetryIdentity(pair.getString("sub"), pair.getString("hwid")))
+        val body = TelemetryProtocol.syncBody(identities, reference.getLong("vc"), reference.getLong("last_n"))
+        val unzipped = java.util.zip.GZIPInputStream(body.inputStream()).use { it.readBytes() }
+        assertJson(reference.toString(), JSONObject(String(unzipped, Charsets.UTF_8)))
+        // 16 pairs (the most a request carries) stay far under the 16 KiB limit, compressed and not.
+        val many = (1..20).map { TelemetryIdentity("%064x".format(it), "HWID%012d".format(it)) }
+        val plain = TelemetryProtocol.syncRequest(many, 1, 0)
+        assertEquals(16, JSONObject(String(plain, Charsets.UTF_8)).getJSONArray("identities").length())
+        assertTrue(plain.size < 4 * 1024)
+        assertTrue(TelemetryProtocol.syncBody(many, 1, 0).size < 4 * 1024)
+    }
+
+    @Test
+    fun onlyPairsTheContractAcceptsAreSent() {
+        val good = TelemetryIdentity("a".repeat(64), "TESTHWID00000001")
+        // A HWID the user typed (a space, an underscore, too short) or a malformed sub would get the whole packet refused.
+        val bad = listOf(
+            TelemetryIdentity("b".repeat(64), "my phone 1"),
+            TelemetryIdentity("c".repeat(64), "my_phone_01"),
+            TelemetryIdentity("d".repeat(64), "short"),
+            TelemetryIdentity("E".repeat(64), "TESTHWID00000002"),
+        )
+        assertEquals(listOf(good), TelemetryProtocol.sendable(bad + good + good))
+        assertTrue(TelemetryProtocol.sendable(bad).isEmpty())
+        // The contract's own patterns.
+        assertTrue(openapi.contains("pattern: '^[0-9a-f]{64}\$'"))
+        assertTrue(openapi.contains("pattern: '^[a-zA-Z0-9=-]{10,64}\$'"))
+        // Header and stored pairs go through the same filter.
+        val header = TelemetryProtocol.Header(bad + good, 1, "1", "c", 36, "m", "p", "x86_64", 1, 1, 1).json()
+        assertEquals(1, header.getJSONArray("identities").length())
+        val stored = TelemetryProtocol.identitiesJson(bad + good).toString()
+        assertEquals(listOf(good), TelemetryProtocol.parsePairs(stored))
     }
 
     private fun header() = TelemetryProtocol.Header(

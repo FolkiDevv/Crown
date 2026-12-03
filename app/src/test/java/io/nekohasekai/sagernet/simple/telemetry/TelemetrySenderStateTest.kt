@@ -129,6 +129,21 @@ class TelemetrySenderStateTest {
         assertEquals("%032x".format(11), store.get(SnapshotQueue.KEY_ID))
     }
 
+    @Test
+    fun queueDroppedTakesOffOnlyWhatItReports() {
+        store.insert(event(1), now(t0))
+        store.insert(event(2), now(t0))
+        store.remove(listOf(store.oldest(1).single().seq), rejected = true)
+        val reported = store.dropped()
+        assertEquals(1L, reported.rejected)
+        // A drop after the counters were read (the insert of `queue_dropped` itself filling the queue) stays counted.
+        store.remove(listOf(store.oldest(1).single().seq), rejected = true)
+        store.subtractDropped(reported)
+        assertEquals(1L, store.dropped().rejected)
+        store.subtractDropped(store.dropped())
+        assertFalse(store.dropped().any)
+    }
+
     // ------------------------------------------------------------------------------------------------ farewell
 
     private fun goOff(t: Long = t0 + 1000): TelemetryTransition = store.reconcile(false, null, t)

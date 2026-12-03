@@ -19,6 +19,7 @@ import androidx.work.multiprocess.RemoteCoroutineWorker
 import androidx.work.multiprocess.RemoteListenableWorker
 import androidx.work.multiprocess.RemoteWorkManager
 import androidx.work.multiprocess.RemoteWorkerService
+import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.SagerNet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -167,6 +168,10 @@ object TelemetryWork {
         val state = TelemetryQueue.withStore { store ->
             // A farewell that could not finish in 7 days (no network all along) ends here, without sending.
             val expired = SenderState.farewellPending(store) && SenderState.farewellExpired(store, now) && SenderState.endFarewell(store)
+            // This version's name and core, for its queued events if an update comes before they are sent.
+            if (store.enabled()) {
+                SenderState.rememberVersion(store, BuildConfig.VERSION_CODE.toLong(), BuildConfig.VERSION_NAME, TelemetrySender.coreRef())
+            }
             Triple(store.enabled(), SenderState.farewellPending(store), expired)
         } ?: return
         if (state.third) {
@@ -182,11 +187,13 @@ object TelemetryWork {
 
     /**
      * An event was just queued in [store] (inside the queue's lock): whether [QUEUE_TRIGGER] events are waiting and no
-     * such trigger fired from this process within a minute. The caller sends ([sendNow]) after the lock is released.
+     * such trigger fired from this process within a minute, and no `Retry-After` holds sending. The caller sends
+     * ([sendNow]) after the lock is released.
      */
     @JvmStatic
     fun queueTrigger(store: TelemetryStore): Boolean {
         if (store.size().first < QUEUE_TRIGGER) return false
+        if (SenderState.mustWait(store, System.currentTimeMillis())) return false
         val now = android.os.SystemClock.elapsedRealtime()
         val last = lastCountTrigger.get()
         if (last != 0L && now - last < SenderState.FOREGROUND_GAP_MS) return false

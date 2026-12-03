@@ -307,7 +307,15 @@ class TelemetryStore(private val sql: TelemetrySql) {
         return TelemetryDropped(count(KEY_DROPPED_AGE), count(KEY_DROPPED_OVERFLOW), count(KEY_DROPPED_REJECTED))
     }
 
-    /** Reads and zeroes the dropped counters (C6: in the transaction that queues `queue_dropped`). */
+    /** Takes [reported] (a `queue_dropped` event now queued) off the dropped counters; later drops stay counted. */
+    fun subtractDropped(reported: TelemetryDropped) = sql.transaction {
+        val now = dropped()
+        put(KEY_DROPPED_AGE, (now.age - reported.age).takeIf { it > 0 }?.toString())
+        put(KEY_DROPPED_OVERFLOW, (now.overflow - reported.overflow).takeIf { it > 0 }?.toString())
+        put(KEY_DROPPED_REJECTED, (now.rejected - reported.rejected).takeIf { it > 0 }?.toString())
+    }
+
+    /** Reads and zeroes the dropped counters (the end of a farewell). */
     fun takeDropped(): TelemetryDropped = sql.transaction {
         val dropped = dropped()
         put(KEY_DROPPED_AGE, null)

@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.simple.FocusShapes
 import io.nekohasekai.sagernet.simple.focusRing
@@ -41,19 +45,23 @@ import kotlinx.coroutines.withContext
 /**
  * The status of telemetry, read from `telemetry.db` (spec «Статус телеметрии в простом интерфейсе»): null while it is
  * not shown (no backend address in the build, or neither an own subscription nor a farewell). Re-read every few
- * seconds while composed, off the main thread.
+ * seconds while the screen is started, off the main thread; a read that fails keeps the last value.
  */
 @Composable
-fun rememberTelemetryStatus(active: Boolean): State<SenderStatus?> = produceState<SenderStatus?>(null, active) {
-    if (!active || !Telemetry.configured) {
-        value = null
-        return@produceState
-    }
-    while (true) {
-        value = withContext(Dispatchers.IO) {
-            TelemetryQueue.withStore { store -> SenderState.status(store).takeIf { it.enabled || it.farewell } }
+fun rememberTelemetryStatus(active: Boolean): State<SenderStatus?> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return produceState<SenderStatus?>(null, active, lifecycle) {
+        if (!active || !Telemetry.configured) {
+            value = null
+            return@produceState
         }
-        delay(5_000)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val read = withContext(Dispatchers.IO) { TelemetryQueue.withStore { store -> SenderState.status(store) } }
+                if (read != null) value = read.takeIf { it.enabled || it.farewell }
+                delay(5_000)
+            }
+        }
     }
 }
 
@@ -85,6 +93,8 @@ fun TelemetryStatusScreen(status: SenderStatus?, onBack: () -> Unit, modifier: M
     val context = LocalContext.current
     Scaffold(
         modifier = modifier,
+        // The navigation suite around it already keeps clear of the system bars (as SectionScaffold).
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.simple_telemetry_title)) },

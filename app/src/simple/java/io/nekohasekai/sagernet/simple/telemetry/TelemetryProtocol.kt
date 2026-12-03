@@ -17,13 +17,21 @@ object TelemetryProtocol {
 
     /**
      * A packet: at most 500 events (spec «Конверт пакета и события»), and kept well under the backend's body ceilings
-     * of 1 MiB uncompressed and 256 KiB gzipped (contract `/v1/events`): at most 960 KiB of JSON and 192 KiB gzipped,
-     * a margin of 64 KiB (one whole event) and of a quarter. A packet whose gzip is over [MAX_GZIP_BYTES] (JSON that
-     * compresses badly) is halved until it fits.
+     * of 1 MiB uncompressed and 256 KiB gzipped (contract `/v1/events`): at most 960 KiB of JSON (a margin of one whole
+     * event) and 64 KiB gzipped. The gzip cap also keeps a packet within the backend's time limit on the body (503 when
+     * it has not come in 10 s): 64 KiB in 10 s needs about 6.4 KiB/s (≈ 52 kbit/s), so a slow mobile link still moves
+     * the queue. A packet whose gzip is over [MAX_GZIP_BYTES] is halved until it fits; a single event always goes
+     * (≤ 64 KiB as JSON, far under every ceiling).
      */
     const val MAX_EVENTS = 500
     const val MAX_BYTES = 960 * 1024
-    const val MAX_GZIP_BYTES = 192 * 1024
+    const val MAX_GZIP_BYTES = 64 * 1024
+
+    /** Identity pairs per request (contract `BatchHeader.identities`, `SyncRequest.identities`: `maxItems: 16`). */
+    const val MAX_IDENTITIES = 16
+
+    private val SUB = Regex("^[0-9a-f]{64}$")
+    private val HWID = Regex("^[a-zA-Z0-9=-]{10,64}$")
 
     /** An error answer is read up to this much (its body is a tiny JSON); a 200 of `/v1/sync` up to [MAX_SYNC_BYTES]. */
     const val MAX_ERROR_BYTES = 4 * 1024
@@ -64,10 +72,19 @@ object TelemetryProtocol {
             .put("boot", boot)
     }
 
+    /**
+     * The pairs a request may carry (contract `Identity`): `sub` 64 lowercase hex, `hwid` `[a-zA-Z0-9=-]{10,64}`, no
+     * repeats, at most [MAX_IDENTITIES]. A pair outside the contract (a HWID the user typed, such as `my phone`) would
+     * make the backend refuse the whole packet (400), which deletes the events: it is left out instead.
+     */
+    @JvmStatic
+    fun sendable(identities: List<TelemetryIdentity>): List<TelemetryIdentity> =
+        identities.filter { SUB.matches(it.sub) && HWID.matches(it.hwid) }.distinct().take(MAX_IDENTITIES)
+
     @JvmStatic
     fun identitiesJson(identities: List<TelemetryIdentity>): JSONArray {
         val array = JSONArray()
-        for (identity in identities) array.put(JSONObject().put("sub", identity.sub).put("hwid", identity.hwid))
+        for (identity in sendable(identities)) array.put(JSONObject().put("sub", identity.sub).put("hwid", identity.hwid))
         return array
     }
 
@@ -82,7 +99,7 @@ object TelemetryProtocol {
                 val sub = item.optString("sub")
                 val hwid = item.optString("hwid")
                 if (sub.isEmpty() || hwid.isEmpty()) null else TelemetryIdentity(sub, hwid)
-            }.take(16)
+            }.let(::sendable)
         } catch (e: Exception) {
             emptyList()
         }
@@ -95,7 +112,7 @@ object TelemetryProtocol {
      * The packet of the oldest events of one app version from [rows] (oldest first, all of the same `vc` as the
      * header): as many as fit [MAX_EVENTS], [MAX_BYTES] of JSON and [MAX_GZIP_BYTES] gzipped. An event whose body does
      * not parse is left out and its `seq` returned in [broken] (the caller drops it as rejected). Null when nothing fits
-     * (no rows, or a single event over a limit).
+     * (no rows, or a single event over [MAX_BYTES] with the header).
      */
     @JvmStatic
     fun packet(header: Header, rows: List<QueueRow>, broken: MutableList<Long> = mutableListOf()): Packet? {
@@ -123,7 +140,7 @@ object TelemetryProtocol {
         while (count > 0) {
             val bytes = header.json().put("events", JSONArray(events.subList(0, count))).toString().toByteArray(Charsets.UTF_8)
             val gzip = gzip(bytes)
-            if (gzip.size <= MAX_GZIP_BYTES) return Packet(bytes, gzip, seqs.subList(0, count).toList())
+            if (gzip.size <= MAX_GZIP_BYTES || count == 1) return Packet(bytes, gzip, seqs.subList(0, count).toList())
             count /= 2
         }
         return null
@@ -144,6 +161,13 @@ object TelemetryProtocol {
         .put("vc", vc)
         .put("last_n", lastN.coerceAtLeast(0))
         .toString().toByteArray(Charsets.UTF_8)
+
+    /**
+     * The `/v1/sync` body as sent: [syncRequest] gzipped (`Content-Encoding: gzip` is required, like `/v1/events`;
+     * a plain body gets 400). At most 16 pairs keep it far under the 16 KiB limit.
+     */
+    @JvmStatic
+    fun syncBody(identities: List<TelemetryIdentity>, vc: Long, lastN: Long): ByteArray = gzip(syncRequest(identities, vc, lastN))
 
     // ------------------------------------------------------------------------------------------------ answers
 

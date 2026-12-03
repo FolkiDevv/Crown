@@ -97,7 +97,8 @@ object TelemetryHttp {
             SagerNet.connectivity.activeNetwork?.let { SagerNet.connectivity.getNetworkCapabilities(it) }
                 ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         } catch (e: Throwable) {
-            false
+            // Unreadable: taken for a VPN, so no bound attempt can go around another app's VPN.
+            true
         }
         val vpnMode = DataStore.serviceMode == Key.MODE_VPN
         return TelemetryPaths.plan(
@@ -107,13 +108,16 @@ object TelemetryHttp {
         )
     }
 
-    /** A client for [path]; null when that path does not exist now (no physical network known). */
+    /**
+     * A client for [path]; null when that path does not exist now. DIRECT is planned again here: the plan was read
+     * before the core's request, and another app's VPN may have taken over meanwhile (no bound socket around it).
+     */
     @JvmStatic
     fun open(path: TelemetryPath): Route? = when (path) {
         // The app's own "through the proxy" client: SOCKS on the mixed inbound (its auth included) while the service
         // runs, the tun without the mixed inbound (failing rather than going around it). Not net_insecure.
         TelemetryPath.CORE -> Route(path, configure(newHttpClient(viaProxy = true, allowInsecure = false).newBuilder()).build())
-        TelemetryPath.DIRECT -> SagerNet.underlyingNetwork?.let { network ->
+        TelemetryPath.DIRECT -> SagerNet.underlyingNetwork?.takeIf { TelemetryPath.DIRECT in plan() }?.let { network ->
             // The network's own DNS only, within the connect timeout (no fallback servers: no SimpleConfig here).
             val client = BoundNetwork.client(network, base, systemDnsWaitMs = CONNECT_MS, lookupBudgetMs = CONNECT_MS)
             Route(path, client.http, client::close)

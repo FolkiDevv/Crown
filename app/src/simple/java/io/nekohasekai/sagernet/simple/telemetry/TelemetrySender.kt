@@ -89,6 +89,9 @@ object TelemetrySender {
         val gate = TelemetryQueue.withStore { store ->
             store.transaction {
                 SenderState.rememberVersion(store, BuildConfig.VERSION_CODE.toLong(), BuildConfig.VERSION_NAME, coreRef())
+                // Events over 7 days old never go out (spec «Очередь телеметрии»), also when no insert trimmed them
+                // (a week offline with :bg alive, a farewell): they are dropped and counted here.
+                store.trimAge(TelemetryQueue.now())
                 Gate(
                     enabled = store.enabled(),
                     farewell = SenderState.farewellPending(store),
@@ -109,14 +112,20 @@ object TelemetrySender {
         }
         if (gate.mustWait) return idle("waiting for Retry-After")
 
-        val identities = if (gate.enabled) Telemetry.identities() else TelemetryProtocol.parsePairs(gate.pairs)
+        // Only pairs the contract accepts: one bad pair would make the backend refuse every packet.
+        val identities = TelemetryProtocol.sendable(if (gate.enabled) Telemetry.identities() else TelemetryProtocol.parsePairs(gate.pairs))
         if (identities.isEmpty()) {
             if (gate.farewell) {
                 // No pair to send with: nothing can ever go out, the farewell ends at once.
                 endFarewell()
                 return idle("farewell without pairs: cleared")
             }
-            return idle("no identity pair (own subscription without a shortUuid)")
+            return idle("no identity pair the contract accepts (no shortUuid, or a HWID outside [a-zA-Z0-9=-]{10,64})")
+        }
+        if (gate.farewell) {
+            // Its event is queued when the flag goes off; a process killed in between left none: queued here once.
+            val queued = TelemetryQueue.withStore { SenderState.queueFarewell(it, TelemetryQueue.event(TYPE_FAREWELL).queued()) }
+            if (queued == true) Log.i(TelemetryQueue.TAG, "farewell event was missing: queued now")
         }
 
         val plan = TelemetryHttp.plan()
@@ -125,12 +134,12 @@ object TelemetrySender {
             var syncNote: String? = null
             if (gate.enabled) {
                 // Step 1: /v1/sync on the first path that gives an HTTP answer; that path serves the whole attempt.
-                val body = TelemetryProtocol.syncRequest(identities, BuildConfig.VERSION_CODE.toLong(), TelemetrySync.lastN(identities))
+                val body = TelemetryProtocol.syncBody(identities, BuildConfig.VERSION_CODE.toLong(), TelemetrySync.lastN(identities))
                 var answer: TelemetryProtocol.Answer? = null
                 for (path in plan) {
                     val opened = TelemetryHttp.open(path) ?: continue
                     try {
-                        answer = TelemetryHttp.post(opened, "/v1/sync", body, gzip = false, maxBody = TelemetryProtocol.MAX_SYNC_BYTES)
+                        answer = TelemetryHttp.post(opened, "/v1/sync", body, gzip = false, maxBody = TelemetryProtocol.MAX_SYNC_BYTES, gzipped = true)
                         route = opened
                         break
                     } catch (e: IOException) {
@@ -138,7 +147,7 @@ object TelemetrySender {
                         opened.close()
                     }
                 }
-                if (answer == null) return failed(null, null, 0, 0, delivered = false, rejected = false)
+                if (answer == null) return failed(null, null, 0, 0, delivered = false)
                 syncNote = answer.code.toString()
                 when (val reaction = TelemetryProtocol.syncReaction(answer)) {
                     is TelemetryProtocol.SyncReaction.Changes -> TelemetrySync.received(reaction.changes)
@@ -183,7 +192,7 @@ object TelemetrySender {
                 }
                 val reaction = TelemetryProtocol.eventsReaction(answer)
                 // No answer (a reset during or after the body went too): a 503 without Retry-After, the events stay.
-                if (answer == null) return failed(route?.path, syncNote, packets, events, delivered, rejected)
+                if (answer == null) return failed(route?.path, syncNote, packets, events, delivered)
                 packets++
                 TelemetryQueue.withStore { SenderState.applyEvents(it, packet.seqs, reaction) }
                 when (reaction) {
@@ -228,9 +237,9 @@ object TelemetrySender {
         val pairs: String?,
     )
 
-    private fun failed(path: TelemetryPath?, sync: String?, packets: Int, events: Int, delivered: Boolean, rejected: Boolean): Report {
+    private fun failed(path: TelemetryPath?, sync: String?, packets: Int, events: Int, delivered: Boolean): Report {
         val outcome = if (TelemetryHttp.noNetwork()) AttemptOutcome.NO_NETWORK else AttemptOutcome.UNREACHABLE
-        return finish(outcome, Next.RETRY, path, sync, packets, events, delivered || rejected, "no answer")
+        return finish(outcome, Next.RETRY, path, sync, packets, events, delivered, "no answer")
     }
 
     private fun wait(seconds: Long?, path: TelemetryPath?, sync: String?, packets: Int, events: Int, delivered: Boolean, note: String = "sync"): Report {
@@ -267,7 +276,10 @@ object TelemetrySender {
         }?.takeIf { it > 0 }?.let { Log.i(TelemetryQueue.TAG, "an unsent settings snapshot was superseded by a newer one") }
     }
 
-    /** The dropped counters go out as one `queue_dropped` event; taken only when it is queued (one transaction). */
+    /**
+     * The dropped counters go out as one `queue_dropped` event; what it reports is taken off the counters only when it
+     * is queued (one transaction). Drops its own insert causes (a full queue) stay counted for the next one.
+     */
     private fun queueDropped() {
         val base = TelemetryQueue.event(TYPE_QUEUE_DROPPED)
         TelemetryQueue.withStore { store ->
@@ -276,7 +288,7 @@ object TelemetrySender {
                 if (!dropped.any) return@transaction
                 val fields = JSONObject().put("age", dropped.age).put("overflow", dropped.overflow).put("rejected", dropped.rejected)
                 val event = TelemetryEvent(base.id, base.type, base.process, base.t, base.mono, base.boot, base.vc, fields, base.net)
-                if (store.insert(event.queued(), TelemetryQueue.now()) == TelemetryStore.Insert.QUEUED) store.takeDropped()
+                if (store.insert(event.queued(), TelemetryQueue.now()) == TelemetryStore.Insert.QUEUED) store.subtractDropped(dropped)
             }
         }
     }

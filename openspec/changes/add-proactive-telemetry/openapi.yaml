@@ -107,10 +107,17 @@ paths:
         он же подтверждение доставки предыдущих. Ответ — не больше 50 изменений с `n > last_n` по возрастанию;
         пустой для пар только из Карантина и для заблокированного Устройства; отозванные не отдаются.
         Отдаются только изменения, привязанные к проверенной паре этого запроса, ещё без `remote_change_result`
-        и с `exp` в будущем. Тело — JSON до 16 КиБ, без сжатия или с `Content-Encoding: gzip`.
+        и с `exp` в будущем. Тело — JSON до 16 КиБ (и сжатым, и разжатым) с `Content-Encoding: gzip`, как у `/v1/events`.
         Любой HTTP-ответ значит, что маршрут работает: на 429/503 попытка заканчивается, на прочие коды шаг
         пропускается. Формат подписи побайтно, порядок проверки на клиенте, правила значений и эталонные
         векторы — `contract/vectors/` (`README.md`, `signatures.json`, `value-rules.json`, `values.json`).
+      parameters:
+        - name: Content-Encoding
+          in: header
+          required: true
+          schema:
+            type: string
+            const: gzip
       requestBody:
         required: true
         content:

@@ -15,6 +15,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.UnknownHostException
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -66,6 +67,8 @@ object BoundNetwork {
         val http = base.newBuilder()
             .dispatcher(Dispatcher())
             .connectionPool(ConnectionPool())
+            // Straight over [network]: never a system or VPN HTTP proxy (appendHttpProxy, a Wi-Fi proxy).
+            .proxy(Proxy.NO_PROXY)
             .socketFactory(network.socketFactory)
             .dns(dns)
             .build()
