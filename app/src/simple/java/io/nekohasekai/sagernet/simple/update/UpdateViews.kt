@@ -150,7 +150,13 @@ fun UpdateSheet(offer: UpdateChecker.Offer, onUpdate: () -> Unit, onReleasePage:
                 Spacer(Modifier.height(16.dp))
             }
             HorizontalDivider()
-            Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 16.dp)) {
+            // Scrolls only in a window too short for it (landscape, split screen, large font): the changelog is gone
+            // then, and the buttons are still reachable.
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 16.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         painterResource(R.drawable.simple_ic_system_update),
