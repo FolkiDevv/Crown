@@ -65,13 +65,11 @@ object TelemetrySnapshot {
     }
 
     /**
-     * Telemetry went on (TelemetrySwitch): the backend may know nothing of this device, so the last snapshot is
-     * forgotten and the next check queues one; the check is started here. Runs inside the reconciliation, so it only
-     * clears two state rows there; the snapshot itself is built on the telemetry thread.
+     * Telemetry went on (TelemetrySwitch): the last snapshot was already forgotten in the same transaction that set the
+     * flag (TelemetryStore.reconcile), so the check started here queues one; it is built on the telemetry thread.
      */
     @JvmStatic
     fun onTelemetryOn() {
-        TelemetryQueue.withStore { SnapshotQueue.forget(it) }
         check("telemetry on")
     }
 

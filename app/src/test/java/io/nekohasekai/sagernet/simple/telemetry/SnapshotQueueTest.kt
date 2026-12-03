@@ -100,6 +100,18 @@ class SnapshotQueueTest {
     }
 
     @Test
+    fun telemetryGoingOnForgetsTheLastSnapshotInItsOwnTransaction() {
+        offer("a", t0)
+        store.reconcile(own = false, pairs = null)
+        assertEquals(TelemetryTransition.ON, store.reconcile(own = true, pairs = "[]"))
+        assertEquals(null, store.get(SnapshotQueue.KEY_HASH))
+        assertEquals(SnapshotQueue.Outcome.QUEUED, offer("a", t0 + 1))
+        // Staying on keeps it.
+        store.reconcile(own = true, pairs = "[]")
+        assertEquals(SnapshotQueue.Outcome.UNCHANGED, offer("a", t0 + 2))
+    }
+
+    @Test
     fun aTooBigEventIsNotRemembered() {
         val outcome = SnapshotQueue.offer(store, "a", now(t0)) {
             QueuedEvent("f".repeat(32), 1, t0, 1000, 1, "x".repeat(TelemetryStore.MAX_EVENT_BYTES + 1))

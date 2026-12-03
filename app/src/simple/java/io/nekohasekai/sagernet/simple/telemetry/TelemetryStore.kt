@@ -265,6 +265,8 @@ class TelemetryStore(private val sql: TelemetrySql) {
             if (pairs != null && pairs != pairs()) put(KEY_PAIRS, pairs)
             if (was) TelemetryTransition.NONE else {
                 put(KEY_ENABLED, "1")
+                // C5: a new period of telemetry, the backend may not know this device: the next check queues a snapshot.
+                SnapshotQueue.forget(this)
                 TelemetryTransition.ON
             }
         } else if (was) {
