@@ -197,7 +197,12 @@ class RemoteChangeVectorsTest {
         assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://user:pw@dns.example:8443/dns-query?x=1"))
         assertEquals("udp://[2001:db8::1]", RemoteChangeText.dnsShown("udp://[2001:db8::1]:53"))
         assertEquals("local", RemoteChangeText.dnsShown("local"))
-        assertEquals("1.1.1.1, https://a, tls://b", RemoteChangeText.dnsShown("1.1.1.1,https://a/x, tls://b"))
+        assertEquals(
+            "1.1.1.1, https://dns.example, tls://dns2.example",
+            RemoteChangeText.dnsShown("1.1.1.1,https://dns.example/x, tls://dns2.example"),
+        )
+        // Review r3 R3-2: a comma inside the user info is not a list separator (no part of the credential shown).
+        assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://user:p,ss@dns.example/q"))
         assertTrue(RemoteChangeText.dnsShown(List(40) { "https://host$it.example/q" }.joinToString(",")).length <= 160)
     }
 }

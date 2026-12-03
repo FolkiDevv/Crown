@@ -202,9 +202,10 @@ object RemoteChanges {
         val dated = queue.keysWithPrefix(KEY_REJECTED).map { it to (queue.get(it)?.toLongOrNull() ?: 0L) }
         var today = 0
         for ((key, at) in dated) {
-            // A key from a clock that ran ahead is dropped, so it cannot block today's results for weeks.
+            // A key from a clock that ran ahead more than a day is dropped (it cannot block results for weeks); one up to a
+            // day ahead still counts, so stepping the clock back earns no new slots.
             if (at < now - REJECTED_KEEP_MS || at > now + DAY_MS) queue.put(key, null)
-            else if (at in (now - DAY_MS + 1)..now) today++
+            else if (at > now - DAY_MS) today++
         }
         return today < REJECTED_PER_DAY
     }

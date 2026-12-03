@@ -127,12 +127,18 @@ object RemoteChangeText {
      * user info, port and path are left out, the whole kept short.
      */
     @JvmStatic
-    fun dnsShown(value: String): String =
-        value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ") { dnsOne(it) }.take(160)
+    fun dnsShown(value: String): String {
+        val parts = value.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        // A comma may also sit in a URL's user info: split only when every part is an address of its own.
+        val list = if (parts.size > 1 && parts.all { RemoteChangeCheck.dnsValid(it) || PLAIN_ADDRESS.matches(it) }) parts else listOf(value.trim())
+        return list.joinToString(", ") { dnsOne(it) }.take(160)
+    }
+
+    private val PLAIN_ADDRESS = Regex("""[A-Za-z0-9.-]{1,253}|\[?[0-9A-Fa-f:.]{2,45}]?""")
 
     private fun dnsOne(value: String): String {
         val sep = value.indexOf("://")
-        if (sep < 0) return value.take(32)
+        if (sep < 0) return value.substringAfterLast('@').take(32)
         val rest = value.substring(sep + 3)
         val authority = rest.substringBefore('/').substringAfterLast('@')
         val host = if (authority.startsWith("[")) authority.substringBefore(']') + "]" else authority.substringBefore(':')
