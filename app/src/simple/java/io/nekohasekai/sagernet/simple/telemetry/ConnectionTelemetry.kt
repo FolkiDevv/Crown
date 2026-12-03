@@ -207,7 +207,13 @@ object ConnectionTelemetry {
     @Volatile
     private var autoMember = -1L
 
-    private class AutoPoll(val selectorId: Long, val selectedTag: String, val members: Map<String, AutoSelectorStatus.Member>)
+    /** [ids] is the build's own map: a rebuild of the same selector has a new one, and its tags are new members. */
+    private class AutoPoll(
+        val selectorId: Long,
+        val ids: Map<String, Long>,
+        val selectedTag: String,
+        val members: Map<String, AutoSelectorStatus.Member>,
+    )
 
     private var lastPoll: AutoPoll? = null
 
@@ -222,9 +228,9 @@ object ConnectionTelemetry {
         val selected = ids[sample.selectedTag] ?: -1L
         autoMember = selected
         post {
-            val previous = lastPoll?.takeIf { it.selectorId == selectorId }
+            val previous = lastPoll?.takeIf { it.selectorId == selectorId && it.ids === ids }
             val members = sample.members.associateBy { it.tag }
-            lastPoll = AutoPoll(selectorId, sample.selectedTag, members)
+            lastPoll = AutoPoll(selectorId, ids, sample.selectedTag, members)
             if (sample.members.any { it.selected && it.isUsable }) {
                 val open = session
                 if (open != null && !open.reported) reportConnected(open, SystemClock.elapsedRealtime())
@@ -244,10 +250,12 @@ object ConnectionTelemetry {
             val window = ServerLatency.windowStart(System.currentTimeMillis())
             for ((tag, member) in members) {
                 val before = previous.members[tag] ?: continue
-                // A drop is a new counter (a rebuilt core), not negative probes.
-                if (member.probes < before.probes || member.failures < before.failures) continue
-                val failures = member.failures - before.failures
-                val successes = (member.probes - before.probes - failures).coerceAtLeast(0)
+                val (successes, failures) = ConnectionEvents.newProbes(
+                    member.probes - before.probes,
+                    okMoved = member.lastOkMs > before.lastOkMs,
+                    failMoved = member.lastFailureMs > before.lastFailureMs,
+                    streak = member.streak,
+                )
                 if (failures == 0 && successes == 0) continue
                 val server = ids[tag]?.let(TelemetryServers::of)?.takeIf { it.own } ?: continue
                 repeat(successes.coerceAtMost(MAX_ROWS_PER_POLL)) {
@@ -301,9 +309,10 @@ object ConnectionTelemetry {
         val t = System.currentTimeMillis()
         post {
             val id = if (profileId > 0L) profileId else return@post
-            // A test of an «Авто» connection measures the member it runs now.
+            // A test of the running «Авто» connection measures the member it runs now; no other test of one counts.
             val profile = SagerDatabase.proxyDao.getById(id) ?: return@post
             val server = if (profile.type == AutoSelectorProfiles.TYPE) {
+                if (source != LatencySource.CURRENT_CONNECTION) return@post
                 autoMember.takeIf { it > 0L }?.let(TelemetryServers::of) ?: return@post
             } else {
                 TelemetryServers.of(profile)

@@ -257,7 +257,7 @@ object SubscriptionTelemetry {
     private fun kindOf(error: String?, webPage: Boolean): String {
         val marker = app.getString(R.string.subs_http_error, "\u0001", "\u0002")
         val between = marker.substringAfter('\u0001', "").substringBefore('\u0002', "")
-        val tooLarge = app.getString(R.string.subs_response_too_large, 1).substringBefore("1")
+        val tooLarge = app.getString(R.string.subs_response_too_large, 1).takeWhile { !it.isDigit() } // any script of digits
         return SubscriptionUpdateEvent.errorKind(error, between, tooLarge, webPage)
     }
 }

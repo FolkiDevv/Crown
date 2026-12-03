@@ -245,7 +245,12 @@ class BaseService {
             }
         }
 
-        override fun urlTest(): Int {
+        override fun urlTest(): Int = urlTest(record = true)
+
+        // Crown (touch point 27): «Починка»'s test, kept out of the telemetry's server_latency
+        override fun urlTestUnrecorded(): Int = urlTest(record = false)
+
+        private fun urlTest(record: Boolean): Int {
             val proxy = data?.proxy?.takeIf { it.isInitialized() } ?: error("core not started")
             val telemetry = io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
             val source = io.nekohasekai.sagernet.simple.telemetry.LatencySource.CURRENT_CONNECTION
@@ -255,9 +260,9 @@ class BaseService {
                         proxy.box, proxy.core, DataStore.testUrl, DataStore.urlTestTimeoutMs,
                         exitsThroughVpn(proxy.profile),
                     )
-                }.also { telemetry.onLatency(source, proxy.profile.id, it, null) } // Crown (touch point 27)
+                }.also { if (record) telemetry.onLatency(source, proxy.profile.id, it, null) } // Crown (touch point 27)
             } catch (e: Exception) {
-                telemetry.onLatency(source, proxy.profile.id, null, e.readableMessage)
+                if (record) telemetry.onLatency(source, proxy.profile.id, null, e.readableMessage)
                 error(Protocols.genFriendlyMsg(e.readableMessage))
             }
         }
@@ -913,6 +918,7 @@ class BaseService {
                         else getString(R.string.local_dns_failed, exc.servers),
                         dnsSettings = true,
                         kind = ConnectErrorKind.LOCAL_DNS,
+                        detail = "", // the kind says it all; the text lists the user's DNS servers
                     )
                 } catch (exc: RuleSetDownloadFailedException) {
                     failRunner(

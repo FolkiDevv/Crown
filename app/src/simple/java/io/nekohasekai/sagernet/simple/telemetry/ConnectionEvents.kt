@@ -110,10 +110,28 @@ object ConnectionEvents {
             json.put("first_ok_ms", firstOkMs?.coerceAtLeast(0) ?: JSONObject.NULL)
         } else {
             json.put("error_kind", (error ?: ConnectErrorKind.OTHER).key)
-            val text = errorText?.trim().orEmpty()
+            val text = TelemetryLinks.hostOnly(errorText?.trim().orEmpty())
             if (server.own && text.isNotEmpty()) json.put("error_text", text.take(MAX_ERROR_TEXT))
         }
         return json
+    }
+
+    /**
+     * The probes an «Авто» member made between two polls, as (successes, failures): [delta] new probes (the core's
+     * counter; negative after a rebuilt core), whether its last success ([okMoved]) and last failure ([failMoved]) times
+     * moved, and its successes in a row since the last failure ([streak]). The core's `failures` counts a sliding
+     * window, not probes, so it cannot tell. With both times moved, the streak is the successes after the last failure
+     * and the rest count as failures.
+     */
+    @JvmStatic
+    fun newProbes(delta: Int, okMoved: Boolean, failMoved: Boolean, streak: Int): Pair<Int, Int> {
+        if (delta <= 0) return 0 to 0
+        return when {
+            okMoved && failMoved -> streak.coerceIn(0, delta - 1).let { it to delta - it }
+            okMoved -> delta to 0
+            failMoved -> 0 to delta
+            else -> 0 to 0
+        }
     }
 
     @JvmStatic
@@ -159,4 +177,15 @@ object ConnectionEvents {
     @JvmStatic
     fun firstOk(connectedAt: Long, okAt: Long?): Long? =
         okAt?.let { it - connectedAt }?.takeIf { it in 0..FIRST_OK_WINDOW_MS }
+}
+
+/** Links inside telemetry texts: a path, a query or user info can hold a token (a private DoH id, a subscription secret). */
+object TelemetryLinks {
+
+    private val LINK = Regex("""([A-Za-z][A-Za-z0-9+.-]*)://([^\s/?#]*)\S*""")
+
+    /** Every link in [text] cut to its scheme and host (with the port): no user info, path, query or fragment. */
+    @JvmStatic
+    fun hostOnly(text: String): String =
+        LINK.replace(text) { "${it.groupValues[1]}://${it.groupValues[2].substringAfterLast('@')}" }
 }

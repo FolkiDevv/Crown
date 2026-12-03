@@ -306,6 +306,9 @@ object NetworkRegimeWatcher {
             // Every check, not only the one of a network change: a check asked for (or timed) right after a change can
             // replace the change's own check before it ran, and the old network's result must not outlive it. A result
             // of this very network is kept.
+            // The regime the traffic mode followed so far, also on the network before, for the telemetry's
+            // regime_change (read before it is forgotten: normal on one network and normal on the next is no change).
+            val previous = runCatching { RegimeStore.read()?.regime?.key }.getOrNull() ?: "none"
             forgetOtherNetwork(owner, ticket)
             val mode = if (TrafficModes.isModeStored()) TrafficModes.mode() else null
             // Outside «Авто» a check only serves the hint about a configuration for whitelists.
@@ -339,8 +342,6 @@ object NetworkRegimeWatcher {
                 Logs.i("simple regime: $tag: no internet, the traffic mode stays as it is")
                 return
             }
-            // The regime the traffic mode followed so far, for the telemetry's regime_change.
-            val previous = runCatching { RegimeStore.read()?.regime?.key }.getOrNull() ?: "none"
             val (verdict, change) = TrafficModeApplier.applyRegime(app, RegimeRecord(regime, ticket.network)) { m, rev ->
                 gate.verdict(ticket, currentNetwork(owner), m, rev)
             }

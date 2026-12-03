@@ -269,7 +269,7 @@ class DeviceRepairFixes(
             vpn = vpn,
             log = { Logs.i("simple repair: $it") },
         )
-        return SubscriptionUpdateFix(
+        val fix = SubscriptionUpdateFix(
             groups = groups,
             wait = wait,
             vpn = vpn,
@@ -278,6 +278,14 @@ class DeviceRepairFixes(
             reloadAllowed = { !ourStopHolds() },
             log = { Logs.i("simple repair: $it") },
         )
+        // The telemetry's «repair» mark goes however the update ends: failed submission, time limit, stop.
+        return object : RepairFix by fix {
+            override suspend fun apply() = try {
+                fix.apply()
+            } finally {
+                SubscriptionTelemetry.markRepair(false)
+            }
+        }
     }
 
     /** Updates the remote routing profiles now; the running VPN reloads with them. */

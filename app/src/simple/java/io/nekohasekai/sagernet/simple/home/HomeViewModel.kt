@@ -333,7 +333,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
         if (serviceState != BaseService.State.Connected) return null
         val call = viewModelScope.async(Dispatchers.IO) {
             try {
-                service.urlTest()
+                service.urlTestUnrecorded()
             } catch (e: RemoteException) {
                 // The binder call itself broke (`:bg` died): no answer, not a failed test.
                 Logs.d("simple home: url test not answered: ${e.message}")

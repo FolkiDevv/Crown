@@ -49,7 +49,8 @@ class RepairRunEventTest {
         ),
         RepairStep.DNS_VPN to StepResult(
             StepStatus.OK, undoneFix = FixKind.VPN_DNS_ALTERNATIVE,
-            fixChange = FixChange("remote DNS", "https://dns.google/dns-query", "tls://1.1.1.1"),
+            // A private DoH address: its token in the user info and the path.
+            fixChange = FixChange("remote DNS", "https://u:pw@dns.example.org/secret-token-1234", "tls://1.1.1.1"),
         ),
     )
 
@@ -88,6 +89,7 @@ class RepairRunEventTest {
         val dns = steps.getValue("DNS_VPN")
         assertEquals("vpn_dns_alternative", dns.getString("fix"))
         assertTrue(dns.getBoolean("fix_undone"))
+        assertEquals("https://dns.example.org", dns.getJSONObject("fix_change").getString("before"))
         assertEquals("tls://1.1.1.1", dns.getJSONObject("fix_change").getString("after"))
     }
 

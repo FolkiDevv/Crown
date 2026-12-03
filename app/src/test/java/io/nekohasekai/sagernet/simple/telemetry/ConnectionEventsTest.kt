@@ -58,6 +58,30 @@ class ConnectionEventsTest {
     }
 
     @Test
+    fun ownErrorTextKeepsOnlyTheHostOfALink() {
+        val json = ConnectionEvents.connectAttempt(
+            false, 10, null, ConnectErrorKind.RULE_SET,
+            "download https://u:pw@rules.example.org/private/token-1234.srs?key=abc failed", false, own, false,
+        )
+        assertEquals("download https://rules.example.org failed", json.getString("error_text"))
+        assertEquals("tls://1.1.1.1:853", TelemetryLinks.hostOnly("tls://1.1.1.1:853/x"))
+        assertEquals("8.8.8.8 local", TelemetryLinks.hostOnly("8.8.8.8 local"))
+    }
+
+    @Test
+    fun autoProbesBetweenPolls() {
+        // A dead member with a full failure window: the window counter no longer moves, the probes do.
+        assertEquals(0 to 1, ConnectionEvents.newProbes(1, okMoved = false, failMoved = true, streak = 0))
+        assertEquals(3 to 0, ConnectionEvents.newProbes(3, okMoved = true, failMoved = false, streak = 9))
+        // A failure, then two successes.
+        assertEquals(2 to 1, ConnectionEvents.newProbes(3, okMoved = true, failMoved = true, streak = 2))
+        assertEquals(1 to 1, ConnectionEvents.newProbes(2, okMoved = true, failMoved = true, streak = 5))
+        // A rebuilt core (counter back to 0) or nothing new.
+        assertEquals(0 to 0, ConnectionEvents.newProbes(-40, okMoved = true, failMoved = false, streak = 1))
+        assertEquals(0 to 0, ConnectionEvents.newProbes(0, okMoved = false, failMoved = false, streak = 1))
+    }
+
+    @Test
     fun connectedAttemptHasTimesAndNullFirstOk() {
         val json = ConnectionEvents.connectAttempt(true, 900, null, null, null, true, own, true)
         assertEquals("connected", json.getString("outcome"))
