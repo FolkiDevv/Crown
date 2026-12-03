@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.simple.settings
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -89,11 +91,17 @@ private fun time(context: Context, t: Long): String {
 /**
  * The «Телеметрия» screen of the simple interface (opened from «Расширенные»): the last delivery, the events waiting,
  * why the last attempt failed, and a farewell under way. There is no "send now" button (spec «Отправитель и триггеры
- * отправки»). «Журнал ждёт отправки» (C8) and «Изменения администратора» (C7) join this screen in their batches.
+ * отправки»). «Журнал ждёт отправки» (C8) joins this screen in its batch. «Изменения администратора» (C7) opens from
+ * here ([onOpenHistory]), also with telemetry off: the changes applied before stay listed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TelemetryStatusScreen(status: SenderStatus?, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun TelemetryStatusScreen(
+    status: SenderStatus?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenHistory: (() -> Unit)? = null,
+) {
     BackHandler(onBack = onBack)
     // Telemetry ended while the screen is open (the farewell finished, an own subscription went): its text no longer
     // holds, so the screen closes. Only after a status was shown: the first read is still on its way at the start.
@@ -134,6 +142,14 @@ fun TelemetryStatusScreen(status: SenderStatus?, onBack: () -> Unit, modifier: M
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            if (onOpenHistory != null) {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.simple_remote_history)) },
+                    supportingContent = { Text(stringResource(R.string.simple_remote_history_summary)) },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                    modifier = Modifier.clickable(onClick = onOpenHistory),
+                )
+            }
             if (status == null) return@Column
             ListItem(
                 headlineContent = { Text(stringResource(R.string.simple_telemetry_last_delivery)) },

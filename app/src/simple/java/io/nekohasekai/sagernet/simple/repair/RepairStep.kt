@@ -187,6 +187,8 @@ data class StepResult(
     val undoneFix: FixKind? = null,
     /** The setting [fix] (or [undoneFix]) changed, before and after; for the report. */
     val fixChange: FixChange? = null,
+    /** Fixes tried for this check that did not help and were put back (add-proactive-telemetry C7: reported in repair_run). */
+    val rolledBack: List<FixKind> = emptyList(),
     val values: Map<String, Long> = emptyMap(),
     val servers: ServersSummary? = null,
     /** Free text for the report only (an error message); never shown as the explanation. */

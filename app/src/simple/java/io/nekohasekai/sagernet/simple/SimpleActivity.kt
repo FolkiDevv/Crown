@@ -126,7 +126,11 @@ import io.nekohasekai.sagernet.simple.settings.ClassicScreen
 import io.nekohasekai.sagernet.simple.settings.ClassicVisit
 import io.nekohasekai.sagernet.simple.settings.SettingsScreen
 import io.nekohasekai.sagernet.simple.settings.SettingsViewModel
+import io.nekohasekai.sagernet.simple.settings.RemoteHistoryRequest
+import io.nekohasekai.sagernet.simple.settings.RemoteHistoryScreen
 import io.nekohasekai.sagernet.simple.settings.TelemetryStatusScreen
+import io.nekohasekai.sagernet.simple.telemetry.RemoteChangeNotification
+import io.nekohasekai.sagernet.simple.telemetry.RemoteChangeSignal
 import io.nekohasekai.sagernet.simple.settings.rememberTelemetryStatus
 import io.nekohasekai.sagernet.simple.subs.AnnouncementSheet
 import io.nekohasekai.sagernet.simple.subs.NoticeActions
@@ -248,6 +252,7 @@ class SimpleActivity : AppCompatActivity() {
         SubscriptionAlerts.ensureChannels(applicationContext)
         if (savedInstanceState == null) requestedSection.value = sectionOf(intent)
         if (savedInstanceState == null) {
+            openRemoteHistory(intent)
             openAnnouncement(intent)
             openProvider(intent)
         }
@@ -383,6 +388,7 @@ class SimpleActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         sectionOf(intent)?.let { requestedSection.value = it }
+        openRemoteHistory(intent)
         openAnnouncement(intent)
         openProvider(intent)
         showUpdate(intent)
@@ -407,6 +413,21 @@ class SimpleActivity : AppCompatActivity() {
 
     private fun sectionOf(intent: Intent?): SimpleSection? =
         intent?.getStringExtra(EXTRA_SECTION)?.let { name -> SimpleSection.entries.firstOrNull { it.name == name } }
+
+    /** The remote change notification (add-proactive-telemetry C7): «Изменения администратора» over the settings. */
+    private fun openRemoteHistory(intent: Intent?) {
+        if (intent?.getBooleanExtra(RemoteChangeNotification.EXTRA_HISTORY, false) != true) return
+        intent.removeExtra(RemoteChangeNotification.EXTRA_HISTORY)
+        requestedSection.value = SimpleSection.SETTINGS
+        RemoteHistoryRequest.pending.value = true
+    }
+
+    /** A remote change applied in :bg while this screen is started: the sections read the stored values again. */
+    private val remoteChanges = RemoteChangeSignal.Watch {
+        modes.refresh()
+        settings.refresh()
+        home.refreshServer()
+    }
 
     /** A provider message notification's «Подробнее»: the announcement opens over the home screen, once. */
     private fun openAnnouncement(intent: Intent?) {
@@ -456,6 +477,7 @@ class SimpleActivity : AppCompatActivity() {
         notices.resumed()
         // Auto connect, updates and the theme may have been changed in the classic interface meanwhile.
         settings.refresh()
+        remoteChanges.start(this)
         clipboardCheck = true
         // Each time the user comes back to the app, until it runs without battery optimization.
         if (leftApp) {
@@ -482,6 +504,7 @@ class SimpleActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        remoteChanges.stop(this)
         home.setForeground(false)
         if (leaving()) leftApp = true
         // A page opened as the activity starts can hide it before its first onResume, with no onPause to arm it.
@@ -1306,9 +1329,22 @@ private fun SettingsSection(
     // «Телеметрия» (add-proactive-telemetry C6): a screen over the section, kept across recreation; its row shows in the
     // advanced mode while an own subscription or a farewell is there.
     var telemetryOpen by rememberSaveable { mutableStateOf(false) }
+    // «Изменения администратора» (C7): from «Телеметрия» or from the notification (RemoteHistoryRequest).
+    var historyOpen by rememberSaveable { mutableStateOf(false) }
+    val historyRequested by RemoteHistoryRequest.pending
+    LaunchedEffect(historyRequested) {
+        if (historyRequested) {
+            historyOpen = true
+            RemoteHistoryRequest.pending.value = false
+        }
+    }
     val telemetry by rememberTelemetryStatus(active = settingsState.advanced || telemetryOpen)
+    if (historyOpen) {
+        RemoteHistoryScreen(onBack = { historyOpen = false })
+        return
+    }
     if (telemetryOpen) {
-        TelemetryStatusScreen(telemetry, onBack = { telemetryOpen = false })
+        TelemetryStatusScreen(telemetry, onBack = { telemetryOpen = false }, onOpenHistory = { historyOpen = true })
         return
     }
     SectionScaffold(SimpleSection.SETTINGS, snackbar) { modifier ->

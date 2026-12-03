@@ -22,7 +22,7 @@ import org.json.JSONObject
  * gets now), `last` (the body of the newest queued event), `latency_rows` (measurements waiting in the hourly aggregate), `latency_close` (closes
  * every window, the current one too, into `server_latency` events now), C6: `send` (one attempt now on its own thread,
  * `:bg` only; outcome and route in logcat), `send_now` (the one-time job), `sender` (last attempts, Retry-After gate,
- * farewell, route plan). The answer is the broadcast's result data and a `CrownTelemetry` logcat line.
+ * farewell, route plan), C7: `remote_state`, `remote_feed` ([RemoteProbe]). The answer is the broadcast's result data and a `CrownTelemetry` logcat line.
  */
 open class TelemetryProbeReceiver : BroadcastReceiver() {
 
@@ -100,6 +100,9 @@ open class TelemetryProbeReceiver : BroadcastReceiver() {
                     "farewellQueued=${store.get(SenderState.KEY_FAREWELL_ID)?.let { store.contains(it) }} " +
                     "plan=${TelemetryHttp.plan().joinToString(",") { it.key }}; ${stats()}"
             } ?: "queue unavailable"
+            // C7: RemoteProbe (remote_state, remote_feed).
+            "remote_state" -> RemoteProbe.state()
+            "remote_feed" -> RemoteProbe.feed(intent)
             else -> "unknown op $op"
         }
     }

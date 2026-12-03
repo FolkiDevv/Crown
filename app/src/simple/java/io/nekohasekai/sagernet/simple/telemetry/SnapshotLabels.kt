@@ -358,6 +358,24 @@ object SnapshotLabels {
         "simple_sub_alert_" to skip(STATE),
     )
 
+    /**
+     * The `remote` mark (design D7, spec «Закрытый список `remote`», add-proactive-telemetry C7): the stored keys a remote
+     * change may write, with the name of the change setting that writes each. Nothing else is in reach of a change. The
+     * mode applier then derives the per-app keys of the core from the mode, as for a choice on the screen.
+     */
+    val REMOTE: Map<String, String> = linkedMapOf(
+        TrafficModes.KEY_MODE to "traffic_mode",
+        TrafficModes.KEY_MODE_REV to "traffic_mode",
+        TrafficModes.KEY_MODE_FALLBACK to "traffic_mode",
+        TrafficModes.KEY_APPS_SELECTED to "split_tunnel",
+        TrafficModes.KEY_APPS_BYPASS to "split_tunnel",
+        SettingsRegistry.REMOTE_DNS.key to "remote_dns",
+        SettingsRegistry.DIRECT_DNS.key to "direct_dns",
+        SettingsRegistry.VPN_MTU.key to "mtu",
+        SettingsRegistry.VPN_IPV6.key to "vpn_ipv6",
+        SettingsRegistry.SUB_AUTO_UPDATE.key to "sub_auto_update",
+    )
+
     /** The rule of [key], or null when it has none (then it is counted in `unlabeled`). */
     @JvmStatic
     fun ruleOf(key: String): SnapshotRule? = REGISTRY[key] ?: KEYS[key] ?: CROWN[key]

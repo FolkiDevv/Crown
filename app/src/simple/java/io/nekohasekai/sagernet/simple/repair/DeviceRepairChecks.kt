@@ -70,6 +70,11 @@ class RepairEnvironment(
     val connects: () -> Int,
     /** Waits until the service has connected more than `after` times and is connected; false after `timeoutMs`. */
     val awaitConnected: suspend (after: Int, timeoutMs: Long) -> Boolean,
+    /**
+     * The checks may start a VPN that is off (with the consent dialog when there is none). False for the remote run
+     * (add-proactive-telemetry C7): remotely the VPN never starts and no dialog shows; the VPN checks are not checked.
+     */
+    val mayStartVpn: Boolean = true,
 )
 
 /**
@@ -468,6 +473,7 @@ class DeviceRepairChecks(
             // Starting or stopping meanwhile (the user's button, a reload): a start in flight is waited for.
             return if (env.awaitConnected(env.connects(), VPN_START_MS)) null else SkipReason.VPN_OFF
         }
+        if (!env.mayStartVpn) return SkipReason.VPN_OFF.also { vpnProblem = it }
         if (otherVpnActive()) return SkipReason.OTHER_VPN.also { vpnProblem = it }
         val chosen = done[RepairStep.SERVERS]?.servers?.chosenId ?: 0L
         if (chosen <= 0L) return SkipReason.NO_WORKING_SERVER

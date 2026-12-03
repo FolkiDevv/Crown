@@ -167,6 +167,8 @@ class RepairEngine(
         tried: Set<FixKind> = emptySet(),
         fixedFrom: MutableMap<RepairStep, StepResult>,
     ): StepResult {
+        // Fixes put back because they did not help: only reported (repair_run), the run goes on as before.
+        val rolledBack = ArrayList<FixKind>()
         for (fix in candidates(step, failed, done, tried).orEmpty()) {
             val entry = journal.record(
                 step, fix.kind, stillOurs = fix::stillApplied, reversible = fix.reversible,
@@ -217,11 +219,12 @@ class RepairEngine(
             // A restore that fails is tried once more; if the change still cannot be put back, no other fix is tried
             // on top of it, and the result says so (the checks after it measure the state that is in effect).
             if (!journal.restore(entry) && !journal.restore(entry)) {
-                return failed.copy(note = "the ${fix.kind.name.lowercase()} change could not be put back")
+                return failed.copy(note = "the ${fix.kind.name.lowercase()} change could not be put back", rolledBack = rolledBack.toList())
             }
+            rolledBack.add(fix.kind)
             settle(wait = true)
         }
-        return failed
+        return if (rolledBack.isEmpty()) failed else failed.copy(rolledBack = failed.rolledBack + rolledBack)
     }
 
     private suspend fun settle(wait: Boolean) {

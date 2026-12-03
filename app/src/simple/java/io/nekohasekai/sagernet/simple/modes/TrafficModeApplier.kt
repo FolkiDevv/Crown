@@ -157,6 +157,22 @@ object TrafficModeApplier {
         }
     }
 
+    /**
+     * add-proactive-telemetry C7: a remote change wrote settings the running core reads (DNS, MTU, IPv6) or asked for a
+     * reconnect. The running service reloads by the rule every application here follows ([reloadWhenConnected]); nothing
+     * while it is off. True when the service runs (or is between two cores).
+     */
+    suspend fun reloadForRemoteChange(message: String): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val running = isRunning(serviceState())
+            if (running) reloadWhenConnected(message)
+            running
+        }
+    }
+
+    /** add-proactive-telemetry C7: whether the service runs (or is between two cores), as the reloads here judge it. */
+    suspend fun serviceRunning(): Boolean = withContext(Dispatchers.IO) { isRunning(serviceState()) }
+
     private fun rebuildLocked() {
         val selected = DataStore.selectedProxy
         if (TrafficModes.isManagedSelector(selected)) switchTo(selected, rebuilt = true)

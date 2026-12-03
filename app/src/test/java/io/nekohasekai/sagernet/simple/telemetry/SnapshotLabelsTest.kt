@@ -105,4 +105,24 @@ class SnapshotLabelsTest {
         val seen = listOf("appTLSVersion", "appendHttpProxy", "backup_parts", "bypassMode", "core_box_api_secret", "current_group", "current_route_id", "custom_inbound", "deviceId", "deviceName", "direct_dns", "direct_dns_history", "inbound_auth", "inbound_pass", "inbound_socks_port", "inbound_user", "individual", "log_level", "nightTheme", "profileCurrent", "profileId", "proxyApps", "remember_id", "remote_dns", "remote_dns_history", "runningProfiles", "runningRoute", "serviceError", "serviceErrorDns", "serviceErrorGeo", "serviceErrorRuleSets", "simple_apps_selected", "simple_auto_recheck_at", "simple_external_control", "simple_managed_auto", "simple_managed_auto_tuning", "simple_managed_auto_whitelist", "simple_managed_auto_whitelist_tuning", "simple_managed_route_smart", "simple_managed_route_whitelist", "simple_mode", "simple_mode_rev", "simple_network_since", "simple_regime", "simple_service_starts", "sub_auto_update", "sub_custom_hwid_params", "sub_respect_server_interval", "sub_send_hwid", "useSystemTheme", "user_agent2", "vpn_mtu", "webdavPassword", "webdavPath", "webdavServer", "webdavUsername")
         assertEquals(emptyList<String>(), seen.filter { SnapshotLabels.ruleOf(it) == null })
     }
+
+    /** C7: the closed `remote` list. Every key is labelled; none is a forbidden one (D7: no security, listeners or secrets). */
+    @Test
+    fun theRemoteListIsClosedAndHoldsNothingForbidden() {
+        assertEquals(emptyList<String>(), SnapshotLabels.REMOTE.keys.filter { SnapshotLabels.ruleOf(it) == null })
+        assertEquals(
+            setOf("traffic_mode", "split_tunnel", "remote_dns", "direct_dns", "mtu", "vpn_ipv6", "sub_auto_update"),
+            SnapshotLabels.REMOTE.values.toSet(),
+        )
+        assertEquals(RemoteChangeCheck.SETTINGS_KEYS.toSet(), SnapshotLabels.REMOTE.values.toSet())
+        val forbidden = listOf(
+            SettingsRegistry.NET_INSECURE.key, SettingsRegistry.INBOUND_ADDRESS.key,
+            SettingsRegistry.CORE_BOX_CLASH_API.key, SettingsRegistry.CORE_BOX_CLASH_API_SECRET.key,
+            "allowAccess", "appendHttpProxy", "custom_inbound", "inbound_auth", "inbound_pass", "inbound_user",
+            "inbound_socks_port", "simple_external_control", "serviceMode", "webdavPassword", "core_box_api_secret",
+        )
+        assertEquals(emptyList<String>(), SnapshotLabels.REMOTE.keys.filter { it in forbidden })
+        val words = listOf("insecure", "skip", "cert", "secret", "pass", "inbound", "listen", "port", "allow", "external", "control", "auth", "webdav")
+        assertEquals(emptyList<String>(), SnapshotLabels.REMOTE.keys.filter { key -> words.any { key.contains(it, ignoreCase = true) } })
+    }
 }

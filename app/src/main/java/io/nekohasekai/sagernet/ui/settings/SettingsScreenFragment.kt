@@ -6,15 +6,18 @@ import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.annotation.XmlRes
 import androidx.preference.EditTextPreference
+import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
+import androidx.preference.TwoStatePreference
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.preference.EditTextPreferenceModifiers
 import io.nekohasekai.sagernet.ktx.FixedLinearLayoutManager
 import io.nekohasekai.sagernet.ktx.needReload
+import io.nekohasekai.sagernet.simple.telemetry.RemoteChangeSignal
 import io.nekohasekai.sagernet.ui.ValidationForm
 import io.nekohasekai.sagernet.validation.Rule
 import moe.matsuri.nb4a.ui.EditConfigPreference
@@ -60,6 +63,36 @@ abstract class SettingsScreenFragment(@XmlRes private val preferences: Int) : Pr
         // The JSON editors write from their own activity.
         preferenceScreen?.let { screen ->
             for (i in 0 until screen.preferenceCount) refreshEditors(screen.getPreference(i))
+        }
+    }
+
+    // Crown (touch point 30): a remote change (add-proactive-telemetry C7) applied in :bg shows on an open screen: the
+    // rows read the store again, as they do when the screen opens. Setting the same value back writes nothing and
+    // calls no change listener (no reload asked).
+    private val remoteChanges = RemoteChangeSignal.Watch { preferenceScreen?.let(::reread) }
+
+    override fun onStart() {
+        super.onStart()
+        remoteChanges.start(requireContext())
+    }
+
+    override fun onStop() {
+        remoteChanges.stop(requireContext())
+        super.onStop()
+    }
+
+    private fun reread(preference: Preference) {
+        val store = preferenceManager.preferenceDataStore
+        val key = preference.key
+        if (store != null && key != null && preference.isPersistent) {
+            when (preference) {
+                is TwoStatePreference -> preference.isChecked = store.getBoolean(key, preference.isChecked)
+                is EditTextPreference -> preference.text = store.getString(key, preference.text)
+                is ListPreference -> store.getString(key, preference.value)?.let { preference.value = it }
+            }
+        }
+        if (preference is PreferenceGroup) {
+            for (i in 0 until preference.preferenceCount) reread(preference.getPreference(i))
         }
     }
 
