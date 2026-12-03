@@ -56,7 +56,8 @@ interface TelemetryProcessLock {
  *   died) is reconciled by [onNewFile] at once, before any write of this process lands in a file that says "off";
  * - a handle is never closed once its file may have been replaced (it is kept for the life of the process instead):
  *   SQLite before about 3.18 (Android 7-8) checkpoints and deletes `-wal`/`-shm` BY PATH when the last connection to a
- *   database closes, and those would be the new file's. Re-creations are rare, so a few descriptors are kept.
+ *   database closes, and those would be the new file's. Only a re-creation retires one, so few are kept; a handle
+ *   dropped with the generation unchanged under the lock (a damage found in a use) is closed.
  * Never throws; [withStore] returns null when the queue cannot be used now. Not for the main thread.
  */
 class TelemetryDb(
@@ -131,7 +132,7 @@ class TelemetryDb(
     /** Under the shared lock: the current handle (reopened when another process re-created the file), then [block]. */
     private fun <T> attempt(block: (TelemetryStore) -> T): Outcome {
         val now = lock.generation()
-        handle?.let { if (generation != now) closeHandle() }
+        handle?.let { if (generation != now) retireHandle() }
         var opened = false
         val current = handle ?: run {
             if (failedAt != Long.MIN_VALUE && clock() - failedAt < reopenAfterMs) return Outcome.Unavailable
@@ -157,6 +158,7 @@ class TelemetryDb(
             // The corruption flag counts even when the SQLite error was hidden by a later one (a failed endTransaction).
             if (current.takeCorruption() || ops.damaged(e)) {
                 // Drop the handle before anything else: its transaction has ended, so this process holds no SQLite lock.
+                // The shared lock is held and the generation was just checked: closing it is safe (see closeHandle).
                 closeHandle()
                 Outcome.Damaged(e)
             } else {
@@ -171,7 +173,7 @@ class TelemetryDb(
      * it is damaged there too. True when a usable file is current.
      */
     internal fun repair(): Boolean = synchronized(guard) {
-        closeHandle()
+        retireHandle()
         try {
             lock.exclusive {
                 val fresh = try {
@@ -238,9 +240,22 @@ class TelemetryDb(
         }
     }
 
-    /** Drops the current handle without closing it (see the class comment). */
-    private fun closeHandle() {
+    /**
+     * Drops the current handle without closing it, for a handle whose file may have been replaced (see the class
+     * comment): the generation moved, or it is not known under a lock.
+     */
+    private fun retireHandle() {
         handle?.let { retired += it }
+        handle = null
+    }
+
+    /**
+     * Closes the current handle. Only under the process lock with the generation unchanged: no re-creation happened
+     * since it was opened (the bump comes before any delete), so the path still names its file, and whatever SQLite
+     * removes on close is its own. A file that keeps failing but is judged healthy must not leak a handle per use.
+     */
+    private fun closeHandle() {
+        handle?.let { runCatching { it.close() } }
         handle = null
     }
 }

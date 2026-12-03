@@ -85,6 +85,7 @@ class TelemetryDbTest {
     private inner class Ops : TelemetryFileOps {
         val deletes = AtomicInteger()
         val closes = AtomicInteger()
+        val opens = AtomicInteger()
         var last: ArmedSql? = null
         override fun open(): TelemetryHandle {
             // The file at the path is damaged (shared by both "processes", like the disk): a fresh open fails.
@@ -95,6 +96,7 @@ class TelemetryDbTest {
                 val sql = ArmedSql(jdbc, corruption)
                 val opened = TelemetryStore(sql).apply { create(); check() }
                 last = sql
+                opens.incrementAndGet()
                 return object : TelemetryHandle {
                     override val store = opened
                     override fun takeCorruption() = corruption.getAndSet(false)
@@ -189,9 +191,25 @@ class TelemetryDbTest {
         assertEquals(0, bg.ops.deletes.get())
         assertEquals(listOf("ui-2", "bg-2"), rowsAtPath())
         assertTrue(enabledAtPath())
-        // No handle of a replaced file is closed (old SQLite would delete the new file's WAL by path on that close).
-        assertEquals(0, ui.ops.closes.get())
+        // :bg's handle of the replaced file is never closed (old SQLite would delete the new file's WAL by path on that
+        // close); the UI closed its own damaged handle before the replacement, while the path still named that file.
         assertEquals(0, bg.ops.closes.get())
+        assertEquals(1, ui.ops.closes.get())
+    }
+
+    @Test
+    fun aFileThatKeepsFailingButIsJudgedHealthyLeaksNoHandles() {
+        val ui = Process(SharedLock())
+        ui.db.withStore { it.reconcile(true, "[]") }
+        // Every use fails as damage, but the fresh open at the path judges the file healthy: nothing is deleted, and
+        // each handle dropped with the generation unchanged is closed, not kept.
+        repeat(50) {
+            assertNull(ui.db.withStore { throw SQLException("[SQLITE_CORRUPT] database disk image is malformed") })
+        }
+        assertEquals(0, ui.ops.deletes.get())
+        assertEquals(ui.ops.opens.get(), ui.ops.closes.get())
+        assertEquals(TelemetryStore.Insert.QUEUED, ui.insert("after"))
+        assertEquals(ui.ops.opens.get() - 1, ui.ops.closes.get())
     }
 
     @Test
