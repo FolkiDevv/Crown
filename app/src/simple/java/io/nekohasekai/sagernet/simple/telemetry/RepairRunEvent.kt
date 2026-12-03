@@ -27,9 +27,6 @@ object RepairRunEvent {
     /** Own servers listed from «Доступность серверов» at most. */
     const val MAX_OWN_SERVERS = 100
 
-    /** A DNS setting before or after a fix (a list of servers fits). */
-    const val MAX_SETTING = 500
-
     private val VALUE_KEYS = listOf(
         RepairValues.CLOCK_OFFSET_S, RepairValues.REACHED, RepairValues.ASKED, RepairValues.DAYS_LEFT, RepairValues.LATENCY_MS,
     )
@@ -127,8 +124,9 @@ object RepairRunEvent {
     }
 
     /**
-     * The server a fix switched by reference; any other setting (DNS, MTU) as it was and is, but a link only by its
-     * scheme and host (a private DoH address carries its token in the path or user info).
+     * The server a fix switched by reference; a number (MTU) as it was and is; anything else (DNS) only through
+     * [TelemetryAddress]: scheme and host when unambiguous, else `{"set": true}` (a private DoH address carries its
+     * token in the path or user info).
      */
     private fun fixChange(change: FixChange, server: (Long) -> ServerInfo): JSONObject {
         val json = JSONObject().put("setting", change.setting)
@@ -136,11 +134,14 @@ object RepairRunEvent {
             json.put("before", (change.before.toLongOrNull()?.let(server) ?: ServerInfo.FOREIGN).ref())
             json.put("after", (change.after.toLongOrNull()?.let(server) ?: ServerInfo.FOREIGN).ref())
         } else {
-            json.put("before", TelemetryLinks.hostOnly(change.before).take(MAX_SETTING))
-                .put("after", TelemetryLinks.hostOnly(change.after).take(MAX_SETTING))
+            json.put("before", settingValue(change.before)).put("after", settingValue(change.after))
         }
         return json
     }
+
+    private val NUMBER = Regex("^-?\\d{1,9}$")
+
+    private fun settingValue(value: String): Any = if (NUMBER.matches(value)) value else TelemetryAddress.json(value)
 
     /**
      * Queues the run (UI process, «Починка» of the simple interface). Builds it on the telemetry thread: it reads the

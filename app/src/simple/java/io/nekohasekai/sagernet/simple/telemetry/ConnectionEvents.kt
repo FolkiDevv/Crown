@@ -188,14 +188,3 @@ object ConnectionEvents {
     fun firstOk(connectedAt: Long, okAt: Long?): Long? =
         okAt?.let { it - connectedAt }?.takeIf { it in 0..FIRST_OK_WINDOW_MS }
 }
-
-/** Links inside telemetry texts: a path, a query or user info can hold a token (a private DoH id, a subscription secret). */
-object TelemetryLinks {
-
-    private val LINK = Regex("""([A-Za-z][A-Za-z0-9+.-]*)://([^\s/?#]*)\S*""")
-
-    /** Every link in [text] cut to its scheme and host (with the port): no user info, path, query or fragment. */
-    @JvmStatic
-    fun hostOnly(text: String): String =
-        LINK.replace(text) { "${it.groupValues[1]}://${it.groupValues[2].substringAfterLast('@')}" }
-}

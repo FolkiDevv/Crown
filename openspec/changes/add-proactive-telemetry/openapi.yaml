@@ -925,7 +925,11 @@ components:
           type: boolean
         fix_change:
           type: object
-          description: Сервер — ссылкой `ServerRef`; DNS «было/стало» — как есть, но ссылка только схемой и хостом (без пользователя, пути и запроса).
+          description: >-
+            `setting`, `before` и `after`. Сервер — ссылкой `ServerRef`; число (MTU) — строкой как есть; адрес (DNS) —
+            объектом `{scheme?, host}` только для однозначного адреса (в исходной строке нет `@` и `%40`, пробелов,
+            управляющих и не-ASCII символов; хост — ASCII-имя DNS, punycode допустим, без `_`, или IP-литерал без zone
+            id), иначе `{"set": true}`; пустое значение — `{"set": false}`. Порт, путь, запрос и фрагмент не отправляются.
         elapsed_ms:
           type: integer
         values:

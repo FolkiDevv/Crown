@@ -55,16 +55,6 @@ class ConnectionEventsTest {
     }
 
     @Test
-    fun linksKeepOnlySchemeAndHost() {
-        assertEquals(
-            "download https://rules.example.org failed",
-            TelemetryLinks.hostOnly("download https://u:pw@rules.example.org/private/token-1234.srs?key=abc failed"),
-        )
-        assertEquals("tls://1.1.1.1:853", TelemetryLinks.hostOnly("tls://1.1.1.1:853/x"))
-        assertEquals("8.8.8.8 local", TelemetryLinks.hostOnly("8.8.8.8 local"))
-    }
-
-    @Test
     fun autoProbesBetweenPolls() {
         // A dead member with a full failure window: the window counter no longer moves, the probes do.
         assertEquals(0 to 1, ConnectionEvents.newProbes(1, okMoved = false, failMoved = true, streak = 0))

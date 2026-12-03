@@ -197,6 +197,10 @@ class TelemetryStoreTest {
     fun twoProcessesWritingAtOnceLoseNothing() {
         on()
         JdbcSql(file).use { second ->
+            // Two tight loops of 300 write transactions: SQLite's busy handler does not queue waiters, so on a loaded
+            // machine one connection can lose every gap of the other's loop for longer than the device's 2.5 s and get
+            // SQLITE_BUSY. What is checked here is that no write is lost or doubled, not how long a starved writer waits.
+            for (connection in listOf(sql, second)) connection.execute("PRAGMA busy_timeout=60000")
             val other = TelemetryStore(second)
             val pool = Executors.newFixedThreadPool(2)
             val start = CountDownLatch(1)

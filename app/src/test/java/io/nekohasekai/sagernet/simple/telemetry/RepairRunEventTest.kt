@@ -89,8 +89,9 @@ class RepairRunEventTest {
         val dns = steps.getValue("DNS_VPN")
         assertEquals("vpn_dns_alternative", dns.getString("fix"))
         assertTrue(dns.getBoolean("fix_undone"))
-        assertEquals("https://dns.example.org", dns.getJSONObject("fix_change").getString("before"))
-        assertEquals("tls://1.1.1.1", dns.getJSONObject("fix_change").getString("after"))
+        // User info in the DNS link: only set; a plain one by scheme and host.
+        assertJson("""{"set":true}""", dns.getJSONObject("fix_change").getJSONObject("before"))
+        assertJson("""{"scheme":"tls","host":"1.1.1.1"}""", dns.getJSONObject("fix_change").getJSONObject("after"))
     }
 
     @Test
