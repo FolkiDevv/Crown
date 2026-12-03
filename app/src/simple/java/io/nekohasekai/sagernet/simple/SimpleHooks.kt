@@ -60,6 +60,7 @@ object SimpleHooks {
      */
     @JvmStatic
     fun onServiceStopped(restart: Boolean) = guarded {
+        ServiceConnects.stopped()
         // Before the start of the connection is forgotten below: a refused restore ends the session it left.
         ConnectionTelemetry.onStopped(restart)
         if (!restart) ConnectionTelemetry.closeDueLater()

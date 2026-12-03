@@ -1,8 +1,6 @@
 package io.nekohasekai.sagernet.simple.repair
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -60,7 +58,7 @@ object RemoteRepair {
         )
         val state = { DataStore.serviceState }
         val env = RepairEnvironment(
-            vpnConnected = { state() == BaseService.State.Connected },
+            vpnConnected = { ServiceConnects.core.connected() },
             serviceOff = { !state().started && state() != BaseService.State.Stopping },
             // No binding to the running service from here: «Сайты через VPN» is not checked by a remote run.
             testConnection = { null },
@@ -69,11 +67,11 @@ object RemoteRepair {
             stopVpn = {},
             // The user's run counts the home screen's state callbacks; here the service's own connects in this process
             // (the same wait, ConnectWatch): a fix's reload is rechecked only on the new core, a start in flight waited for.
-            connects = { ServiceConnects.watch.connects },
+            connects = { ServiceConnects.core.watch.connects },
             awaitConnected = { after, timeoutMs ->
                 val since = SystemClock.elapsedRealtime()
                 Logs.i("simple repair (remote): waiting for the service to connect (connects so far $after)")
-                ServiceConnects.watch.awaitConnected(after, timeoutMs).also { connected ->
+                ServiceConnects.core.watch.awaitConnected(after, timeoutMs).also { connected ->
                     val took = SystemClock.elapsedRealtime() - since
                     Logs.i("simple repair (remote): service ${if (connected) "connected" else "not connected"} after $took ms")
                 }
@@ -92,20 +90,20 @@ object RemoteRepair {
 
 /**
  * The connects of the service in `:bg`, for the remote «Починка» (it runs there, with no screen and no service
- * connection). Counted from SimpleHooks.onServiceStarted, which runs on the main thread just before the service sets
- * its state to Connected: the count is posted behind that, so it rises only once the state is Connected, as the home
- * screen counts it. In-memory: a new `:bg` process starts from 0, and a remote run never outlives its process.
+ * connection, so the home screen's state callbacks are not there): counted from SimpleHooks.onServiceStarted and
+ * onServiceStopped, which run just before the service reports Connected and Stopped. In-memory: a new `:bg` process
+ * starts from 0 with the service off, and a remote run never outlives its process.
  */
 object ServiceConnects {
-    val watch = ConnectWatch { DataStore.serviceState == BaseService.State.Connected }
-
-    private val main by lazy { Handler(Looper.getMainLooper()) }
-
-    /** The service is about to report Connected (on the main thread). */
-    @JvmStatic
-    fun started() {
-        main.post { watch.onConnected() }
+    val core = CoreConnects {
+        DataStore.serviceState.let { it == BaseService.State.Connecting || it == BaseService.State.Connected }
     }
+
+    @JvmStatic
+    fun started() = core.started()
+
+    @JvmStatic
+    fun stopped() = core.stopped()
 }
 
 /** The job of [RemoteRepair], run in `:bg`. */
