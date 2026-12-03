@@ -18,16 +18,20 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.util.concurrent.TimeUnit
 
-/** One way a request reaches the backend (design D6, spec «Маршрут отправки»). */
-enum class TelemetryPath(@JvmField val key: String) {
+/**
+ * One way a request reaches the backend (design D6, spec «Маршрут отправки»). [key]: the name in the log (`route=…`);
+ * [wire]: the `route` the request itself carries (contract `BatchHeader.route`, `SyncRequest.route`): `core` through the
+ * app's core, `direct` straight to the backend (the bound physical network and the default network alike).
+ */
+enum class TelemetryPath(@JvmField val key: String, @JvmField val wire: String) {
     /** Through the core: the mixed inbound (SOCKS on loopback), or the tun when the mixed inbound is off. */
-    CORE("core"),
+    CORE("core", "core"),
 
     /** Past the VPN through the physical network's socket factory (`SagerNet.underlyingNetwork`). */
-    DIRECT("direct"),
+    DIRECT("direct", "direct"),
 
-    /** The ordinary way over the default network (Crown's VPN not connected). */
-    DEFAULT("default"),
+    /** The ordinary way over the default network (Crown's VPN not connected): straight to the backend too. */
+    DEFAULT("default", "direct"),
 }
 
 /** Which paths an attempt tries, in order (pure: the JVM tests check every case). */
