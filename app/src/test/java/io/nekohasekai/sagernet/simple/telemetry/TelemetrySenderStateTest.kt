@@ -144,6 +144,62 @@ class TelemetrySenderStateTest {
         assertFalse(store.dropped().any)
     }
 
+    @Test
+    fun aRefusedQueueDroppedGivesItsCountsBack() {
+        // 400/413 on a packet that carries `queue_dropped`: the counts it reported go out again with the next one.
+        store.insert(event(1), now(t0))
+        val body = JSONObject().put("id", "%032x".format(2)).put("type", SenderState.TYPE_QUEUE_DROPPED)
+            .put("age", 3).put("overflow", 4).put("rejected", 5).toString()
+        store.insert(QueuedEvent("%032x".format(2), 1, t0, now(t0).mono, 1, body), now(t0))
+        val seqs = store.oldest(2).map { it.seq }
+        val reaction = TelemetryProtocol.EventsReaction.Rejected(400, "bad_envelope")
+        assertEquals(2, SenderState.applyEvents(store, seqs, reaction))
+        assertEquals(TelemetryDropped(3, 4, 5 + 2), store.dropped())
+        assertEquals(0L, store.size().first)
+    }
+
+    private fun attempt(t: Long, farewellId: Int = 90) =
+        SenderState.openAttempt(store, now(t), 7, "1.2.3", "abcdef12") { event(farewellId, TelemetrySender.TYPE_FAREWELL, t) }
+
+    @Test
+    fun anAttemptDropsEventsOverSevenDaysOldBeforeSending() {
+        // A week offline with :bg alive: no insert trimmed them, the attempt does (never sent, counted as age).
+        store.insert(event(1), now(t0))
+        store.insert(event(2, t = t0 + 2 * 86_400_000L), now(t0 + 2 * 86_400_000L))
+        val gate = attempt(t0 + 8 * 86_400_000L)
+        assertTrue(gate.enabled)
+        assertFalse(store.contains("%032x".format(1)))
+        assertTrue(store.contains("%032x".format(2)))
+        assertEquals(1L, store.dropped().age)
+        assertEquals("1.2.3" to "abcdef12", SenderState.version(store, 7))
+    }
+
+    @Test
+    fun anAttemptBeforeTheFarewellEventQueuesItSoItIsNeverLost() {
+        // X4: the flag went off (its transaction), then an attempt ran before onTelemetryOff queued the event, or the
+        // process died in between. The attempt queues it, once; the late queueFarewell adds nothing.
+        goOff()
+        assertEquals(0L, store.size().first)
+        val gate = attempt(t0 + 2000)
+        assertTrue(gate.farewell && gate.farewellQueued)
+        assertTrue(store.contains("%032x".format(90)))
+        assertFalse(attempt(t0 + 3000, farewellId = 91).farewellQueued)
+        assertFalse(SenderState.queueFarewell(store, event(92, TelemetrySender.TYPE_FAREWELL)))
+        assertEquals(1L, store.size().first)
+        // Sent and the farewell over: a late queueFarewell after its end adds nothing either.
+        assertTrue(SenderState.endFarewell(store))
+        assertFalse(SenderState.queueFarewell(store, event(93, TelemetrySender.TYPE_FAREWELL)))
+        assertFalse(attempt(t0 + 4000, farewellId = 94).farewellQueued)
+        assertEquals(0L, store.size().first)
+    }
+
+    @Test
+    fun anExpiredFarewellQueuesNoEvent() {
+        goOff(t0)
+        assertFalse(attempt(t0 + SenderState.FAREWELL_MS + 1).farewellQueued)
+        assertEquals(0L, store.size().first)
+    }
+
     // ------------------------------------------------------------------------------------------------ farewell
 
     private fun goOff(t: Long = t0 + 1000): TelemetryTransition = store.reconcile(false, null, t)

@@ -48,6 +48,15 @@ object SendPolicy {
         SendTrigger.QUEUE -> Choice.KEEP
     }
 
+    /**
+     * Whether the start of [process] registers the hourly job (KEEP: a second registration changes nothing, so the UI
+     * and `:bg` may both do it at once). `:bg` too: after an update only `:bg` starts (PackageReplacedReceiver), and
+     * someone who drives the VPN from the tile or autostart may not open the UI for days.
+     */
+    @JvmStatic
+    fun periodicOnStart(process: String?, enabled: Boolean, farewell: Boolean): Boolean =
+        (process == "ui" || process == "bg") && (enabled || farewell)
+
     /** The unique work's state from its [infos] (state and run attempt count of each). */
     @JvmStatic
     fun view(infos: List<Pair<WorkInfo.State, Int>>): SendWork = when {

@@ -62,12 +62,17 @@ object TelemetryWork {
 
     private fun manager(): RemoteWorkManager = RemoteWorkManager.getInstance(SagerNet.application)
 
-    /** The hourly job; KEEP, so a running period is not restarted. */
+    /**
+     * The hourly job; KEEP, so a running period is not restarted. Its first run is an hour after it is registered: the
+     * moment of registering already has its own one-time attempt ("telemetry on", the farewell, a foreground start),
+     * and a periodic run at once would be a second `/v1/sync` right after it.
+     */
     @JvmStatic
     fun ensurePeriodic() {
         if (!Telemetry.configured) return
         run("periodic") {
             val request = PeriodicWorkRequest.Builder(TelemetryWorker::class.java, 1, TimeUnit.HOURS)
+                .setInitialDelay(1, TimeUnit.HOURS)
                 .setConstraints(constraints)
                 .setInputData(input(KIND_PERIODIC))
                 .build()
@@ -177,9 +182,8 @@ object TelemetryWork {
         if (state.third) {
             Log.i(TelemetryQueue.TAG, "farewell over 7 days: cleared")
             cancelPeriodic()
-        } else if (state.first || state.second) {
-            // Only the default process (UI) re-registers it: from :bg it would wake the UI process for nothing.
-            if (TelemetryQueue.process == "ui") ensurePeriodic()
+        } else if (SendPolicy.periodicOnStart(TelemetryQueue.process, state.first, state.second)) {
+            ensurePeriodic()
         }
     }
 

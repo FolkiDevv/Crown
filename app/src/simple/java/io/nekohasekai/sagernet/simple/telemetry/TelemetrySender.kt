@@ -85,22 +85,12 @@ object TelemetrySender {
         if (TelemetryQueue.process != "bg") return idle("not the :bg process")
         // Spec: the flag is reconciled at each send.
         TelemetrySwitch.reconcileNow("send")
-        val now = System.currentTimeMillis()
         val gate = TelemetryQueue.withStore { store ->
-            store.transaction {
-                SenderState.rememberVersion(store, BuildConfig.VERSION_CODE.toLong(), BuildConfig.VERSION_NAME, coreRef())
-                // Events over 7 days old never go out (spec «Очередь телеметрии»), also when no insert trimmed them
-                // (a week offline with :bg alive, a farewell): they are dropped and counted here.
-                store.trimAge(TelemetryQueue.now())
-                Gate(
-                    enabled = store.enabled(),
-                    farewell = SenderState.farewellPending(store),
-                    farewellExpired = SenderState.farewellExpired(store, now),
-                    mustWait = SenderState.mustWait(store, now),
-                    pairs = store.pairs(),
-                )
+            SenderState.openAttempt(store, TelemetryQueue.now(), BuildConfig.VERSION_CODE.toLong(), BuildConfig.VERSION_NAME, coreRef()) {
+                TelemetryQueue.event(TYPE_FAREWELL).queued()
             }
         } ?: return Report(Next.RETRY, null, null, null, 0, 0, "queue unavailable")
+        if (gate.farewellQueued) Log.i(TelemetryQueue.TAG, "farewell event was missing: queued now")
 
         if (gate.farewell && gate.farewellExpired) {
             endFarewell()
@@ -122,12 +112,6 @@ object TelemetrySender {
             }
             return idle("no identity pair the contract accepts (no shortUuid, or a HWID outside [a-zA-Z0-9=-]{10,64})")
         }
-        if (gate.farewell) {
-            // Its event is queued when the flag goes off; a process killed in between left none: queued here once.
-            val queued = TelemetryQueue.withStore { SenderState.queueFarewell(it, TelemetryQueue.event(TYPE_FAREWELL).queued()) }
-            if (queued == true) Log.i(TelemetryQueue.TAG, "farewell event was missing: queued now")
-        }
-
         val plan = TelemetryHttp.plan()
         var route: TelemetryHttp.Route? = null
         try {
@@ -228,14 +212,6 @@ object TelemetrySender {
             route?.close()
         }
     }
-
-    private class Gate(
-        val enabled: Boolean,
-        val farewell: Boolean,
-        val farewellExpired: Boolean,
-        val mustWait: Boolean,
-        val pairs: String?,
-    )
 
     private fun failed(path: TelemetryPath?, sync: String?, packets: Int, events: Int, delivered: Boolean): Report {
         val outcome = if (TelemetryHttp.noNetwork()) AttemptOutcome.NO_NETWORK else AttemptOutcome.UNREACHABLE
@@ -357,6 +333,6 @@ object TelemetrySender {
     @JvmStatic
     fun coreRef(): String = BuildConfig.THRONE_CORE_REF.take(8)
 
-    const val TYPE_QUEUE_DROPPED = "queue_dropped"
+    const val TYPE_QUEUE_DROPPED = SenderState.TYPE_QUEUE_DROPPED
     const val TYPE_FAREWELL = "farewell"
 }

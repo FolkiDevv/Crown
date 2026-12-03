@@ -20,8 +20,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -90,6 +95,12 @@ private fun time(context: Context, t: Long): String {
 @Composable
 fun TelemetryStatusScreen(status: SenderStatus?, onBack: () -> Unit, modifier: Modifier = Modifier) {
     BackHandler(onBack = onBack)
+    // Telemetry ended while the screen is open (the farewell finished, an own subscription went): its text no longer
+    // holds, so the screen closes. Only after a status was shown: the first read is still on its way at the start.
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(status == null) {
+        if (status != null) shown = true else if (shown) onBack()
+    }
     val context = LocalContext.current
     Scaffold(
         modifier = modifier,

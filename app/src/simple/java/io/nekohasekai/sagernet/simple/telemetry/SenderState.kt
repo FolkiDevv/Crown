@@ -101,9 +101,60 @@ object SenderState {
     @JvmStatic
     fun applyEvents(store: TelemetryStore, seqs: List<Long>, reaction: TelemetryProtocol.EventsReaction): Int = when (reaction) {
         is TelemetryProtocol.EventsReaction.Delivered -> store.remove(seqs)
-        is TelemetryProtocol.EventsReaction.Rejected -> store.remove(seqs, rejected = true)
+        is TelemetryProtocol.EventsReaction.Rejected -> store.transaction {
+            // A refused `queue_dropped` gives its counts back: they go out again with the next one.
+            val reported = store.bodies(seqs).mapNotNull(::droppedCounts)
+            val removed = store.remove(seqs, rejected = true)
+            for (counts in reported) store.addDropped(counts)
+            removed
+        }
         is TelemetryProtocol.EventsReaction.Wait, is TelemetryProtocol.EventsReaction.Keep -> 0
     }
+
+    /** The counts a queued `queue_dropped` event reports; null for any other event. */
+    private fun droppedCounts(body: String): TelemetryDropped? = try {
+        val json = JSONObject(body)
+        if (json.optString("type") != TYPE_QUEUE_DROPPED) {
+            null
+        } else {
+            TelemetryDropped(json.optLong("age"), json.optLong("overflow"), json.optLong("rejected"))
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    const val TYPE_QUEUE_DROPPED = "queue_dropped"
+
+    // ------------------------------------------------------------------------------------------------ the attempt
+
+    /** What an attempt found when it began. */
+    data class AttemptGate(
+        val enabled: Boolean,
+        val farewell: Boolean,
+        val farewellExpired: Boolean,
+        val mustWait: Boolean,
+        val pairs: String?,
+        /** The farewell's event was missing and is queued now. */
+        val farewellQueued: Boolean,
+    )
+
+    /**
+     * The first step of an attempt, one transaction at [now]: remember this version's name and core (for its events
+     * sent after an update), drop events over 7 days old (spec «Очередь телеметрии»: never sent, counted), read the
+     * gate. A farewell whose `farewell` event is missing gets it here ([farewellEvent]), once: the event is queued
+     * when the flag goes off, but an attempt can run between the flag's transaction and that, or the process can die
+     * in between; without it the farewell would end without its event.
+     */
+    @JvmStatic
+    fun openAttempt(store: TelemetryStore, now: TelemetryNow, vc: Long, vn: String, core: String, farewellEvent: () -> QueuedEvent): AttemptGate =
+        store.transaction {
+            rememberVersion(store, vc, vn, core)
+            store.trimAge(now)
+            val farewell = farewellPending(store)
+            val expired = farewellExpired(store, now.t)
+            val queued = farewell && !expired && store.get(KEY_FAREWELL_ID) == null && queueFarewell(store, farewellEvent())
+            AttemptGate(store.enabled(), farewell, expired, mustWait(store, now.t), store.pairs(), queued)
+        }
 
     // ------------------------------------------------------------------------------------------------ Retry-After
 

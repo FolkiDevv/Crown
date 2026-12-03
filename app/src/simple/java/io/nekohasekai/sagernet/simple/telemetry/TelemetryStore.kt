@@ -307,6 +307,17 @@ class TelemetryStore(private val sql: TelemetrySql) {
         return TelemetryDropped(count(KEY_DROPPED_AGE), count(KEY_DROPPED_OVERFLOW), count(KEY_DROPPED_REJECTED))
     }
 
+    /** Adds [counts] to the dropped counters (a refused `queue_dropped` gives its counts back). */
+    fun addDropped(counts: TelemetryDropped) = sql.transaction {
+        if (counts.age > 0) addDropped(KEY_DROPPED_AGE, counts.age)
+        if (counts.overflow > 0) addDropped(KEY_DROPPED_OVERFLOW, counts.overflow)
+        if (counts.rejected > 0) addDropped(KEY_DROPPED_REJECTED, counts.rejected)
+    }
+
+    /** The bodies of the queued events with these [seqs] (missing ones are skipped). */
+    fun bodies(seqs: Collection<Long>): List<String> =
+        seqs.flatMap { seq -> sql.query("SELECT `body` FROM `queue` WHERE `seq` = ?", seq) { it.string(0) }.filterNotNull() }
+
     /** Takes [reported] (a `queue_dropped` event now queued) off the dropped counters; later drops stay counted. */
     fun subtractDropped(reported: TelemetryDropped) = sql.transaction {
         val now = dropped()

@@ -37,6 +37,17 @@ class TelemetrySendPolicyTest {
     }
 
     @Test
+    fun theBackgroundProcessRegistersTheHourlyJobToo() {
+        // After an update only :bg starts; a tile or autostart user may not open the UI for days.
+        assertTrue(SendPolicy.periodicOnStart("bg", enabled = true, farewell = false))
+        assertTrue(SendPolicy.periodicOnStart("ui", enabled = true, farewell = false))
+        assertTrue(SendPolicy.periodicOnStart("bg", enabled = false, farewell = true))
+        assertFalse(SendPolicy.periodicOnStart("bg", enabled = false, farewell = false))
+        assertFalse(SendPolicy.periodicOnStart("watch", enabled = true, farewell = false))
+        assertFalse(SendPolicy.periodicOnStart(null, enabled = true, farewell = false))
+    }
+
+    @Test
     fun theWorkStateIsReadFromWorkManager() {
         assertEquals(SendWork.NONE, SendPolicy.view(emptyList()))
         assertEquals(SendWork.NONE, SendPolicy.view(listOf(WorkInfo.State.SUCCEEDED to 3, WorkInfo.State.CANCELLED to 0)))

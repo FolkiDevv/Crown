@@ -75,6 +75,9 @@ object TelemetryHttp {
         .callTimeout(CALL_MS, TimeUnit.MILLISECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
+        // One request per call: a reset is "no answer" (TelemetryProtocol.eventsReaction(null)), retried after a
+        // pause, not posted again at once (contract: repeat with a pause).
+        .retryOnConnectionFailure(false)
 
     /** A route opened for one attempt; [close] it at the end. */
     class Route internal constructor(
