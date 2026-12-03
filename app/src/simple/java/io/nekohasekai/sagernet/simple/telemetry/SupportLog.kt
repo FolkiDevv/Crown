@@ -13,6 +13,7 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.simple.CrashMarker
 import io.nekohasekai.sagernet.simple.CrashReport
 import io.nekohasekai.sagernet.simple.repair.ReportRedactor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -176,9 +177,12 @@ object SupportLog {
         return try {
             val crash = withContext(Dispatchers.IO) { if (available()) CrashReport.lastReported() ?: NO_CRASH else null }
                 ?: return false
-            start(context, LogReason.CRASH, crash = crash.takeIf { it !== NO_CRASH })
+            // Another bundle under way in this process (a second tap, a press elsewhere): the share sheet, as before.
+            if (!start(context, LogReason.CRASH, crash = crash.takeIf { it !== NO_CRASH })) return false
             Toast.makeText(context.applicationContext, R.string.simple_support_started, Toast.LENGTH_SHORT).show()
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TelemetryQueue.TAG, "crash log not sent to support", e)
             false

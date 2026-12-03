@@ -248,6 +248,18 @@ class LogBundleTest {
     }
 
     @Test
+    fun anAttemptThatStoppedEarlyAnswersTheButton() {
+        // Stored at 1000, pressed at 900: an attempt from 1500 to 2000 that never reached step 4 (sync 503, Retry-After).
+        LogBundles.put(store, pending("a", t = 1_000L))
+        LogBundles.attemptEnded(store, startedAt = 1_500L, now = 2_000L)
+        assertEquals(LogBundles.Outcome.Later, LogBundles.outcome(store, "a", since = 900L))
+        // A bundle stored while an attempt ran is not that attempt's: its button keeps waiting.
+        LogBundles.put(store, pending("b", t = 3_000L))
+        LogBundles.attemptEnded(store, startedAt = 2_500L, now = 3_500L)
+        assertEquals(LogBundles.Outcome.Waiting, LogBundles.outcome(store, "b", since = 2_900L))
+    }
+
+    @Test
     fun aBundleWaitsSevenDaysAtMost() {
         val p = pending("a", t = 10_000_000_000L)
         assertFalse(LogBundles.expired(p, p.t + LogBundles.MAX_AGE_MS))

@@ -66,12 +66,15 @@ object TelemetrySender {
     /** One attempt now (blocking; attempts of this process run one at a time). Only `:bg` sends. */
     @JvmStatic
     fun attempt(trigger: String): Report = synchronized(lock) {
+        val started = System.currentTimeMillis()
         val report = try {
             run(trigger)
         } catch (e: Throwable) {
             Log.w(TelemetryQueue.TAG, "telemetry attempt failed ($trigger)", e)
             Report(Next.RETRY, null, null, null, 0, 0, "error ${e.javaClass.simpleName}")
         }
+        // C8: a log bundle this attempt could have sent but did not reach (an early stop): "later" for its button.
+        if (TelemetryQueue.process == "bg") TelemetryQueue.withStore { LogBundles.attemptEnded(it, started, System.currentTimeMillis()) }
         Log.i(TelemetryQueue.TAG, "attempt ($trigger): $report")
         report
     }
@@ -211,7 +214,12 @@ object TelemetrySender {
                 return Report(Next.DONE, AttemptOutcome.DELIVERED, route?.path, syncNote, packets, events, "farewell done ${log.note}".trim())
             }
             cleanVersions()
-            val outcome = if (rejected) AttemptOutcome.REJECTED else AttemptOutcome.DELIVERED
+            val outcome = when {
+                rejected -> AttemptOutcome.REJECTED
+                // C8: nothing answered this attempt (a farewell with only a waiting log bundle): not "delivered".
+                route == null && log.waiting -> if (TelemetryHttp.noNetwork()) AttemptOutcome.NO_NETWORK else AttemptOutcome.UNREACHABLE
+                else -> AttemptOutcome.DELIVERED
+            }
             // Over MAX_PACKETS with more waiting, or a log bundle kept (507, no answer): the next run goes on soon.
             val again = more > 0 || log.waiting
             return finish(outcome, if (again) Next.RETRY else Next.DONE, route?.path, syncNote, packets, events, delivered, listOfNotNull(if (more > 0) "more waiting $more" else null, log.note.ifEmpty { null }).joinToString(" "))

@@ -258,6 +258,18 @@ object LogBundles {
     }
 
     /**
+     * An attempt that began at [startedAt] ended at [now]: the pending bundle stored before it began and still pending
+     * was tried, whether the attempt reached step 4 or stopped earlier (no network, 429/503, Retry-After, telemetry
+     * off). Its button then says «Отправим, когда появится связь» instead of waiting out its time. A bundle stored
+     * during the attempt is left alone: the next attempt is its own.
+     */
+    @JvmStatic
+    fun attemptEnded(store: TelemetryStore, startedAt: Long, now: Long) = store.transaction {
+        val current = pending(store) ?: return@transaction
+        if (current.t <= startedAt) store.put(KEY_PENDING, current.copy(triedT = now).json())
+    }
+
+    /**
      * Bundle [id] leaves the queue: [logId] on a 200, [code] when refused (400, 403, 413, 429), neither when it expired
      * or its file is gone. Only if it is still the pending one (a newer bundle may have replaced it meanwhile: the newer
      * one stays). Returns whether it was removed.

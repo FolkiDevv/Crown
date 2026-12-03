@@ -37,6 +37,9 @@ object TelemetryLogs {
 
     private val UUID_FORM = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
+    /** The backend's `Identity.hwid` pattern (openapi.yaml). */
+    private val HWID_FORM = Regex("[a-zA-Z0-9=-]{10,64}")
+
     @JvmStatic
     fun dir(): File = File(SagerNet.application.noBackupFilesDir, DIR)
 
@@ -155,6 +158,8 @@ object TelemetryLogs {
                 !file.isFile -> "file gone"
                 file.length() > LogBundle.MAX_BYTES -> "too large"
                 pending.identities.isEmpty() -> "no pairs"
+                // The backend's Identity pattern; anything else could not even go in the header (OkHttp: ASCII only).
+                pending.identities.any { !HWID_FORM.matches(it.hwid) } -> "a pair the backend refuses"
                 else -> null
             }
             if (drop != null) {
@@ -187,13 +192,18 @@ object TelemetryLogs {
             }
             return when (val reaction = TelemetryProtocol.logReaction(answer)) {
                 is TelemetryProtocol.LogReaction.Accepted -> {
-                    TelemetryQueue.withStore { LogBundles.done(it, pending.id, done, reaction.logId, null) }
+                    // The number is shown to the user: printable characters only, whatever the server sent.
+                    val number = reaction.logId.filter { it.isLetterOrDigit() || it in "-_." }.take(64).ifEmpty { "?" }
+                    // Not stored (store unreadable): the file stays, the next attempt sends it again (same id).
+                    TelemetryQueue.withStore { LogBundles.done(it, pending.id, done, number, null) }
+                        ?: return Step(used, true, "log sent, not stored")
                     file.delete()
-                    Log.i(TelemetryQueue.TAG, "log bundle sent: number ${reaction.logId}")
+                    Log.i(TelemetryQueue.TAG, "log bundle sent: number $number")
                     Step(used, false, "log sent")
                 }
                 is TelemetryProtocol.LogReaction.Dropped -> {
                     TelemetryQueue.withStore { LogBundles.done(it, pending.id, done, null, reaction.code) }
+                        ?: return Step(used, true, "log refused, not stored")
                     file.delete()
                     Log.w(TelemetryQueue.TAG, "log bundle refused: ${reaction.code} ${reaction.error ?: ""}")
                     Step(used, false, "log refused ${reaction.code}")
@@ -229,7 +239,8 @@ object TelemetryLogs {
         try {
             val files = dir().listFiles() ?: return
             if (files.isEmpty()) return
-            val keep = TelemetryQueue.withStore { LogBundles.pending(it)?.file }
+            // The store unreadable: not "nothing pending" — the pending bundle's file must stay.
+            val keep = TelemetryQueue.withStore { LogBundles.pending(it)?.file.orEmpty() } ?: return
             val now = System.currentTimeMillis()
             for (f in files) {
                 if (f.name == keep) continue
@@ -255,10 +266,17 @@ object TelemetryLogs {
     private fun secretSettings(): List<String> {
         val store = DataStore.configurationStore
         val keys = (SnapshotLabels.REGISTRY + SnapshotLabels.KEYS + SnapshotLabels.CROWN)
-            .filterValues { it.label == SnapshotLabel.MASK && it.mask == SnapshotMask.SECRET }.keys + Key.DEVICE_NAME
-        return keys.mapNotNull { key ->
-            runCatching { store.getString(key) }.getOrNull()?.trim()?.takeIf { it.length >= MIN_SETTING_SECRET }
-        }.distinct()
+            .filterValues { it.label == SnapshotLabel.MASK && it.mask == SnapshotMask.SECRET }.keys +
+            listOf(Key.DEVICE_NAME, Key.WEBDAV_SERVER, Key.HWID_FALLBACK)
+        val values = keys.mapNotNull { key -> runCatching { store.getString(key) }.getOrNull() }.toMutableList()
+        // Every HWID the device sends: each group's own field and the effective one (custom params, fallback).
+        runCatching {
+            for (group in SagerDatabase.groupDao.allGroups()) {
+                values += group.subOptions.hwid
+                values += Telemetry.effectiveHwid(group)
+            }
+        }
+        return values.mapNotNull { it.trim().takeIf { v -> v.length >= MIN_SETTING_SECRET } }.distinct()
     }
 
     /** Shorter setting values are not masked: "0", "on", a port would mask every such word of the log. */

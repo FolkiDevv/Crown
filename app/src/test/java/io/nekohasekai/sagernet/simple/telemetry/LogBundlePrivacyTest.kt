@@ -44,12 +44,20 @@ class LogBundlePrivacyTest {
     private val ownIpProfile = """{"type":"trojan","name":"Нидерланды 2","server":"$ownIp","server_port":$ownPort,"password":"$ownUuid"}"""
     private val foreignProfile = """{"type":"shadowsocks","name":"Foreign A","server":"$foreignHost","server_port":$foreignPort,"password":"$foreignPassword"}"""
     private val manualProfile = """{"type":"wireguard","name":"","server":"$manualIp","server_port":$manualPort,"private_key":"$manualPrivateKey"}"""
-    private val customConfig = """{"outbounds":[{"type":"socks","server":"$customJsonHost","server_port":1080,"password":"$customJsonPassword"}]}"""
+    private val customPort = 41234
+    // As the app stores a Custom profile: its JSON config is a STRING inside the profile JSON (Custom.exportToJson).
+    private val customConfig = JSONObject().put("name", "Custom X").put("type", "custom").put("subtype", "outbound")
+        .put("config", """{"type":"socks","server":"$customJsonHost","server_port":$customPort,"password":"$customJsonPassword"}""")
+        .toString()
+    // An own server whose name holds its IP; its SNI is another name of it.
+    private val ownSniHost = "cdn-sni-own-test.example"
+    private val ownSniProfile = """{"type":"vless","name":"NL $ownIp","server":"$ownIp","server_port":443,"uuid":"$ownUuid","tls":{"server_name":"$ownSniHost"}}"""
 
     private val secrets = listOf(
         ownToken, ownSub, foreignToken, foreignSub, ownHost, ownIp, ownUuid, foreignHost, foreignPassword, manualIp,
         manualPrivateKey, webdavPassword, customJsonHost, customJsonPassword, clientIp, crashUrlHost,
         "own-panel-test", "foreign-subs-test", "own-vpn-test", "foreign-vpn-test", "$ownPort", "$foreignPort", "$manualPort",
+        "$customPort", ownSniHost, "sni-own-test", "198 51 100 77",
     )
 
     /** As [TelemetryLogs] builds it through RepairReportExport.redactor(ownGroups, secretSettings). */
@@ -59,7 +67,9 @@ class LogBundlePrivacyTest {
             Triple(ownIp, ownIpProfile, "Нидерланды 2"),
             Triple(foreignHost, foreignProfile, null),
             Triple(manualIp, manualProfile, null),
-            Triple(customJsonHost, customConfig, null),
+            // A Custom profile's outbound.server is "" (its server is inside the config string).
+            Triple("", customConfig, null),
+            Triple(ownIp, ownSniProfile, "NL $ownIp"),
         )
         val servers = LinkedHashSet<String>()
         val values = LinkedHashSet<String>(listOf(webdavPassword))
@@ -68,10 +78,10 @@ class LogBundlePrivacyTest {
             val names = ReportRedactor.serverNames(server, json)
             servers += names
             values += ReportRedactor.secretValues(json)
-            if (own != null) for (n in names) named.putIfAbsent(n, own)
+            // hidePorts: every port of the profile JSON (443 and 1080 are common and stay).
+            ReportRedactor.serverPorts(json).mapNotNull(ReportRedactor::portSecret).forEach { values += it }
+            if (own != null && ReportRedactor.namedLabel(own, names) != null) for (n in names) named.putIfAbsent(n, own)
         }
-        // hidePorts: the profiles' ports (1080 is common and stays).
-        listOf(ownPort, ownPort, foreignPort, manualPort, 1080).mapNotNull(ReportRedactor::portSecret).forEach { values += it }
         return ReportRedactor(servers, listOf(ownSub, foreignSub), values, named)
     }
 
@@ -89,7 +99,8 @@ class LogBundlePrivacyTest {
         "2026/12/03 10:01:05 [Warn] webdav: login with password $webdavPassword failed",
         "2026/12/03 10:01:06 [Info] import vless://$ownUuid@$ownHost:$ownPort?security=tls#NL",
         "2026/12/03 10:01:07 [Error] java.lang.IllegalStateException: fetch https://$crashUrlHost/path/to/thing?token=$ownToken failed",
-        "2026/12/03 10:01:08 [Info] socks: $customJsonHost:1080 auth $customJsonPassword",
+        "2026/12/03 10:01:08 [Info] socks: $customJsonHost:$customPort auth $customJsonPassword",
+        "2026/12/03 10:01:08 [Info] outbound/vless[NL]: tls handshake with $ownSniHost ($ownIp) failed",
         "",
         "===== logcat (this app, last 2000 lines) =====",
         "12-03 10:01:09.000  1234  1250 W CrownRepair: dns lookup $ownHost -> $ownIp",
@@ -156,6 +167,26 @@ class LogBundlePrivacyTest {
         // Dots, colons and brackets never reach a label; letters of any script do.
         assertEquals("<server:Берлин (2) x y>", ReportRedactor.namedLabel("Берлин (2) <x.y>", "berlin.example"))
         assertNull(ReportRedactor.namedLabel(" ... ", "x.example"))
+    }
+
+    @Test
+    fun aNameThatSpellsAnyOfTheServersNamesIsNotUsed() {
+        // The SNI alone would accept "NL <ip>"; with all of the profile's names it is refused.
+        val names = ReportRedactor.serverNames(ownIp, ownSniProfile)
+        assertTrue(names.toString(), ownSniHost in names)
+        assertNull(ReportRedactor.namedLabel("NL $ownIp", names))
+        // A compressed IPv6 address and a name longer than a label are still recognised.
+        assertNull(ReportRedactor.namedLabel("2001:db8::1", "2001:db8::1"))
+        val long = "node-01.very-long-provider-domain-name-test.example"
+        assertNull(ReportRedactor.namedLabel("Server $long", long))
+    }
+
+    @Test
+    fun portsOfTheWholeProfileAreFound() {
+        assertTrue(customPort in ReportRedactor.serverPorts(customConfig))
+        assertEquals(setOf(20000, 30000, 443), ReportRedactor.serverPorts("""{"type":"hysteria2","server_ports":"20000:30000","server_port":443}"""))
+        assertTrue(customJsonHost in ReportRedactor.serverNames("", customConfig))
+        assertTrue(customJsonPassword in ReportRedactor.secretValues(customConfig))
     }
 
     @Test

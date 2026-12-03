@@ -365,16 +365,30 @@ class ReportRedactor(
          * spaces and `_-()#+` only — no dot or colon, so no address or domain can be spelled in it, and no `<>` to end
          * the label early — and never a name that holds this server's own address.
          */
-        fun namedLabel(display: String, name: String): String? {
-            val clean = display.map { if (it.isLetterOrDigit() || it in "_-()#+") it else ' ' }.joinToString("")
-                .replace(Regex("\\s+"), " ").trim().take(NAMED_MAX).trim()
+        fun namedLabel(display: String, name: String): String? = namedLabel(display, listOf(name))
+
+        /**
+         * [namedLabel] for a server known by several [names] (its address, its SNI, its transport host): null when the
+         * name holds any of them. The check runs on the whole cleaned name, before it is cut to [NAMED_MAX], with every
+         * run of separators as one space on both sides ("2001:db8::1" in a name is "2001 db8 1").
+         */
+        fun namedLabel(display: String, names: Collection<String>): String? {
+            val full = display.map { if (it.isLetterOrDigit() || it in "_-()#+") it else ' ' }.joinToString("")
+                .replace(SPACES, " ").trim()
+            val clean = full.take(NAMED_MAX).trim()
             if (clean.isEmpty()) return null
-            val lower = clean.lowercase()
-            if (forms(name).any { form -> form.length >= 3 && lower.contains(form.replace('.', ' ').replace(':', ' ')) }) {
-                return null
+            val lower = " ${full.lowercase()} "
+            for (name in names) {
+                for (form in forms(name)) {
+                    val spaced = form.replace(SEPARATORS, " ").trim()
+                    if (spaced.length >= 3 && lower.contains(spaced)) return null
+                }
             }
             return "<server:$clean>"
         }
+
+        private val SPACES = Regex("\\s+")
+        private val SEPARATORS = Regex("[.:\\s\\[\\]]+")
 
 
         /**
@@ -535,6 +549,7 @@ class ReportRedactor(
                     }
 
                     is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                    is String -> embedded(node)?.let(::walk)
                 }
             }
             walk(root)
@@ -597,6 +612,49 @@ class ReportRedactor(
                     }
 
                     is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                    is String -> embedded(node)?.let(::walk)
+                }
+            }
+            walk(root)
+            return out
+        }
+
+        /** A JSON document kept as a string value (a Custom profile's `config`), parsed; null for any other string. */
+        private fun embedded(value: String): Any? {
+            val s = value.trim()
+            return when {
+                s.startsWith("{") -> runCatching { JSONObject(s) }.getOrNull()
+                s.startsWith("[") -> runCatching { JSONArray(s) }.getOrNull()
+                else -> null
+            }
+        }
+
+        private val PORT_KEYS = setOf("port", "server_port", "serverport", "ports", "server_ports", "port_range", "port_ranges", "hop_ports")
+
+        /**
+         * Every port of one profile ([outboundJson], with a Custom `config` inside it): the numbers under a [PORT_KEYS] key
+         * at any depth, also in "20000:30000" or "443,8443" strings and arrays. For the Пакет журнала ([portSecret]).
+         */
+        fun serverPorts(outboundJson: String): Set<Int> {
+            val out = LinkedHashSet<Int>()
+            val root = runCatching { JSONObject(outboundJson) }.getOrNull() ?: return out
+            fun addValue(value: Any?) {
+                when (value) {
+                    is Number -> out += value.toInt()
+                    is String -> Regex("\\d{1,5}").findAll(value).forEach { m -> m.value.toIntOrNull()?.let(out::add) }
+                    is JSONArray -> for (i in 0 until value.length()) addValue(value.opt(i))
+                }
+            }
+            fun walk(node: Any?) {
+                when (node) {
+                    is JSONObject -> node.keys().forEach { key ->
+                        val value = node.opt(key)
+                        if (key.lowercase() in PORT_KEYS) addValue(value)
+                        walk(value)
+                    }
+
+                    is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                    is String -> embedded(node)?.let(::walk)
                 }
             }
             walk(root)

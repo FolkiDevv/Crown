@@ -110,11 +110,17 @@ object RepairReportExport {
             val names = ReportRedactor.serverNames(server, profile.outboundJson)
             servers += names
             secrets += ReportRedactor.secretValues(profile.outboundJson)
-            if (hidePorts) runCatching { profile.outbound.serverPort }.getOrNull()?.let { ReportRedactor.portSecret(it) }?.let(secrets::add)
+            if (hidePorts) {
+                val ports = ReportRedactor.serverPorts(profile.outboundJson) + listOfNotNull(runCatching { profile.outbound.serverPort }.getOrNull())
+                ports.mapNotNull(ReportRedactor::portSecret).forEach(secrets::add)
+            }
             if (profile.groupId in ownGroups) {
-                // The profile's own name only: an unnamed outbound would show its address (Outbound.displayName).
+                // The profile's own name only: an unnamed outbound would show its address (Outbound.displayName). A name
+                // that holds ANY of the profile's names (address, SNI, host) labels none of them.
                 val display = runCatching { profile.outbound.name }.getOrNull().orEmpty()
-                if (display.isNotBlank()) for (name in names) named.putIfAbsent(name, display)
+                if (display.isNotBlank() && ReportRedactor.namedLabel(display, names) != null) {
+                    for (name in names) named.putIfAbsent(name, display)
+                }
             }
         }
         val subscriptions = SagerDatabase.groupDao.allGroups().map { it.url }.filter { it.isNotBlank() }
