@@ -30,6 +30,8 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.runOnMainDispatcher
+import io.nekohasekai.sagernet.simple.telemetry.ProcessSummary
+import io.nekohasekai.sagernet.simple.telemetry.TelemetryStability
 import io.nekohasekai.sagernet.ui.VpnRequestActivity
 import io.nekohasekai.sagernet.utils.PlatformNotifications
 import kotlinx.coroutines.delay
@@ -55,6 +57,9 @@ object ServiceRestore {
 
     /** The service's own start (BaseService.startRunner after a restart in place): it keeps the count of restores. */
     const val EXTRA_INTERNAL = "io.nekohasekai.sagernet.simple.INTERNAL"
+
+    /** Which check started a restore ([restoreNow]): the `trigger` of its telemetry event. */
+    const val EXTRA_TRIGGER = "io.nekohasekai.sagernet.simple.RESTORE_TRIGGER"
 
     /** [RestoreRules.marker] of the boot in which the connection was started; absent = the user does not want it. */
     const val KEY_WANTED = "simple_service_wanted"
@@ -85,13 +90,21 @@ object ServiceRestore {
     @Volatile
     private var reason: String? = null
 
+    /** What started the restart being handled ([isRestart]), for its `service_restore` event. */
+    @Volatile
+    private var trigger = RestoreRules.TRIGGER_SYSTEM
+
     /** The watchdog's binding of this process (main thread only). */
     private var watching: ServiceConnection? = null
 
     private val store get() = DataStore.configurationStore
 
     /** A start by the system after the process died (null intent) or by the watchdog. */
-    fun isRestart(intent: Intent?): Boolean = intent == null || intent.getBooleanExtra(EXTRA_RESTORE, false)
+    fun isRestart(intent: Intent?): Boolean {
+        val restart = intent == null || intent.getBooleanExtra(EXTRA_RESTORE, false)
+        if (restart) trigger = RestoreRules.triggerOf(intent == null, intent?.getStringExtra(EXTRA_TRIGGER))
+        return restart
+    }
 
     /** Why the restore just refused gave up (null when it was not wanted): the message of the Stopped that follows. */
     fun takeReason(): String? = reason.also { reason = null }
@@ -117,6 +130,7 @@ object ServiceRestore {
             store.remove(KEY_UNCONNECTED)
         }
         store.putLong(KEY_WANTED, bootMarker())
+        TelemetryStability.onVpnState(ProcessSummary.VPN_STARTING)
         cancel(context)
         watch(context)
         scheduleCheck(context)
@@ -127,6 +141,7 @@ object ServiceRestore {
         restoring = false
         reason = null // the message of this stop is taken already
         if (store.contains(KEY_WANTED)) store.remove(KEY_WANTED)
+        TelemetryStability.onVpnState(ProcessSummary.VPN_STOPPED)
         unwatch()
         cancelCheck()
     }
@@ -148,6 +163,7 @@ object ServiceRestore {
                 val admitted = RestoreRules.admit(RestoreRules.decode(store.getString(KEY_RESTORES)), now, unconnected)
                 if (admitted == null) {
                     Logs.w("restore: ${RestoreRules.MAX_RESTORES} restores within the window, giving up")
+                    telemetry(trigger, RestoreRules.OUTCOME_GAVE_UP)
                     giveUp(service, R.string.simple_restore_gave_up_title, R.string.simple_restore_gave_up_text)
                     false
                 } else {
@@ -156,12 +172,15 @@ object ServiceRestore {
                     store.putLong(KEY_UNCONNECTED, unconnected + 1)
                     if (enterForeground(service)) {
                         Logs.i("restore: starting the selected profile again (restore ${admitted.size})")
+                        telemetry(trigger, RestoreRules.OUTCOME_RESTARTING)
+                        TelemetryStability.onVpnState(ProcessSummary.VPN_STARTING)
                         restoring = true
                         // Before the core starts: a start that kills the process again is seen by the watchdog too.
                         watch(service)
                         scheduleCheck(service)
                         true
                     } else {
+                        telemetry(trigger, RestoreRules.OUTCOME_LOST)
                         giveUp(service, R.string.simple_restore_lost_title, R.string.simple_restore_lost_text)
                         false
                     }
@@ -177,6 +196,7 @@ object ServiceRestore {
     fun onConsentMissing(context: Context) = guarded {
         if (!isWanted()) return@guarded
         Logs.w("restore: no VPN consent")
+        telemetry(trigger, RestoreRules.OUTCOME_CONSENT_MISSING)
         giveUp(context, R.string.simple_restore_consent_title, R.string.simple_restore_consent_text)
     }
 
@@ -201,7 +221,7 @@ object ServiceRestore {
      * them); when Android refuses, the user is told and the service record of the dead process is stopped.
      */
     fun onWatchedServiceGone(context: Context) = guarded {
-        if (isWanted()) restoreNow(context, "the service process is gone")
+        if (isWanted()) restoreNow(context, "the service process is gone", RestoreRules.TRIGGER_WATCHDOG)
     }
 
     /**
@@ -215,17 +235,23 @@ object ServiceRestore {
         }
         val state = DataStore.serviceState
         if (state.started || state == BaseService.State.Stopping) return@guarded
-        restoreNow(context, "the periodic check found no service")
+        restoreNow(context, "the periodic check found no service", RestoreRules.TRIGGER_PERIODIC)
     }
 
-    /** Starts the service as a restore ([EXTRA_RESTORE]) now, or reports the loss when Android refuses. */
-    private fun restoreNow(context: Context, why: String) {
+    /**
+     * Starts the service as a restore ([EXTRA_RESTORE], with [trigger] for its event in the new `:bg`) now, or reports
+     * the loss when Android refuses.
+     */
+    private fun restoreNow(context: Context, why: String, trigger: String) {
         val service = SagerConnection.serviceClass
         note("restore: $why, starting the service again")
         try {
-            ContextCompat.startForegroundService(context, Intent(context, service).putExtra(EXTRA_RESTORE, true))
+            ContextCompat.startForegroundService(
+                context, Intent(context, service).putExtra(EXTRA_RESTORE, true).putExtra(EXTRA_TRIGGER, trigger),
+            )
         } catch (e: Exception) {
             note("restore: start refused: $e")
+            telemetry(trigger, RestoreRules.OUTCOME_LOST)
             try {
                 context.stopService(Intent(context, service))
             } catch (e: Exception) {
@@ -262,6 +288,7 @@ object ServiceRestore {
                 val state = DataStore.serviceState
                 if (isWanted() && !state.started && state != BaseService.State.Stopping) {
                     Logs.w("restore: the connection is wanted but no service runs")
+                    telemetry(RestoreRules.TRIGGER_BG_START, RestoreRules.OUTCOME_LOST)
                     giveUp(context, R.string.simple_restore_lost_title, R.string.simple_restore_lost_text)
                 }
             }
@@ -391,6 +418,16 @@ object ServiceRestore {
         R.string.simple_restore_lost_text, R.string.simple_restore_gave_up_text, R.string.simple_restore_consent_text,
     ).map { context.getString(it) }
 
+    /** A decision of the restore as a `service_restore` event (spec «Восстановление сервиса»); in `:watch` a file. */
+    private fun telemetry(trigger: String, outcome: String) {
+        try {
+            val restores = RestoreRules.recent(RestoreRules.decode(store.getString(KEY_RESTORES)), SystemClock.elapsedRealtime())
+            TelemetryStability.onServiceRestore(trigger, outcome, restores, store.getLong(KEY_UNCONNECTED) ?: 0L)
+        } catch (e: Exception) {
+            Logs.w(e)
+        }
+    }
+
     /** Also to logcat: `:watch` has no core log of its own. */
     private fun note(message: String) {
         Logs.w(message)
@@ -453,6 +490,29 @@ object RestoreRules {
     fun admit(history: List<Long>, now: Long, unconnected: Long = 0L): List<Long>? {
         val recent = history.filter { it <= now && now - it < WINDOW_MS }
         return if (recent.size >= MAX_RESTORES || unconnected >= MAX_RESTORES) null else recent + now
+    }
+
+    /** The restores of [history] within the window before [now]: the `restores` of a `service_restore` event. */
+    fun recent(history: List<Long>, now: Long): Int = history.count { it <= now && now - it < WINDOW_MS }
+
+    // service_restore (telemetry): what started a restart, and what came of it.
+    const val TRIGGER_SYSTEM = "system_restart"
+    const val TRIGGER_WATCHDOG = "watchdog"
+    const val TRIGGER_PERIODIC = "periodic_check"
+    const val TRIGGER_BG_START = "bg_start_check"
+    const val OUTCOME_RESTARTING = "restarting"
+    const val OUTCOME_GAVE_UP = "gave_up"
+    const val OUTCOME_LOST = "lost"
+    const val OUTCOME_CONSENT_MISSING = "consent_missing"
+
+    /**
+     * The trigger of a restart: a null intent is the system's; a restore names its check ([ServiceRestore.EXTRA_TRIGGER]);
+     * a restore intent of an older build without the name came from the watchdog.
+     */
+    fun triggerOf(nullIntent: Boolean, extra: String?): String = when {
+        nullIntent -> TRIGGER_SYSTEM
+        extra == TRIGGER_WATCHDOG || extra == TRIGGER_PERIODIC -> extra
+        else -> TRIGGER_WATCHDOG
     }
 
     fun decode(raw: String?): List<Long> =

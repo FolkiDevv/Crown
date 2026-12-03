@@ -93,8 +93,8 @@ object RepairReportExport {
         return Intent.createChooser(send, title, chosen)
     }
 
-    /** The cleaning with every server name, secret value and subscription link of this device. */
-    private fun redactor(): ReportRedactor {
+    /** The cleaning with every server name, secret value and subscription link of this device (also telemetry's exit texts). */
+    internal fun redactor(): ReportRedactor {
         val servers = LinkedHashSet<String>()
         val secrets = LinkedHashSet<String>()
         for (profile in SagerDatabase.proxyDao.getAll()) {

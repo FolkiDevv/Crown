@@ -54,12 +54,35 @@ object CrashReport {
         this.process = process
     }
 
-    /** In the crashing process, synchronously: a few hundred bytes to a file; never throws. */
-    fun record(throwable: Throwable) {
+    /**
+     * In the crashing process, synchronously: a few hundred bytes to a file; never throws. [id]: the telemetry `crash`
+     * event of this crash, when one was written.
+     */
+    fun record(throwable: Throwable, id: String? = null) {
+        write(process, System.currentTimeMillis(), throwable.javaClass.name, id)
+    }
+
+    /**
+     * The reader of the system's exit records (telemetry): a crash of `:bg` ([processName]) at [time] that no handler
+     * saw (native, Go, ANR) while the VPN was on, with its `crash` event [id]. Never throws.
+     */
+    fun recordExit(processName: String, time: Long, exception: String, id: String) {
+        // One marker file: a crash newer than this one, not reported yet, keeps it (it is the one to report).
+        try {
+            if (CrashRules.keepsPending(pending(), time)) return
+        } catch (_: Throwable) {
+        }
+        write(processName, time, exception, id)
+    }
+
+    /** After [recordExit]: offered the way a new `:bg` offers a crash of the service process. */
+    fun onExitRecorded(context: Context) = onBackgroundProcessStart(context)
+
+    private fun write(process: String, time: Long, exception: String, id: String?) {
         try {
             val file = marker ?: return
             val previous = CrashRules.decode(readSmall(file)) ?: CrashRules.decode(readSmall(seen))
-            val next = CrashRules.next(previous, process, System.currentTimeMillis(), throwable.javaClass.name)
+            val next = CrashRules.next(previous, process, time, exception).copy(id = id)
             val temp = File(file.path + ".tmp")
             temp.writeText(CrashRules.encode(next))
             if (!temp.renameTo(file)) {
@@ -206,7 +229,14 @@ object CrashReport {
 }
 
 /** A crash: the process (`<package>[:name]`), the wall time, the exception's class and how often it repeated. */
-data class CrashMarker(val process: String, val time: Long, val exception: String, val repeats: Int)
+data class CrashMarker(
+    val process: String,
+    val time: Long,
+    val exception: String,
+    val repeats: Int,
+    /** The telemetry `crash` event of this crash (spec «Запись падения без базы данных»), when there is one. */
+    val id: String? = null,
+)
 
 /** The pure rules of [CrashReport], covered by JVM unit tests. */
 object CrashRules {
@@ -219,6 +249,8 @@ object CrashRules {
 
     private const val VERSION = "1"
 
+    private val ID = Regex("[0-9a-f]{32}")
+
     fun isBackground(process: String): Boolean = process.endsWith(":bg")
 
     /** The app's own process (no `:name`), the one the interfaces run in; the others are service processes. */
@@ -230,6 +262,9 @@ object CrashRules {
             now >= previous.time && now - previous.time < REPEAT_MS
         return CrashMarker(process, now, exception, if (repeat) (previous?.repeats ?: 0) + 1 else 0)
     }
+
+    /** A crash found later in the exit records at [time] does not replace a [pending] report of a newer crash. */
+    fun keepsPending(pending: CrashMarker?, time: Long): Boolean = pending != null && pending.time > time
 
     /** The interface asks about a crash of its own process; a repeat or a service process's crash gets a notification. */
     fun prompts(crash: CrashMarker): Boolean = isApp(crash.process) && crash.repeats == 0
@@ -248,8 +283,9 @@ object CrashRules {
         else -> Offer.DIALOG
     }
 
-    fun encode(crash: CrashMarker): String = listOf(
-        VERSION, crash.process, crash.time.toString(), crash.exception, crash.repeats.toString(),
+    /** Five lines; a sixth with the crash event's id when there is one (a marker of an older build has five). */
+    fun encode(crash: CrashMarker): String = listOfNotNull(
+        VERSION, crash.process, crash.time.toString(), crash.exception, crash.repeats.toString(), crash.id,
     ).joinToString("\n") { it.replace('\n', ' ') }
 
     fun decode(raw: String?): CrashMarker? {
@@ -257,6 +293,7 @@ object CrashRules {
         if (lines.size < 5 || lines[0] != VERSION || lines[1].isBlank()) return null
         val time = lines[2].toLongOrNull() ?: return null
         val repeats = lines[4].trim().toIntOrNull()?.coerceAtLeast(0) ?: return null
-        return CrashMarker(lines[1], time, lines[3], repeats)
+        val id = lines.getOrNull(5)?.trim()?.takeIf { ID.matches(it) }
+        return CrashMarker(lines[1], time, lines[3], repeats, id)
     }
 }

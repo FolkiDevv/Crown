@@ -64,8 +64,11 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
             return
         }
 
+        // Crown (touch point 26): the telemetry crash event as a file (no database, no message), its id in the marker.
+        val crashId = io.nekohasekai.sagernet.simple.telemetry.TelemetryStability.onJavaCrash(thread, throwable)
+
         // First: the log below may wait on the settings database.
-        if (!reporting) CrashReport.record(throwable)
+        if (!reporting) CrashReport.record(throwable, crashId)
 
         try {
             Logs.e(thread.toString())

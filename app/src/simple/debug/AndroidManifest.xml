@@ -12,5 +12,15 @@
             android:exported="true"
             android:permission="android.permission.DUMP"
             android:process=":bg" />
+        <!-- C3: stability events (TelemetryProbeStabilityReceiver): Go panic and Java crash on demand, exit records. -->
+        <receiver
+            android:name="io.nekohasekai.sagernet.simple.telemetry.TelemetryProbeStabilityReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+        <receiver
+            android:name="io.nekohasekai.sagernet.simple.telemetry.TelemetryProbeStabilityBgReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:process=":bg" />
     </application>
 </manifest>
