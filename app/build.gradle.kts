@@ -52,6 +52,10 @@ android {
         res.srcDir("src/simple/res")
         assets.srcDir("src/simple/assets")
     }
+    // Crown: the unit tests check the telemetry build values with the code the build itself runs (add-proactive-telemetry D2).
+    sourceSets.named("test") {
+        java.srcDir("../buildSrc/src/main/kotlin/telemetry")
+    }
 }
 
 tasks.matching { it.name == "preBuild" }.configureEach {
