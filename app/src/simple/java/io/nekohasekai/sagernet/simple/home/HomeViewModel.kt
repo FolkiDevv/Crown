@@ -39,6 +39,8 @@ import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import io.nekohasekai.sagernet.simple.regime.WhitelistZone
 import io.nekohasekai.sagernet.simple.regime.WhitelistZoneState
 import io.nekohasekai.sagernet.simple.servers.CountryFromName
+import io.nekohasekai.sagernet.simple.servers.LatencyFreshness
+import io.nekohasekai.sagernet.simple.servers.LatencyNetwork
 import io.nekohasekai.sagernet.simple.servers.ServerCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -747,6 +749,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
 
     // ------------------------------------------------------------------------------------------------ output
 
+    private fun storedLatency(profile: ProxyEntity): Int =
+        LatencyFreshness.shown(profile.latency, profile.latencyAt, LatencyNetwork.cutoff(getApplication()))
+
     private fun publish() {
         val connected = serviceState == BaseService.State.Connected
         val profile = selectedProfile
@@ -761,7 +766,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
                 // The catalog's name only: the core reports an unnamed member by its address. Until the lookup is
                 // through the card says that Auto is choosing; a member the catalog does not know is «unnamed».
                 autoSelected = currentPick?.name?.ifEmpty { unnamed() }.orEmpty(),
-                latencyMs = if (connected) liveLatency else it.latency.takeIf { ms -> ms > 0 && !auto },
+                // Off, the stored delay as «Серверы» shows it: none once too old or measured in another network.
+                latencyMs = if (connected) liveLatency else storedLatency(it).takeIf { ms -> ms > 0 && !auto },
                 localizedName = when (it.id) {
                     managed?.auto -> R.string.simple_selector_auto_name
                     managed?.autoWhitelist -> R.string.simple_selector_auto_whitelist_name

@@ -383,7 +383,7 @@ class DeviceRepairChecks(
      * whitelists first when the network has whitelists (design.md D8).
      */
     private suspend fun servers(done: Map<RepairStep, StepResult>): StepResult {
-        val snapshot = withContext(Dispatchers.IO) { ServerCatalog.load(config.wlKeywords, emptySet(), "") }
+        val snapshot = withContext(Dispatchers.IO) { ServerCatalog.load(config.wlKeywords, emptySet(), "", cutoff = 0L) }
         val servers = snapshot.servers
         val whitelistIds = servers.filter { it.whitelist }.map { it.id }.toSet()
         if (servers.isEmpty()) {
