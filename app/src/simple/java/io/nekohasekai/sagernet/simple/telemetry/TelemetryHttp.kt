@@ -159,9 +159,11 @@ object TelemetryHttp {
     }
 
     /**
-     * A body OkHttp sends at most once per call: after a connection failure before sending it still tries the name's
-     * next address (retryOnConnectionFailure stays on), but once the body began to go out, a reset is "no answer"
-     * (TelemetryProtocol.eventsReaction(null)) and the packet is repeated after a pause, not posted again at once.
+     * A body OkHttp sends at most once per call ([isOneShot]): no re-send once it began to go out (a reset is "no
+     * answer", TelemetryProtocol.eventsReaction(null), repeated after a pause) and no follow-up re-POST on a 408, 421
+     * or 503 with `Retry-After: 0`. The name's addresses are still tried one after another on a connect failure (the
+     * exchange finder does that, whatever retryOnConnectionFailure says). Keep [isOneShot]: retryOnConnectionFailure
+     * alone would not stop those re-POSTs.
      */
     private class OneShotBody(private val bytes: ByteArray) : RequestBody() {
         override fun contentType() = JSON
