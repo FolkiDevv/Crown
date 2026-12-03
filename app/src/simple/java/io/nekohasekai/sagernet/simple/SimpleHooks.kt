@@ -38,6 +38,8 @@ object SimpleHooks {
     /** Called just before the service reports Connected, so the UI finds the time when it gets the state. */
     @JvmStatic
     fun onServiceStarted() = guarded {
+        // First: pure and in memory, so nothing below that throws can leave the remote «Починка» without the connect.
+        ServiceConnects.started()
         val since = ConnectionClock.startedAt(
             stored = DataStore.configurationStore.getLong(KEY_CONNECTED_SINCE) ?: 0L,
             restarting = restarting,
@@ -51,7 +53,6 @@ object SimpleHooks {
         NetworkRegimeWatcher.serviceStarted()
         ConnectionTelemetry.onConnected()
         ConnectionTelemetry.closeDueLater()
-        ServiceConnects.started()
     }
 
     /**
