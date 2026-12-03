@@ -13,6 +13,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.PeriodicWorkRequest
+import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import androidx.work.multiprocess.RemoteCoroutineWorker
 import androidx.work.multiprocess.RemoteListenableWorker
@@ -22,16 +23,16 @@ import io.nekohasekai.sagernet.SagerNet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The one sender as WorkManager work (design D6, spec «Отправитель и триггеры отправки»): a periodic job once an hour on
- * any network and a one-time "send now" (unique, KEEP), both run by [TelemetryWorker] in `:bg` (RemoteWorkerService);
+ * any network and a one-time "send now" (unique; a trigger keeps or replaces it by [SendPolicy]), both run by
+ * [TelemetryWorker] in `:bg` (RemoteWorkerService);
  * a failed one-time run is retried after 1, 2, 4 … 32 minutes, then the periodic job takes over. Triggers: an own
  * subscription appearing ([onTelemetryOn]), the farewell starting ([onTelemetryOff]), any screen of either interface
  * coming to the foreground more than a minute after the last attempt ([installForegroundTrigger]), 500 events queued
- * ([onQueued]). No send on VPN connect. Nothing runs in a build without a backend address. Never throws.
+ * ([queueTrigger]). No send on VPN connect. Nothing runs in a build without a backend address. Never throws.
  */
 object TelemetryWork {
 
@@ -74,20 +75,48 @@ object TelemetryWork {
     }
 
     /**
-     * A one-time attempt soon (network required). [after]: run after the one queued or running now (the farewell start
-     * must not be swallowed by a run that began before it); otherwise KEEP.
+     * A one-time attempt soon (network required). [after]: the farewell start, which replaces even a running attempt
+     * ([SendTrigger.RESTART]); otherwise an attempt that is due ([SendTrigger.DUE]).
      */
     @JvmStatic
     @JvmOverloads
-    fun sendNow(reason: String, after: Boolean = false) {
+    fun sendNow(reason: String, after: Boolean = false) = sendNow(reason, if (after) SendTrigger.RESTART else SendTrigger.DUE)
+
+    /**
+     * A one-time attempt soon (network required); what it does to the one already there is [SendPolicy.choose]: a due
+     * trigger is not swallowed by a run waiting in its backoff (design D6).
+     */
+    @JvmStatic
+    fun sendNow(reason: String, trigger: SendTrigger) {
         if (!Telemetry.configured) return
+        if (trigger != SendTrigger.DUE) {
+            // Only a due trigger depends on the state of the work.
+            enqueue(reason, SendPolicy.choose(trigger, SendWork.NONE))
+            return
+        }
+        run("send now ($reason)") {
+            val infos = manager().getWorkInfos(WorkQuery.fromUniqueWorkNames(listOf(SEND_NOW)))
+            infos.addListener({
+                val work = try {
+                    SendPolicy.view(infos.get().map { it.state to it.runAttemptCount })
+                } catch (e: Throwable) {
+                    SendWork.NONE
+                }
+                enqueue(reason, SendPolicy.choose(trigger, work))
+            }, TelemetryQueue.executor)
+        }
+    }
+
+    private fun enqueue(reason: String, choice: SendPolicy.Choice) {
         run("send now ($reason)") {
             val request = OneTimeWorkRequest.Builder(TelemetryWorker::class.java)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
                 .setInputData(input(KIND_ONCE))
                 .build()
-            manager().enqueueUniqueWork(SEND_NOW, if (after) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, request)
+            val policy = if (choice == SendPolicy.Choice.REPLACE) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+            manager().enqueueUniqueWork(SEND_NOW, policy, request)
+            if (choice == SendPolicy.Choice.REPLACE) Log.i(TelemetryQueue.TAG, "send now ($reason): replaces the run there")
         }
     }
 
@@ -164,21 +193,22 @@ object TelemetryWork {
         return lastCountTrigger.compareAndSet(last, now)
     }
 
-    private val started = AtomicInteger(0)
+    private val foreground = SendPolicy.Foreground()
 
     /**
      * UI process: a screen of either interface coming to the foreground starts an attempt if the last one was over a
-     * minute ago. Registered once at the UI process start (synchronously, so the first screen is seen).
+     * minute ago (a rotation is no coming to the foreground). Registered once at the UI process start (synchronously,
+     * so the first screen is seen).
      */
     @JvmStatic
     fun installForegroundTrigger(application: Application) {
         application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
-                if (started.getAndIncrement() == 0) onForeground()
+                if (foreground.started()) onForeground()
             }
 
             override fun onActivityStopped(activity: Activity) {
-                if (started.decrementAndGet() < 0) started.set(0)
+                foreground.stopped(activity.isChangingConfigurations)
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit

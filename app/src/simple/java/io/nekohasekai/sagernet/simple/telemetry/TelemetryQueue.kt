@@ -133,7 +133,7 @@ object TelemetryQueue {
                 if (it == TelemetryStore.Insert.QUEUED) trigger = TelemetryWork.queueTrigger(store)
             }
         }
-        if (trigger) TelemetryWork.sendNow("${TelemetryWork.QUEUE_TRIGGER} events queued")
+        if (trigger) TelemetryWork.sendNow("${TelemetryWork.QUEUE_TRIGGER} events queued", SendTrigger.QUEUE)
         return result
     }
 

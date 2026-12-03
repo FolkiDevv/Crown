@@ -14,7 +14,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.util.concurrent.TimeUnit
-import java.util.zip.GZIPOutputStream
 
 /** One way a request reaches the backend (design D6, spec «Маршрут отправки»). */
 enum class TelemetryPath(@JvmField val key: String) {
@@ -123,33 +122,39 @@ object TelemetryHttp {
     }
 
     /**
-     * POSTs [body] (JSON; gzipped when [gzip]) to `backend + path` over [route]; the answer's body is read up to
-     * [maxBody] bytes. Throws IOException when no HTTP answer came (connection, DNS, TLS, timeout).
+     * POSTs [body] (JSON; gzipped here when [gzip], or already gzipped when [gzipped]) to `backend + path` over
+     * [route]; the answer's body is read up to [maxBody] bytes. Throws IOException when no whole HTTP answer came
+     * (connection, DNS, TLS, timeout, a reset while the answer's body is read): the caller treats it as a 503 without
+     * `Retry-After` (TelemetryProtocol.eventsReaction(null)).
      */
     @JvmStatic
-    fun post(route: Route, path: String, body: ByteArray, gzip: Boolean, maxBody: Int, callMs: Long = CALL_MS): TelemetryProtocol.Answer {
-        val payload = if (gzip) gzip(body) else body
+    fun post(
+        route: Route,
+        path: String,
+        body: ByteArray,
+        gzip: Boolean,
+        maxBody: Int,
+        callMs: Long = CALL_MS,
+        gzipped: Boolean = false,
+    ): TelemetryProtocol.Answer {
+        val payload = if (gzip && !gzipped) gzip(body) else body
         val request = Request.Builder()
             .url(Telemetry.backendUrl() + path)
             .header("User-Agent", USER_AGENT)
-            .apply { if (gzip) header("Content-Encoding", "gzip") }
+            .apply { if (gzip || gzipped) header("Content-Encoding", "gzip") }
             .post(payload.toRequestBody(JSON))
             .build()
         val client = if (callMs == CALL_MS) route.http else route.http.newBuilder()
             .callTimeout(callMs, TimeUnit.MILLISECONDS).readTimeout(callMs, TimeUnit.MILLISECONDS)
             .writeTimeout(callMs, TimeUnit.MILLISECONDS).build()
         client.newCall(request).execute().use { response ->
-            val text = response.body?.let { readCapped(it.byteStream(), maxBody) }
+            val text = readCapped(response.body.byteStream(), maxBody)
             return TelemetryProtocol.Answer(response.code, text, response.header("Retry-After"))
         }
     }
 
     @JvmStatic
-    fun gzip(bytes: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream(bytes.size / 4 + 64)
-        GZIPOutputStream(out).use { it.write(bytes) }
-        return out.toByteArray()
-    }
+    fun gzip(bytes: ByteArray): ByteArray = TelemetryProtocol.gzip(bytes)
 
     /** Up to [max] bytes as UTF-8; a longer body is cut (then it no longer parses, which is what a cut body deserves). */
     private fun readCapped(input: java.io.InputStream, max: Int): String {

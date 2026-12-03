@@ -163,7 +163,7 @@ object TelemetrySender {
                 val current = route
                 if (current != null) {
                     try {
-                        answer = TelemetryHttp.post(current, "/v1/events", packet.bytes, gzip = true, maxBody = TelemetryProtocol.MAX_ERROR_BYTES)
+                        answer = TelemetryHttp.post(current, "/v1/events", packet.gzip, gzip = false, maxBody = TelemetryProtocol.MAX_ERROR_BYTES, gzipped = true)
                     } catch (e: IOException) {
                         Log.i(TelemetryQueue.TAG, "events via ${current.path.key} failed: ${TelemetryHttp.describe(e)}")
                     }
@@ -172,7 +172,7 @@ object TelemetrySender {
                     for (path in plan) {
                         val opened = TelemetryHttp.open(path) ?: continue
                         try {
-                            answer = TelemetryHttp.post(opened, "/v1/events", packet.bytes, gzip = true, maxBody = TelemetryProtocol.MAX_ERROR_BYTES)
+                            answer = TelemetryHttp.post(opened, "/v1/events", packet.gzip, gzip = false, maxBody = TelemetryProtocol.MAX_ERROR_BYTES, gzipped = true)
                             route = opened
                             break
                         } catch (e: IOException) {
@@ -181,9 +181,10 @@ object TelemetrySender {
                         }
                     }
                 }
+                val reaction = TelemetryProtocol.eventsReaction(answer)
+                // No answer (a reset during or after the body went too): a 503 without Retry-After, the events stay.
                 if (answer == null) return failed(route?.path, syncNote, packets, events, delivered, rejected)
                 packets++
-                val reaction = TelemetryProtocol.eventsReaction(answer)
                 TelemetryQueue.withStore { SenderState.applyEvents(it, packet.seqs, reaction) }
                 when (reaction) {
                     is TelemetryProtocol.EventsReaction.Delivered -> {
@@ -297,7 +298,7 @@ object TelemetrySender {
             val packet = TelemetryProtocol.packet(header(identities, vc, vn, core), rows, broken)
             if (broken.isNotEmpty()) store.remove(broken, rejected = true)
             if (packet != null) return@withStore NextPacket(packet)
-            // Only broken rows (dropped now) or one event over 1 MiB of packet: drop the first and look again.
+            // Only broken rows (dropped now) or one event over a packet limit alone: drop the first and look again.
             if (broken.isEmpty()) rows.firstOrNull()?.let { store.remove(listOf(it.seq), rejected = true) }
         }
         NextPacket(null)

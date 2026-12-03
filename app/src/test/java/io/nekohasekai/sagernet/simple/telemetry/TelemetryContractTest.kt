@@ -269,6 +269,44 @@ class TelemetryContractTest {
         assertEquals(1L, store.size().first)
     }
 
+    @Test
+    fun noAnswerIsA503WithoutRetryAfterAndKeepsTheEvents() {
+        // An answer lost to a reset during or after the body went (crown-telemetry 16e7a8f): never delivered, never dropped.
+        val reaction = TelemetryProtocol.eventsReaction(null)
+        assertEquals(TelemetryProtocol.EventsReaction.Wait(TelemetryProtocol.NO_ANSWER, null, null), reaction)
+        assertEquals(
+            TelemetryProtocol.eventsReaction(TelemetryProtocol.Answer(503, null, null))::class,
+            reaction::class,
+        )
+        val seqs = queue(3)
+        assertEquals(0, SenderState.applyEvents(store, seqs, reaction))
+        assertEquals(3L, store.size().first)
+        assertEquals(0L, store.dropped().rejected)
+    }
+
+    @Test
+    fun aPacketStaysWellUnderTheBackendCeilings() {
+        // Contract: 256 KiB gzipped, 1 MiB uncompressed; the client keeps to 192 KiB and 960 KiB.
+        assertTrue(TelemetryProtocol.MAX_GZIP_BYTES <= 256 * 1024 * 3 / 4)
+        assertTrue(TelemetryProtocol.MAX_BYTES <= 1024 * 1024 - 64 * 1024)
+        assertTrue(openapi.contains("256 КиБ сжатого и 1 МиБ распакованного"))
+        // Events that do not compress (random hex): 960 KiB of them would gzip to about 500 KiB, so the packet is halved.
+        val random = java.util.Random(7)
+        val rows = (1L..200L).map { seq ->
+            val pad = buildString { repeat(4000) { append("%x".format(random.nextInt(16))) } }
+            QueueRow(seq, "%032x".format(seq), 1, 1, 1, 1, JSONObject().put("id", "%032x".format(seq)).put("type", "t").put("pad", pad).toString(), 4000)
+        }
+        val packet = TelemetryProtocol.packet(header(), rows)!!
+        assertTrue("gzip ${packet.gzip.size}", packet.gzip.size <= TelemetryProtocol.MAX_GZIP_BYTES)
+        assertTrue(packet.bytes.size <= TelemetryProtocol.MAX_BYTES)
+        assertTrue("halved: ${packet.seqs.size}", packet.seqs.size in 30..120)
+        assertEquals((1L..packet.seqs.size).toList(), packet.seqs)
+        // What goes out is the gzip of exactly the JSON, with exactly those events.
+        val unzipped = java.util.zip.GZIPInputStream(packet.gzip.inputStream()).use { it.readBytes() }
+        assertTrue(unzipped.contentEquals(packet.bytes))
+        assertEquals(packet.seqs.size, JSONObject(String(packet.bytes, Charsets.UTF_8)).getJSONArray("events").length())
+    }
+
     private fun header() = TelemetryProtocol.Header(
         listOf(TelemetryIdentity("0".repeat(64), "TESTHWID00000001")), 1, "1.0", "core", 36, "m", "p", "x86_64", 1, 1, 1,
     )

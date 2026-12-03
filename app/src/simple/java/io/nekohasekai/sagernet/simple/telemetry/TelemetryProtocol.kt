@@ -2,6 +2,8 @@ package io.nekohasekai.sagernet.simple.telemetry
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 
 /**
  * The client side of the backend contract (design D10, openapi.yaml of this change, a copy of `crown-telemetry`'s
@@ -13,13 +15,22 @@ object TelemetryProtocol {
     /** `schema` of the envelope and the events this client writes. */
     const val SCHEMA = 1
 
-    /** A packet: at most 500 events and 1 MiB uncompressed (spec «Конверт пакета и события»). */
+    /**
+     * A packet: at most 500 events (spec «Конверт пакета и события»), and kept well under the backend's body ceilings
+     * of 1 MiB uncompressed and 256 KiB gzipped (contract `/v1/events`): at most 960 KiB of JSON and 192 KiB gzipped,
+     * a margin of 64 KiB (one whole event) and of a quarter. A packet whose gzip is over [MAX_GZIP_BYTES] (JSON that
+     * compresses badly) is halved until it fits.
+     */
     const val MAX_EVENTS = 500
-    const val MAX_BYTES = 1024 * 1024
+    const val MAX_BYTES = 960 * 1024
+    const val MAX_GZIP_BYTES = 192 * 1024
 
     /** An error answer is read up to this much (its body is a tiny JSON); a 200 of `/v1/sync` up to [MAX_SYNC_BYTES]. */
     const val MAX_ERROR_BYTES = 4 * 1024
     const val MAX_SYNC_BYTES = 256 * 1024
+
+    /** The "code" of a request that got no HTTP answer. */
+    const val NO_ANSWER = 0
 
     /** `Retry-After` is cut to a day (contract `RetryAfter`). */
     const val MAX_RETRY_AFTER_S = 24L * 60 * 60
@@ -77,13 +88,14 @@ object TelemetryProtocol {
         }
     }
 
-    /** One packet ready to go: its JSON bytes (not yet gzipped) and the `seq` of the events in it. */
-    class Packet(@JvmField val bytes: ByteArray, @JvmField val seqs: List<Long>)
+    /** One packet ready to go: its JSON [bytes], the same [gzip]ped (what is sent) and the `seq` of the events in it. */
+    class Packet(@JvmField val bytes: ByteArray, @JvmField val gzip: ByteArray, @JvmField val seqs: List<Long>)
 
     /**
      * The packet of the oldest events of one app version from [rows] (oldest first, all of the same `vc` as the
-     * header): as many as fit 500 events and 1 MiB of JSON. An event whose body does not parse is left out and its
-     * `seq` returned in [broken] (the caller drops it as rejected). Null when nothing fits (no rows).
+     * header): as many as fit [MAX_EVENTS], [MAX_BYTES] of JSON and [MAX_GZIP_BYTES] gzipped. An event whose body does
+     * not parse is left out and its `seq` returned in [broken] (the caller drops it as rejected). Null when nothing fits
+     * (no rows, or a single event over a limit).
      */
     @JvmStatic
     fun packet(header: Header, rows: List<QueueRow>, broken: MutableList<Long> = mutableListOf()): Packet? {
@@ -91,7 +103,7 @@ object TelemetryProtocol {
         // Size accounting without re-serializing for each event: `{"…header…","events":[` + events joined by `,` + `]}`.
         val headerBytes = base.toString().toByteArray(Charsets.UTF_8).size + ",\"events\":[]".length
         var total = headerBytes
-        val events = JSONArray()
+        val events = ArrayList<JSONObject>()
         val seqs = ArrayList<Long>()
         for (row in rows) {
             if (seqs.size >= MAX_EVENTS) break
@@ -104,12 +116,24 @@ object TelemetryProtocol {
             val size = event.toString().toByteArray(Charsets.UTF_8).size + if (seqs.isEmpty()) 0 else 1
             if (total + size > MAX_BYTES) break
             total += size
-            events.put(event)
+            events += event
             seqs += row.seq
         }
-        if (seqs.isEmpty()) return null
-        base.put("events", events)
-        return Packet(base.toString().toByteArray(Charsets.UTF_8), seqs)
+        var count = seqs.size
+        while (count > 0) {
+            val bytes = header.json().put("events", JSONArray(events.subList(0, count))).toString().toByteArray(Charsets.UTF_8)
+            val gzip = gzip(bytes)
+            if (gzip.size <= MAX_GZIP_BYTES) return Packet(bytes, gzip, seqs.subList(0, count).toList())
+            count /= 2
+        }
+        return null
+    }
+
+    @JvmStatic
+    fun gzip(bytes: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(bytes.size / 4 + 64)
+        GZIPOutputStream(out).use { it.write(bytes) }
+        return out.toByteArray()
     }
 
     /** The `/v1/sync` request (contract `SyncRequest`). */
@@ -206,8 +230,14 @@ object TelemetryProtocol {
         data class Keep(val code: Int, val error: String?) : EventsReaction()
     }
 
+    /**
+     * [answer] null: no whole HTTP answer came (a connection error, a reset, a timeout, during or after the body was
+     * sent). The backend may or may not have stored the packet (an answer lost to a reset), so this is a 503 without
+     * `Retry-After`: the events stay and the attempt ends with the normal pause; never delivered, never dropped (the
+     * backend drops repeats by event `id`).
+     */
     @JvmStatic
-    fun eventsReaction(answer: Answer): EventsReaction = when (answer.code) {
+    fun eventsReaction(answer: Answer?): EventsReaction = if (answer == null) EventsReaction.Wait(NO_ANSWER, null, null) else when (answer.code) {
         200 -> parseIngest(answer.body)?.let { EventsReaction.Delivered(it) } ?: EventsReaction.Keep(200, null)
         400, 413, 422 -> EventsReaction.Rejected(answer.code, errorCode(answer.body))
         429, 503 -> EventsReaction.Wait(answer.code, errorCode(answer.body), retryAfterSeconds(answer.retryAfter))
