@@ -764,10 +764,6 @@ components:
             error_kind:
               type: string
               enum: [invalid_server, local_dns, rule_set, geo_download, geo_other, core, restart_failed, other]
-            error_text:
-              type: string
-              maxLength: 300
-              description: Только для своего сервера.
             mode:
               type: string
               enum: [auto, manual]
@@ -787,7 +783,7 @@ components:
               type: integer
             reason:
               type: string
-              enum: [user, revoked, start_failed, no_profile, consent_missing, farewell]
+              enum: [user, app, revoked, start_failed, no_profile, consent_missing, farewell]
             restarts:
               type: integer
               description: Внутренние перезапуски (перестройка «Авто», смена профиля).
@@ -819,7 +815,10 @@ components:
             reason:
               type: string
               maxLength: 100
-              description: '`lastSwitchReason` ядра как есть.'
+              description: >-
+                `lastSwitchReason` ядра, только одно из известных значений (`initial`, `pinned by user`,
+                `fallback: no qualified member`, `fallback: every member is cooling down`, `faster member`,
+                `best available`, `back to a higher priority`, `balance rotation`, `failover succeeded`), иначе `other`.
             from_stats:
               $ref: '#/components/schemas/NodeStats'
     AutoRebuildEvent:
@@ -929,7 +928,11 @@ components:
           type: boolean
         fix_change:
           type: object
-          description: Сервер — ссылкой `ServerRef`; DNS «было/стало» — как есть.
+          description: >-
+            `setting`, `before` и `after`. Сервер — ссылкой `ServerRef`; число (MTU) — строкой как есть; адрес (DNS) —
+            объектом `{scheme?, host}` только для однозначного адреса (в исходной строке нет `@` и `%40`, пробелов,
+            управляющих и не-ASCII символов; хост — ASCII-имя DNS, punycode допустим, без `_`, или IP-литерал без zone
+            id), иначе `{"set": true}`; пустое значение — `{"set": false}`. Порт, путь, запрос и фрагмент не отправляются.
         elapsed_ms:
           type: integer
         values:
@@ -996,7 +999,7 @@ components:
               enum: [user, remote]
             verdict:
               type: string
-              enum: [fixed, cause_found, nothing_found, not_checked, stopped]
+              enum: [fixed, cause_found, unknown, nothing_found, not_checked, stopped]
             cause:
               type: string
               maxLength: 64
@@ -1038,17 +1041,13 @@ components:
             error_kind:
               type: string
               pattern: '^(http_[0-9]{3}|timeout|dns|tls|too_large|web_page|other)$'
-            error_text:
-              type: string
-              maxLength: 300
-            locale:
-              type: string
-              maxLength: 16
             parse_groups:
               type: array
+              maxItems: 50
+              description: Только вид и число, без текста, примеров и `value`. Одна запись на пару (severity, field), `count` — сумма по ней.
               items:
                 type: object
-                required: [severity, field, message, count]
+                required: [severity, field, count]
                 properties:
                   severity:
                     type: string
@@ -1056,18 +1055,8 @@ components:
                   field:
                     type: string
                     maxLength: 64
-                  message:
-                    type: string
-                    maxLength: 300
                   count:
                     type: integer
-                  examples:
-                    type: array
-                    maxItems: 3
-                    description: Только имена своих серверов, без `value`.
-                    items:
-                      type: string
-                      maxLength: 200
     SettingsSnapshotEvent:
       allOf:
         - $ref: '#/components/schemas/EventCommon'

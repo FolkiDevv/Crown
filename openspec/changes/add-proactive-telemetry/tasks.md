@@ -73,14 +73,14 @@
 - [x] 9.3 Чтение `ApplicationExitInfo` при старте UI и `:bg` (хэш-`id`, отметка «прочитано до»), фильтр причин и importance, `process_death` только для `:bg`/`:watch`; узкий парсер tombstone; распознавание `go_panic`/`go_fatal`/`native`/`anr`; на API 24–29 — строки `Go`/`libc` из logcat по pid; строки прошлого `:bg` в `core.log`; маркер `CrashReport` после `crash` `:bg` при включённом VPN.
 - [x] 9.4 `service_restore` на каждое решение `ServiceRestore`.
 - [x] 9.5 Unit-тесты: парсер на эталонных tombstone (паника Go, SIGSEGV, ANR), фильтр причин, хэш-`id`, классификация Go.
-- [ ] 9.6 Проверка: CI `build` зелёный. Эмулятор: `kill -SEGV` и паника Go в `:bg` → `crash` нужного `kind` с `vc` и `build_id`, одно событие при чтении из UI и `:bg`; Java-падение UI → событие без сообщения; `service_restore` после гибели `:bg`. Доказательства — выгрузка очереди.
+- [x] 9.6 Проверка: CI `build` зелёный. Эмулятор: `kill -SEGV` и паника Go в `:bg` → `crash` нужного `kind` с `vc` и `build_id`, одно событие при чтении из UI и `:bg`; Java-падение UI → событие без сообщения; `service_restore` после гибели `:bg`. Доказательства — выгрузка очереди.
 
 ## 10. C4. Подключение, «Авто», задержки, «Починка», подписки
 
-- [ ] 10.1 `connect_attempt` (с `first_ok_ms`, `restore`), `session_end` (причина перечислением в `stopRunner`), `auto_switch`, `auto_rebuild`, `regime_change`; ссылка на сервер `{name}`/`{foreign:true}`.
-- [ ] 10.2 Часовой агрегат `server_latency` в таблице `:bg` по источникам, без «Починки», проб режима и чужих серверов.
-- [ ] 10.3 `repair_run` из `RepairViewModel` (без текстов, `note`, адресов); `subscription_update` из `SubscriptionRefresh` только для Своей подписки, с группами `ImportReport` без `value`.
-- [ ] 10.4 Unit-тесты на сборку каждого события из эталонных входов; ни одно поле чужого сервера, кроме `foreign`.
+- [x] 10.1 `connect_attempt` (с `first_ok_ms`, `restore`), `session_end` (причина перечислением в `stopRunner`), `auto_switch`, `auto_rebuild`, `regime_change`; ссылка на сервер `{name}`/`{foreign:true}`.
+- [x] 10.2 Часовой агрегат `server_latency` в таблице `:bg` по источникам, без «Починки», проб режима и чужих серверов.
+- [x] 10.3 `repair_run` из `RepairViewModel` (без текстов, `note`, адресов); `subscription_update` из `SubscriptionRefresh` только для Своей подписки, с группами `ImportReport` без `value`.
+- [x] 10.4 Unit-тесты на сборку каждого события из эталонных входов; ни одно поле чужого сервера, кроме `foreign`.
 - [ ] 10.5 Проверка: CI `build` зелёный. Эмулятор: подключение, неудачный старт, остановка, переключение «Авто», час замеров, «Починка», обновление своей и чужой подписки — в очереди ровно ожидаемые события.
 
 ## 11. C5. Снимок настроек

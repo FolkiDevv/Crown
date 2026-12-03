@@ -146,7 +146,7 @@ object GroupRepo {
         val stopping = running > 0 && ProfileManager.getProfile(running)?.groupId == id
         val members = ProfileManager.memberIds(id)
         val used = !stopping && ProfileManager.runningUsesOther(members)
-        if (stopping) SagerNet.stopService()
+        if (stopping) SagerNet.stopService(io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.APP.key) // Crown (touch point 27)
         val name = dao.getById(id)?.displayName()
         dao.deleteById(id)
         // Crown (touch point 25): deleting the last own subscription turns telemetry off (the farewell, C6).

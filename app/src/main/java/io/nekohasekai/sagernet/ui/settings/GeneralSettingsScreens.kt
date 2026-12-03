@@ -49,7 +49,7 @@ class GeneralSettingsFragment : SettingsScreenFragment(R.xml.settings_general) {
         serviceMode.setOnPreferenceChangeListener { _, newValue ->
             // Proxy mode ignores disable_mixed_inbound, so the mixed inbound comes back on at its kept port.
             if (refusedByPorts(serviceMode, Key.SERVICE_MODE to newValue.toString())) return@setOnPreferenceChangeListener false
-            if (DataStore.serviceState.started) SagerNet.stopService()
+            if (DataStore.serviceState.started) SagerNet.stopService(io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.APP.key) // Crown (touch point 27)
             true
         }
         // The boot receiver follows the switch at once, not only at the next service start.

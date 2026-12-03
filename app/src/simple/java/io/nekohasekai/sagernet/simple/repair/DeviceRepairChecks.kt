@@ -404,6 +404,7 @@ class DeviceRepairChecks(
             whitelistAnswering = answering.count { it in whitelistIds },
             chosenId = chosen,
             currentAnswers = currentAnswers,
+            delays = rows,
         )
         val (status, findings) = when {
             answering.isEmpty() -> StepStatus.FAIL to setOf(Finding.NO_SERVER_ANSWERS)
@@ -437,7 +438,8 @@ class DeviceRepairChecks(
     private suspend fun urlTest(ids: List<Long>): Map<Long, Int?>? {
         val idle = withTimeoutOrNull(BUSY_WAIT_MS) { TestSessionClient.state.first { !it.running } } != null
         // A started session is published at once as running, and its end at once as finished.
-        if (!idle || !TestSessionClient.startProfiles(TestSpec.KIND_URL, ids)) return null
+        // Not for the telemetry's delay aggregate: «Починка» measures under conditions of its own (spec telemetry).
+        if (!idle || !TestSessionClient.startProfiles(TestSpec.KIND_URL, ids, telemetry = false)) return null
         try {
             val finished = TestSessionClient.state.first { !it.running }
             return ids.associateWith { id ->

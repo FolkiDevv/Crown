@@ -82,9 +82,13 @@ object ServiceRestore {
     /** How long a new `:bg` waits for a restart by the system before it reports the loss. */
     private const val LOST_CHECK_MS = 15_000L
 
-    /** This process is starting a profile for a restart by the system (and not since connected or stopped). */
+    /**
+     * This process is starting a profile for a restart by the system (and not since connected or stopped); read by the
+     * telemetry's `connect_attempt.restore`.
+     */
     @Volatile
-    private var restoring = false
+    var restoring = false
+        private set
 
     /** Why the last restore of this process gave up, for the Stopped state the UI shows; taken once. */
     @Volatile

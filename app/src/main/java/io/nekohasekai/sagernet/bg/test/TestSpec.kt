@@ -20,13 +20,18 @@ data class TestSpec(
     val speedMode: Int = -1,
     val speedTimeoutMs: Int = 0,
     val simpleDlUrl: String = "",
+    /** Crown (touch point 27): the delays count in the telemetry's hourly aggregate; false for «Починка»'s tests. */
+    val telemetry: Boolean = true,
+    /** Crown (touch point 27): a test nobody tapped (a background round): its delays count as url_test, not manual. */
+    val automatic: Boolean = false,
 ) : Parcelable {
 
     override fun equals(other: Any?): Boolean = this === other ||
         other is TestSpec && kind == other.kind && profileIds.contentEquals(other.profileIds) &&
         testCurrent == other.testCurrent && scopeLabel == other.scopeLabel && url == other.url &&
         timeoutMs == other.timeoutMs && concurrency == other.concurrency && speedMode == other.speedMode &&
-        speedTimeoutMs == other.speedTimeoutMs && simpleDlUrl == other.simpleDlUrl
+        speedTimeoutMs == other.speedTimeoutMs && simpleDlUrl == other.simpleDlUrl && telemetry == other.telemetry &&
+        automatic == other.automatic
 
     override fun hashCode(): Int = 31 * kind + profileIds.contentHashCode()
 
