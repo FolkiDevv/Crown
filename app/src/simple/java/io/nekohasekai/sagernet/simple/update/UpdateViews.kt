@@ -111,81 +111,95 @@ fun UpdatePrompt() {
 }
 
 /**
- * A new version of the app: its version, «Позже» and the accent «Обновить» up top, then what changed. A long changelog
- * opens the sheet halfway; it is dragged up and scrolled to read the rest.
+ * A new version of the app: what changed scrolls on top, and the version with «Позже» and the accent «Обновить» stays
+ * pinned to the bottom, so scrolling never hides the buttons. The sheet opens whole, as tall as it needs up to the
+ * screen; a long changelog scrolls inside it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateSheet(offer: UpdateChecker.Offer, onUpdate: () -> Unit, onReleasePage: () -> Unit, onLater: () -> Unit) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = onLater, sheetState = rememberModalBottomSheetState()) {
-        Column(
-            Modifier
-                .padding(horizontal = 24.dp)
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState()),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painterResource(R.drawable.simple_ic_system_update),
-                    contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-                Column(Modifier.padding(start = 12.dp)) {
-                    Text(stringResource(R.string.simple_update_title, offer.versionName), style = MaterialTheme.typography.titleLarge)
+    // Fully open at once: a half-open sheet would keep its bottom, the buttons, below the screen.
+    ModalBottomSheet(
+        onDismissRequest = onLater,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(Modifier.navigationBarsPadding()) {
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp),
+            ) {
+                Text(stringResource(R.string.simple_update_whats_new), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                if (offer.notes.isEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(stringResource(R.string.simple_update_no_notes), style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Notes(offer.notes, colors.primary) { if (UpdateActions.isWebLink(it)) openLink(context, it) }
+                }
+                // The release page is the accent button already when the app cannot install the release.
+                if (offer.installable) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = onReleasePage, modifier = Modifier.focusRing(FocusShapes.Pill)) {
+                        Text(stringResource(R.string.simple_update_release_page))
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            HorizontalDivider()
+            Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painterResource(R.drawable.simple_ic_system_update),
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(
+                            stringResource(R.string.simple_update_title, offer.versionName),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            remember(offer) { details(context, offer) },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                offer.browserReason?.let { reason ->
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.update_browser_only, reason), style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val buttonModifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .focusRing(FocusShapes.Pill)
+                    OutlinedButton(onClick = onLater, modifier = buttonModifier) {
+                        Text(stringResource(R.string.update_action_later))
+                    }
+                    Button(onClick = onUpdate, modifier = buttonModifier) {
+                        Text(
+                            stringResource(
+                                if (offer.installable) R.string.update_action_update else R.string.update_action_browser
+                            )
+                        )
+                    }
+                }
+                if (offer.installable) {
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        remember(offer) { details(context, offer) },
-                        style = MaterialTheme.typography.bodyMedium,
+                        stringResource(R.string.update_restart_note),
+                        style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
                 }
             }
-            offer.browserReason?.let { reason ->
-                Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.update_browser_only, reason), style = MaterialTheme.typography.bodyMedium)
-            }
-            Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val buttonModifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .focusRing(FocusShapes.Pill)
-                OutlinedButton(onClick = onLater, modifier = buttonModifier) {
-                    Text(stringResource(R.string.update_action_later))
-                }
-                Button(onClick = onUpdate, modifier = buttonModifier) {
-                    Text(stringResource(if (offer.installable) R.string.update_action_update else R.string.update_action_browser))
-                }
-            }
-            if (offer.installable) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.update_restart_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(20.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(16.dp))
-            Text(stringResource(R.string.simple_update_whats_new), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            if (offer.notes.isEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.simple_update_no_notes), style = MaterialTheme.typography.bodyMedium)
-            } else {
-                Notes(offer.notes, colors.primary) { if (UpdateActions.isWebLink(it)) openLink(context, it) }
-            }
-            // The release page is the accent button already when the app cannot install the release.
-            if (offer.installable) {
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onReleasePage, modifier = Modifier.focusRing(FocusShapes.Pill)) {
-                    Text(stringResource(R.string.simple_update_release_page))
-                }
-            }
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
