@@ -43,7 +43,11 @@ object TelemetryProtocol {
     /** `Retry-After` is cut to a day (contract `RetryAfter`). */
     const val MAX_RETRY_AFTER_S = 24L * 60 * 60
 
-    /** The packet header (contract `BatchHeader`), the same for every packet of one attempt but `vc`/`vn`/`core`. */
+    /**
+     * The packet header (contract `BatchHeader`), the same for every packet of one attempt but `vc`/`vn`/`core`.
+     * [route]: the route of the request that carries it ([TelemetryPath.wire]); the sender always sets it, null only
+     * leaves the optional field out.
+     */
     class Header(
         @JvmField val identities: List<TelemetryIdentity>,
         @JvmField val vc: Long,
@@ -56,7 +60,12 @@ object TelemetryProtocol {
         @JvmField val sentT: Long,
         @JvmField val sentMono: Long,
         @JvmField val boot: Int,
+        @JvmField val route: TelemetryPath? = null,
     ) {
+        /** The same header for a request on [path]. */
+        fun on(path: TelemetryPath): Header =
+            Header(identities, vc, vn, core, sdk, manufacturer, model, abi, sentT, sentMono, boot, path)
+
         fun json(): JSONObject = JSONObject()
             .put("schema", SCHEMA)
             .put("identities", identitiesJson(identities))
@@ -70,6 +79,7 @@ object TelemetryProtocol {
             .put("sent_t", sentT)
             .put("sent_mono", sentMono)
             .put("boot", boot)
+            .apply { if (route != null) put("route", route.wire) }
     }
 
     /**
@@ -105,8 +115,29 @@ object TelemetryProtocol {
         }
     }
 
-    /** One packet ready to go: its JSON [bytes], the same [gzip]ped (what is sent) and the `seq` of the events in it. */
-    class Packet(@JvmField val bytes: ByteArray, @JvmField val gzip: ByteArray, @JvmField val seqs: List<Long>)
+    /**
+     * One packet ready to go: its JSON [bytes], the same [gzip]ped (what is sent) and the `seq` of the events in it,
+     * built for the route of its [header].
+     */
+    class Packet internal constructor(
+        @JvmField val bytes: ByteArray,
+        @JvmField val gzip: ByteArray,
+        @JvmField val seqs: List<Long>,
+        @JvmField val header: Header,
+        private val events: List<JSONObject>,
+    ) {
+        /**
+         * The same events for a request on [path]: this packet when it was built for [path], else rebuilt with that
+         * `route` (a farewell's first packet is built before a path answered). The size limits are not applied again:
+         * the routes differ by a few bytes, and [MAX_BYTES] and [MAX_GZIP_BYTES] keep margins of tens of KiB.
+         */
+        fun on(path: TelemetryPath): Packet {
+            if (header.route == path) return this
+            val routed = header.on(path)
+            val bytes = routed.json().put("events", JSONArray(events)).toString().toByteArray(Charsets.UTF_8)
+            return Packet(bytes, gzip(bytes), seqs, routed, events)
+        }
+    }
 
     /**
      * The packet of the oldest events of one app version from [rows] (oldest first, all of the same `vc` as the
@@ -140,7 +171,7 @@ object TelemetryProtocol {
         while (count > 0) {
             val bytes = header.json().put("events", JSONArray(events.subList(0, count))).toString().toByteArray(Charsets.UTF_8)
             val gzip = gzip(bytes)
-            if (gzip.size <= MAX_GZIP_BYTES || count == 1) return Packet(bytes, gzip, seqs.subList(0, count).toList())
+            if (gzip.size <= MAX_GZIP_BYTES || count == 1) return Packet(bytes, gzip, seqs.subList(0, count).toList(), header, events.subList(0, count).toList())
             count /= 2
         }
         return null
@@ -153,13 +184,14 @@ object TelemetryProtocol {
         return out.toByteArray()
     }
 
-    /** The `/v1/sync` request (contract `SyncRequest`). */
+    /** The `/v1/sync` request (contract `SyncRequest`) on [route] (the sender always sets it; null leaves it out). */
     @JvmStatic
-    fun syncRequest(identities: List<TelemetryIdentity>, vc: Long, lastN: Long): ByteArray = JSONObject()
+    fun syncRequest(identities: List<TelemetryIdentity>, vc: Long, lastN: Long, route: TelemetryPath? = null): ByteArray = JSONObject()
         .put("schema", SCHEMA)
         .put("identities", identitiesJson(identities))
         .put("vc", vc)
         .put("last_n", lastN.coerceAtLeast(0))
+        .apply { if (route != null) put("route", route.wire) }
         .toString().toByteArray(Charsets.UTF_8)
 
     /**
@@ -167,7 +199,8 @@ object TelemetryProtocol {
      * a plain body gets 400). At most 16 pairs keep it far under the 16 KiB limit.
      */
     @JvmStatic
-    fun syncBody(identities: List<TelemetryIdentity>, vc: Long, lastN: Long): ByteArray = gzip(syncRequest(identities, vc, lastN))
+    fun syncBody(identities: List<TelemetryIdentity>, vc: Long, lastN: Long, route: TelemetryPath? = null): ByteArray =
+        gzip(syncRequest(identities, vc, lastN, route))
 
     // ------------------------------------------------------------------------------------------------ answers
 

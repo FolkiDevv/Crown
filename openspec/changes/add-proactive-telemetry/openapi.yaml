@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crown telemetry ingest API
-  version: 1.1.0
+  version: 1.2.0
   description: |
     Контракт публичного API **Backend телеметрии** (поддомен приёма). Источник правды — этот файл в
     репозитории `crown-telemetry` вместе с эталонными JSON в `contract/fixtures/` (перечень и схема каждого —
@@ -462,6 +462,15 @@ components:
         boot:
           type: integer
           description: '`Settings.Global.BOOT_COUNT`'
+        route:
+          $ref: '#/components/schemas/SendRoute'
+    SendRoute:
+      type: string
+      enum: [direct, core]
+      description: |
+        Маршрут, которым прошёл именно этот запрос: `direct` — напрямую на backend, `core` — через ядро приложения
+        (VPN). Необязательное поле (с версии 1.2.0): клиент без него принимается как прежде. Backend хранит значение
+        как маршрут последней связи Устройства; значение вне перечня не отклоняет запрос и не сохраняется.
     EventBatch:
       allOf:
         - $ref: '#/components/schemas/BatchHeader'
@@ -527,6 +536,7 @@ components:
         seq:
           type: integer
           format: int64
+          minimum: 0
           description: Ключ AUTOINCREMENT очереди; разрывы — потери.
         type:
           type: string
@@ -1240,6 +1250,8 @@ components:
           type: integer
           minimum: 0
           description: Наибольший номер изменения, принятого клиентом для его HWID по любой паре; 0, если для этого HWID ничего не сохранено.
+        route:
+          $ref: '#/components/schemas/SendRoute'
     SignedChange:
       type: object
       required: [kid, payload, sig]

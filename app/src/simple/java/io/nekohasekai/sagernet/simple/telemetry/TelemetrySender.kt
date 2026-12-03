@@ -119,11 +119,13 @@ object TelemetrySender {
             var syncNote: String? = null
             if (gate.enabled) {
                 // Step 1: /v1/sync on the first path that gives an HTTP answer; that path serves the whole attempt.
-                val body = TelemetryProtocol.syncBody(identities, BuildConfig.VERSION_CODE.toLong(), TelemetrySync.lastN(identities))
+                val lastN = TelemetrySync.lastN(identities)
                 var answer: TelemetryProtocol.Answer? = null
                 for (path in plan) {
                     val opened = TelemetryHttp.open(path) ?: continue
                     try {
+                        // Each request carries the route it takes (contract `route`): the body is built per path.
+                        val body = TelemetryProtocol.syncBody(identities, BuildConfig.VERSION_CODE.toLong(), lastN, path)
                         answer = TelemetryHttp.post(opened, "/v1/sync", body, gzip = false, maxBody = TelemetryProtocol.MAX_SYNC_BYTES, gzipped = true)
                         route = opened
                         break
@@ -151,7 +153,9 @@ object TelemetrySender {
             var delivered = false
             var rejected = false
             while (packets < MAX_PACKETS) {
-                val next = nextPacket(identities) ?: return Report(Next.RETRY, null, route?.path, syncNote, packets, events, "queue unavailable")
+                // Built for the attempt's route; a farewell still choosing it builds for its first path and rebuilds the
+                // packet for each other path it tries (Packet.on).
+                val next = nextPacket(identities, route?.path ?: plan.first()) ?: return Report(Next.RETRY, null, route?.path, syncNote, packets, events, "queue unavailable")
                 val packet = next.packet ?: break
                 var answer: TelemetryProtocol.Answer? = null
                 val current = route
@@ -163,7 +167,7 @@ object TelemetrySender {
                 }
                 if (current != null) {
                     try {
-                        answer = TelemetryHttp.post(current, "/v1/events", packet.gzip, gzip = false, maxBody = TelemetryProtocol.MAX_ERROR_BYTES, gzipped = true)
+                        answer = TelemetryHttp.post(current, "/v1/events", packet.on(current.path).gzip, gzip = false, maxBody = TelemetryProtocol.MAX_ERROR_BYTES, gzipped = true)
                     } catch (e: IOException) {
                         Log.i(TelemetryQueue.TAG, "events via ${current.path.key} failed: ${TelemetryHttp.describe(e)}")
                     }
@@ -172,7 +176,7 @@ object TelemetrySender {
                     for (path in plan) {
                         val opened = TelemetryHttp.open(path) ?: continue
                         try {
-                            answer = TelemetryHttp.post(opened, "/v1/events", packet.gzip, gzip = false, maxBody = TelemetryProtocol.MAX_ERROR_BYTES, gzipped = true)
+                            answer = TelemetryHttp.post(opened, "/v1/events", packet.on(path).gzip, gzip = false, maxBody = TelemetryProtocol.MAX_ERROR_BYTES, gzipped = true)
                             route = opened
                             break
                         } catch (e: IOException) {
@@ -287,7 +291,7 @@ object TelemetrySender {
     private class NextPacket(val packet: TelemetryProtocol.Packet?)
 
     /** The packet of the oldest version's oldest events; broken rows are dropped as rejected. Null: the queue failed. */
-    private fun nextPacket(identities: List<TelemetryIdentity>): NextPacket? = TelemetryQueue.withStore { store ->
+    private fun nextPacket(identities: List<TelemetryIdentity>, path: TelemetryPath): NextPacket? = TelemetryQueue.withStore { store ->
         // A few rounds at most: each round without a packet drops what blocked it.
         repeat(8) {
             val vc = store.oldestVersion() ?: return@withStore NextPacket(null)
@@ -298,7 +302,7 @@ object TelemetrySender {
                 SenderState.version(store, vc)
             }
             val broken = mutableListOf<Long>()
-            val packet = TelemetryProtocol.packet(header(identities, vc, vn, core), rows, broken)
+            val packet = TelemetryProtocol.packet(header(identities, vc, vn, core, path), rows, broken)
             if (broken.isNotEmpty()) store.remove(broken, rejected = true)
             if (packet != null) return@withStore NextPacket(packet)
             // Only broken rows (dropped now) or one event over a packet limit alone: drop the first and look again.
@@ -307,7 +311,7 @@ object TelemetrySender {
         NextPacket(null)
     }
 
-    private fun header(identities: List<TelemetryIdentity>, vc: Long, vn: String, core: String): TelemetryProtocol.Header {
+    private fun header(identities: List<TelemetryIdentity>, vc: Long, vn: String, core: String, path: TelemetryPath): TelemetryProtocol.Header {
         return TelemetryProtocol.Header(
             identities = identities,
             vc = vc,
@@ -320,6 +324,7 @@ object TelemetrySender {
             sentT = System.currentTimeMillis(),
             sentMono = SystemClock.elapsedRealtime(),
             boot = TelemetryQueue.bootCount(),
+            route = path,
         )
     }
 
