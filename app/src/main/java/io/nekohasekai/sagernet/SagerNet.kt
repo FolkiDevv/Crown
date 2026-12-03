@@ -62,6 +62,8 @@ class SagerNet : Application(),
 
         // Crown (touch point 14): a crash ends the process through Android's handler; the report comes later.
         CrashHandler.install(this, process)
+        // Crown (touch point 26): the process state summary (versions, VPN state) a later reader of this death sees.
+        io.nekohasekai.sagernet.simple.telemetry.TelemetryStability.onProcessCreate()
 
         // Crown (touch point 21): without the database nothing below may run, all of it reads or writes settings. The
         // UI ends up on the data error screen (CrashHandler), the services refuse to start (DataGate.refuseStart).
@@ -77,6 +79,8 @@ class SagerNet : Application(),
             SettingsMapper.installOutboundHooks()
             // Crown (touch point 25): the telemetry flag is reconciled and event files move into the queue (in the background).
             io.nekohasekai.sagernet.simple.telemetry.TelemetryQueue.onProcessStart()
+            // Crown (touch point 26): the exit records of the app's processes become crash and process_death events.
+            io.nekohasekai.sagernet.simple.telemetry.TelemetryStability.onProcessStart()
             if (isBgProcess) {
                 // The tile, shortcuts, widgets and the boot receiver start the foreground service from here.
                 updateNotificationChannels()

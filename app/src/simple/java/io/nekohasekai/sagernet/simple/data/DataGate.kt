@@ -153,6 +153,8 @@ object DataGate {
     fun onUncaught(throwable: Throwable): Boolean {
         if (DataFiles.causes(throwable).none { it is DatabaseUnavailableException }) return false
         Log.e(TAG, "The database could not be opened", throwable)
+        // Telemetry: a file, no database; queued by the next start that opens it.
+        io.nekohasekai.sagernet.simple.telemetry.TelemetryStability.onDataUnavailable(throwable)
         val app = SagerNet.application
         if (isMainProcess && !screenShown) {
             ProcessPhoenix.triggerRebirth(app, DataProblemActivity.errorIntent(app))
