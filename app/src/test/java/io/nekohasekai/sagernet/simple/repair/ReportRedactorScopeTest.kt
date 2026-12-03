@@ -46,7 +46,8 @@ class ReportRedactorScopeTest {
 
     @Test
     fun aNumericProfileIdBesideARealUserIdOnlyTheUserIdIsSecret() {
-        // A Custom profile with an Xray config: the user id sits in vnext[].users[].id, the profile and a rule have ids too.
+        // A Custom profile with an Xray config: the user id sits in vnext[].users[].id; the profile has a number id, and the
+        // routing section (not a server of the profile) is not walked.
         val xray = """{"outbounds":[{"protocol":"vless","settings":{"vnext":[{"address":"xr.custom-scope-test.example","port":443,"users":[{"id":"$userUuid","encryption":"none"}]}]}},""" +
             """{"protocol":"trojan","settings":{"servers":[{"address":"tr.custom-scope-test.example","port":443,"password":"Tr0janPassScope"}]}}],""" +
             """"routing":{"rules":[{"id":"rule-direct","outboundTag":"direct"}]}}"""
@@ -55,11 +56,30 @@ class ReportRedactorScopeTest {
         assertTrue(values.toString(), values.containsAll(listOf(userUuid, "Tr0janPassScope")))
         assertFalse(values.toString(), "7" in values || "rule-direct" in values)
         // A user id of Xray that is not in the UUID form (Xray maps any string to one) is still a credential in users[].
-        val named = """{"outbounds":[{"protocol":"vmess","settings":{"vnext":[{"users":[{"id":"just-a-user-pass","alterId":0}]}]}},{"tag":"x","id":"t1"}]}"""
+        val named = """{"outbounds":[{"protocol":"vmess","settings":{"vnext":[{"users":[{"id":"just-a-user-pass","alterId":0}]}]}}]}"""
         assertEquals(setOf("just-a-user-pass"), ReportRedactor.secretValues(JSONObject().put("type", "custom").put("config", named).toString()))
-        // A UUID-shaped id is masked wherever it sits; a number never.
+        // A string id is a credential wherever it sits; a number never.
         assertEquals(setOf(userUuid), ReportRedactor.secretValues("""{"id":"$userUuid","group":{"id":12}}"""))
         assertEquals(emptySet<String>(), ReportRedactor.secretValues("""{"id":12,"users":[{"id":34}]}"""))
+    }
+
+    /**
+     * The app's own Xray VLESS profile keeps its id flat in `settings` (XrayVless.settingsJson), and Xray takes any string
+     * or the UUID form without dashes (review V1): masked in the log and in config.json, beside a number id that stays.
+     */
+    @Test
+    fun aFlatXrayVlessIdOfAnyForm() {
+        val dashless = "0123456789abcdef0123456789abcdef"
+        for (id in listOf("alice-pass-2024", dashless)) {
+            val host = "flat.scope-test.example"
+            val profile = """{"protocol":"vless","settings":{"address":"$host","port":443,"id":"$id","encryption":"none"},"history":[{"id":3}]}"""
+            assertEquals(setOf(id), ReportRedactor.secretValues(profile))
+            val r = ReportRedactor(ReportRedactor.serverNames(host, profile), emptyList(), ReportRedactor.secretValues(profile))
+            val config = r.redactJson("""{"xray":{"outbounds":[$profile]},"n":3}""")
+            assertFalse(config, config.contains(id))
+            assertEquals(3, JSONObject(config).getInt("n"))
+            assertEquals("[Warn] vless: user <redacted> rejected after 3 s", r.redact("[Warn] vless: user $id rejected after 3 s"))
+        }
     }
 
     @Test

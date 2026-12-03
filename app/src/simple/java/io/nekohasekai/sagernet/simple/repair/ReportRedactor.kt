@@ -217,7 +217,7 @@ class ReportRedactor(
             labels[normalize(name) ?: name.lowercase()]?.let { add(m.range, kindOf(it), it) }
         }
         otherNames?.let { regex ->
-            val inOwn = ownNames?.findAll(s)?.map { it.range }?.toList().orEmpty()
+            val inOwn by lazy { ownNames?.findAll(s)?.map { it.range }?.toList().orEmpty() }
             for (m in regex.findAll(s)) {
                 if (inOwn.any { m.range.first >= it.first && m.range.last <= it.last }) continue
                 otherLabels[m.value]?.let { add(m.range, Kind.SERVER, it) }
@@ -586,17 +586,13 @@ class ReportRedactor(
         /** A key whose value is a credential of the profile (a password, a uuid, a key, a psk, a short id…). */
         fun isCredentialKey(key: String): Boolean = isSecretKey(key) && !NOT_CREDENTIAL.matches(key)
 
-        /** The lists an Xray config keeps its users in (`vnext[].users[]`, inbound `clients[]`). */
-        private val USER_LISTS = setOf("users", "clients")
-
-        private val UUID_FORM = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-
         /**
-         * An `id` that is an Xray user id: a string in a user of [USER_LISTS] (Xray maps any string to a UUID), or a
-         * string in the UUID form anywhere. Never a number, never another string: profile, group, history and rule ids.
+         * An `id` that is an Xray user id: any nonblank string. Xray takes any string of up to 30 bytes, the UUID form
+         * with or without dashes, and keeps it in `vnext[].users[]`, inbound `clients[]` or flat in `settings` (the
+         * app's own VLESS profile). The ids the app keeps of profiles, groups and an autoselector's history are numbers:
+         * never a secret.
          */
-        private fun isUserId(value: Any?, list: String?): Boolean =
-            value is String && value.isNotBlank() && (list in USER_LISTS || UUID_FORM.matches(value.trim()))
+        private fun isUserId(value: Any?): Boolean = value is String && value.isNotBlank()
 
         /**
          * The keys of a profile whose values name a server: its address, the TLS name, the transport's host; the DNS
@@ -613,7 +609,7 @@ class ReportRedactor(
          * secret by the field it is the credential of, not by a key that merely contains "key", "auth" or "pass":
          * - a string or number under a credential key ([isCredentialKey]: password, uuid, private_key, psk, short_id…;
          *   not a setting such as `key_direction` or `rekey_timeout`), also in arrays and in a Custom `config`;
-         * - an Xray user `id` ([isUserId]); never a number `id` or another string: profile, group, history, rule ids.
+         * - an Xray user `id` ([isUserId]: a string); never a number `id`: profile, group, history ids.
          * Every length counts, a password "12345" or "7" too: it comes from a credential field, so it is a real one, and
          * [secretSourcesOf] masks it only as a whole number or token. Not credentials by their field: the server names
          * (they get labels from [serverNames]) and paths (a transport path, a key file), kept only from [MIN_ANYWHERE]
@@ -634,24 +630,24 @@ class ReportRedactor(
                     is JSONArray -> for (i in 0 until value.length()) addValue(value.opt(i), path)
                 }
             }
-            fun walk(node: Any?, list: String?) {
+            fun walk(node: Any?) {
                 when (node) {
                     is JSONObject -> node.keys().forEach { key ->
                         val value = node.opt(key)
                         val lower = key.lowercase()
                         when {
                             lower in SERVER_KEYS -> Unit
-                            lower == "id" -> if (isUserId(value, list)) addValue(value, false)
+                            lower == "id" -> if (isUserId(value)) addValue(value, false)
                             isCredentialKey(key) -> addValue(value, lower.endsWith("path"))
                         }
-                        walk(value, lower)
+                        walk(value)
                     }
 
-                    is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i), list)
-                    is String -> embedded(node)?.let { walk(it, null) }
+                    is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                    is String -> embedded(node)?.let(::walk)
                 }
             }
-            walk(root, null)
+            walk(root)
             return out
         }
 
