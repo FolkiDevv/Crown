@@ -451,6 +451,7 @@ internal object SubscriptionRefresh {
             if (!outcome.ok) {
                 val message = str(R.string.subs_db_error_retry)
                 Logs.e(message)
+                SubscriptionTelemetry.dbError(gid) // Crown (touch point 27)
                 SubscriptionQueue.error(gid, message)
                 return null
             }

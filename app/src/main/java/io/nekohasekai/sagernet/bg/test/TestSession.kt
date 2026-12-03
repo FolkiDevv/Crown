@@ -329,7 +329,7 @@ internal class TestSession(
             }
             if (ProxyEntity.isUnavailable(latency)) Logs.w("[${nameOf(result.profileId)}] test error: ${result.error}")
             // Crown (touch point 27): the delays of own servers for the hourly telemetry aggregate
-            val source = if (hook != null || !interactive) LatencySource.URL_TEST else LatencySource.MANUAL
+            val source = if (hook != null || !interactive || spec.automatic) LatencySource.URL_TEST else LatencySource.MANUAL
             if (!result.connectOnly) toTelemetry(source, result.profileId, latency, result)
             notifyClient {
                 it.onUrlResult(result.profileId, latency, if (result.connectOnly) "" else result.error, false)

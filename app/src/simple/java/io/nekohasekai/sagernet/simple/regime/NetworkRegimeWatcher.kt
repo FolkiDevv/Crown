@@ -117,6 +117,13 @@ object NetworkRegimeWatcher {
 
         /** Posts the notification about a configuration for whitelists and repeats it; null while there is none. */
         var warning: Job? = null
+
+        /**
+         * The regime last applied in this run, for the telemetry's regime_change: a check on a new network forgets the
+         * stored one before it has a result of its own, and the next check must still see what was in force.
+         */
+        @Volatile
+        var applied: String? = null
     }
 
     /** SimpleHooks: a core is about to report Connected; the first one of a connection starts the watcher. */
@@ -308,7 +315,7 @@ object NetworkRegimeWatcher {
             // of this very network is kept.
             // The regime the traffic mode followed so far, also on the network before, for the telemetry's
             // regime_change (read before it is forgotten: normal on one network and normal on the next is no change).
-            val previous = runCatching { RegimeStore.read()?.regime?.key }.getOrNull() ?: "none"
+            val previous = owner.applied ?: runCatching { RegimeStore.read()?.regime?.key }.getOrNull() ?: "none"
             forgetOtherNetwork(owner, ticket)
             val mode = if (TrafficModes.isModeStored()) TrafficModes.mode() else null
             // Outside «Авто» a check only serves the hint about a configuration for whitelists.
@@ -348,6 +355,7 @@ object NetworkRegimeWatcher {
             when (verdict) {
                 ProbeGate.Verdict.ACCEPTED -> {
                     Logs.i("simple regime: $tag: ${regime.key} applied (service change: ${change.name.lowercase()})")
+                    owner.applied = regime.key
                     ConnectionTelemetry.onRegimeChanged(previous, regime.key)
                     updateWarning(owner, ticket.network)
                     WhitelistZoneState.changed(app, ticket.network, fromWatcher = true)

@@ -632,7 +632,7 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
         }
         val before = TestSessionClient.state.value
         // Another session (the user's, «Починка»'s) runs: this round is skipped, and nothing is recorded as tested.
-        if (!TestSessionClient.startProfiles(TestSpec.KIND_URL, ids)) {
+        if (!TestSessionClient.startProfiles(TestSpec.KIND_URL, ids, automatic = true)) {
             addedTest = false
             return
         }
