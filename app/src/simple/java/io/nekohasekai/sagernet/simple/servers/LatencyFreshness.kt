@@ -1,6 +1,8 @@
 package io.nekohasekai.sagernet.simple.servers
 
 import android.content.Context
+import android.net.Network
+import android.net.NetworkCapabilities
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.simple.SimpleUi
 
@@ -37,9 +39,11 @@ data class NetworkMark(val handle: Long, val since: Long) {
         /**
          * The mark at [now] with [current] the network now (null: none, or not known yet): [stored] while it is the
          * same network or none is known, else a new mark from [now]. Android gives every connection a new handle, so a
-         * reconnection to the same Wi-Fi counts as another network too.
+         * reconnection to the same Wi-Fi counts as another network too. A mark from the future (the clock went back)
+         * starts again at [now]: otherwise every new result would read as measured before it.
          */
         fun next(stored: NetworkMark?, current: Long?, now: Long): NetworkMark? = when {
+            stored != null && stored.since > now -> NetworkMark(current ?: stored.handle, now)
             current == null -> stored
             stored?.handle == current -> stored
             else -> NetworkMark(current, now)
@@ -61,9 +65,20 @@ object LatencyNetwork {
     fun since(context: Context, now: Long): Long = synchronized(lock) {
         val prefs = context.getSharedPreferences(SimpleUi.PREFS, Context.MODE_PRIVATE)
         val stored = NetworkMark.decode(prefs.getString(KEY, null))
-        val next = NetworkMark.next(stored, SagerNet.underlyingNetwork?.networkHandle, now)
+        val next = NetworkMark.next(stored, physicalNetwork()?.networkHandle, now)
         if (next != null && next != stored) prefs.edit().putString(KEY, next.encode()).apply()
         next?.since ?: 0L
+    }
+
+    /**
+     * The listener's network, else (a new process before its first callback) the active network when it is not a VPN,
+     * as «Починка» finds it.
+     */
+    private fun physicalNetwork(): Network? {
+        SagerNet.underlyingNetwork?.let { return it }
+        val active = SagerNet.connectivity.activeNetwork ?: return null
+        val caps = SagerNet.connectivity.getNetworkCapabilities(active) ?: return null
+        return active.takeIf { !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
     }
 
     /** [LatencyFreshness.cutoff] now. */

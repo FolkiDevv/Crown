@@ -53,6 +53,14 @@ class LatencyFreshnessTest {
     }
 
     @Test
+    fun `a mark from the future starts again now, so new results are not hidden for good`() {
+        val ahead = NetworkMark(handle = 7L, since = now + 3600)
+        assertEquals(NetworkMark(7L, now), NetworkMark.next(ahead, current = 7L, now = now))
+        assertEquals(NetworkMark(7L, now), NetworkMark.next(ahead, current = null, now = now))
+        assertEquals(NetworkMark(8L, now), NetworkMark.next(ahead, current = 8L, now = now))
+    }
+
+    @Test
     fun `a mark survives its text, damaged text reads as none`() {
         val mark = NetworkMark(handle = 433791697006L, since = now)
         assertEquals(mark, NetworkMark.decode(mark.encode()))

@@ -275,6 +275,8 @@ class ServersViewModel(application: Application) : AndroidViewModel(application)
                 if (now != null) network = now
                 if (!moved && waited < REFRESH_MS) continue
                 waited = 0L
+                // Rows in view lose their delays with the old network: each may ask for a test again (serverShown).
+                if (moved) shownAsked.retainAll(wanted)
                 val last = record
                 reload(thenTest = moved || last != null && last.due(System.currentTimeMillis(), REFRESH_ROUND_MS))
             }
