@@ -207,6 +207,9 @@ class RemoteChangeVectorsTest {
         assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://dns.example/q,abc123token"))
         // Review r4 R4-1: a hex token with a colon is no IPv6 address.
         assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://dns.example/dns-query,cafe:f00d"))
+        // Review r5 N5-1: nor one that looks like an IP literal (a remote value is one address).
+        assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://dns.example/q,dead::beef"))
+        assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://dns.example/q,10.1.2.3"))
         assertEquals("1.1.1.1, [2001:db8::1], local", RemoteChangeText.dnsShown("1.1.1.1, [2001:db8::1],local"))
         assertTrue(RemoteChangeText.dnsShown(List(40) { "https://host$it.example/q" }.joinToString(",")).length <= 160)
     }

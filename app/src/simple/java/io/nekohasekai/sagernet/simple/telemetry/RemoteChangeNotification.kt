@@ -131,6 +131,8 @@ object RemoteChangeText {
      */
     @JvmStatic
     fun dnsShown(value: String): String {
+        // One valid address as a whole is never split: a remote value always is one (its path may hold commas).
+        if (RemoteChangeCheck.dnsValid(value.trim())) return dnsOne(value.trim()).take(160)
         val parts = value.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         // A comma may also sit in a URL's user info: split only when every part is an address of its own.
         val list = if (parts.size > 1 && parts.all { RemoteChangeCheck.dnsValid(it) || ipLiteral(it) }) parts else listOf(value.trim())
