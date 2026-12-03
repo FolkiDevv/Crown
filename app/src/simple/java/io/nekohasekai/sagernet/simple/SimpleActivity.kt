@@ -863,7 +863,7 @@ fun SimpleApp(
             testConnection = { timeoutMs -> home.testConnection(timeoutMs) },
             requestConsent = { repair.requestConsent() },
             startVpn = { SagerNet.startService() },
-            stopVpn = { home.stop() },
+            stopVpn = { home.stop(io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.APP.key) }, // the telemetry's session_end: not the user's Stop
             connects = { home.connects },
             awaitConnected = { after, timeoutMs -> home.awaitConnected(after, timeoutMs) },
         )

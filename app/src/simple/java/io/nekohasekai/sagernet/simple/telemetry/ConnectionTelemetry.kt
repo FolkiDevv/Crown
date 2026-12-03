@@ -201,22 +201,26 @@ object ConnectionTelemetry {
         val event = TelemetryQueue.event(ConnectionEvents.CONNECT_ATTEMPT, connected(open, null), open.eventId).queued()
         val saved = JSONObject().put("id", event.id).put("vc", event.vc).put("t", event.t).put("mono", event.mono)
             .put("boot", event.boot).put("body", event.body).toString()
-        TelemetryQueue.withStore { it.put(KEY_PENDING, saved) }
+        // Nothing is kept while telemetry is off: a later own subscription must not bring it back.
+        TelemetryQueue.withStore { it.put(KEY_PENDING, if (it.enabled()) saved else null) }
     }
 
-    /** Once per process, before its own attempt: queues the one a dead `:bg` left pending. */
+    /** Once per process (once the store answered), before its own attempt: queues the one a dead `:bg` left pending. */
     private fun flushPending() {
         if (pendingChecked) return
-        pendingChecked = true
-        TelemetryQueue.withStore { store ->
-            val saved = store.get(KEY_PENDING) ?: return@withStore
-            store.put(KEY_PENDING, null)
-            val j = JSONObject(saved)
-            store.insert(
-                QueuedEvent(j.getString("id"), j.getLong("vc"), j.getLong("t"), j.getLong("mono"), j.getInt("boot"), j.getString("body")),
-                TelemetryQueue.now(),
-            )
-        }
+        pendingChecked = TelemetryQueue.withStore { store ->
+            val saved = store.get(KEY_PENDING)
+            if (saved != null) {
+                store.put(KEY_PENDING, null)
+                val j = JSONObject(saved)
+                // The insert itself does nothing while telemetry is off.
+                store.insert(
+                    QueuedEvent(j.getString("id"), j.getLong("vc"), j.getLong("t"), j.getLong("mono"), j.getInt("boot"), j.getString("body")),
+                    TelemetryQueue.now(),
+                )
+            }
+            true
+        } == true
     }
 
     /**

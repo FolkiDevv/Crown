@@ -349,13 +349,13 @@ object AutoSelectorRuntime {
             Logs.w("[Auto selector] Every profile is failing, but this device has no network connection — keeping the current pool.")
             return
         }
-        // Crown (touch point 27): the telemetry's auto_rebuild of an exhausted pool
+        // Crown (touch point 27): the telemetry's auto_rebuild of an exhausted pool, sent where it really rebuilds
         val counts = synchronized(lock) { run.sample }?.let { Triple(it.membersProbed, it.membersAlive, it.membersQualified) }
-        ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.EXHAUSTED, counts, true)
         if (run.build.upstream) {
             scope.launch(Dispatchers.IO) {
                 val demoted = AutoSelectorProfiles.writes.withLock { AutoSelectorProfiles.demoteLastBuilt(run.build.selectorId) }
                 if (!demoted) return@launch
+                ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.EXHAUSTED, counts, true)
                 Logs.w(
                     "[Auto selector] Every running profile stopped working through the hops in front of it — rebuilding " +
                         "with the next candidates."
@@ -366,6 +366,7 @@ object AutoSelectorRuntime {
             return
         }
         Logs.w("[Auto selector] Every running profile stopped working — rebuilding from the next best candidates.")
+        ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.EXHAUSTED, counts, true)
         post(R.string.autosel_notice_exhausted)
         scope.launch(Dispatchers.IO) {
             val stale = AutoSelectorProfiles.load(run.build.selectorId)?.lastBuilt ?: run.build.memberIds

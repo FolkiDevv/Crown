@@ -297,11 +297,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
         mutableMessages.tryEmit(text)
     }
 
-    /** Stops the service as the main button does: no «Соединение потеряно» follows. */
-    fun stop() {
+    /** Stops the service as the main button does: no «Соединение потеряно» follows. [reason]: SagerNet.stopService. */
+    fun stop(reason: String? = null) {
         userStopping = true
         publish()
-        SagerNet.stopService()
+        SagerNet.stopService(reason)
     }
 
     /** The current count of connects; «Починка» waits for the next one after it starts or reloads the VPN. */

@@ -39,6 +39,17 @@ class SubscriptionUpdateEventTest {
     }
 
     @Test
+    fun sameKindAndFieldIsOneGroup() {
+        val report = ImportReport()
+        report.add(ParseReport("a", true, listOf(Issue(Severity.Warning, "port", "Port out of range.", "1"))))
+        report.add(ParseReport("b", false, listOf(Issue(Severity.Error, "uuid", "Not a UUID.", "x"))))
+        report.add(ParseReport("c", true, listOf(Issue(Severity.Warning, "port", "Port is not a number.", "y"))))
+        report.add(ParseReport("d", true, listOf(Issue(Severity.Warning, "port", "Port out of range.", "2"))))
+        val groups = report.issueGroups().map { Triple(it.severity, it.field, it.count) }
+        assertEquals(listOf(Triple("warning", "port", 3), Triple("error", "uuid", 1)), groups)
+    }
+
+    @Test
     fun failedFetchByKindOnly() {
         val json = SubscriptionUpdateEvent.fields(sub, "auto", SubscriptionOutcome.FETCH_FAILED, 10_000, null, null, "timeout", emptyList())
         assertJson("""{"sub":"$sub","trigger":"auto","outcome":"fetch_failed","duration_ms":10000,"error_kind":"timeout"}""", json)
