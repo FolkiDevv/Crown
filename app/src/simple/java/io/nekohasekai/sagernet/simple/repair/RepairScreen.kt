@@ -86,6 +86,8 @@ class RepairActions(
     val open: (RepairAction) -> Unit,
     /** «Экспортировать отчёт» (batch 9). */
     val export: () -> Unit = {},
+    /** «Отправить в поддержку» (telemetry C8), shown only with [RepairUiState.supportAvailable]. */
+    val sendSupport: () -> Unit = {},
 )
 
 /**
@@ -185,7 +187,7 @@ fun RepairScreen(
                 item(key = "verdict") {
                     // Coming back up to the verdict brings its heading into view too, not only its focused button.
                     VerdictCard(verdict, progress.results, actions.open, width.padding(bottom = 12.dp).wholeInViewOnFocus()) {
-                        ExportButton(state, actions.export, main = verdict is RepairVerdict.Unknown)
+                        ReportButtons(state, actions, main = verdict is RepairVerdict.Unknown)
                     }
                 }
                 item(key = "always-on") {
@@ -226,7 +228,7 @@ fun RepairScreen(
                 state.stopped -> item(key = "stopped") {
                     Column(width.padding(vertical = 8.dp)) {
                         Text(stringResource(R.string.simple_repair_stopped), style = MaterialTheme.typography.titleMedium)
-                        if (state.canExport) ExportButton(state, actions.export, main = false)
+                        if (state.canExport) ReportButtons(state, actions, main = false)
                     }
                 }
             }
@@ -384,6 +386,28 @@ private fun VerdictCard(
             export()
         }
     }
+}
+
+/**
+ * The report's buttons. With [RepairUiState.supportAvailable] (an own subscription, telemetry C8) «Отправить в поддержку»
+ * is the main button with any outcome (design D4: "главная кнопка итога") and «Экспортировать отчёт» the quiet one;
+ * otherwise only the export, as before ([main]: its main form).
+ */
+@Composable
+private fun ReportButtons(state: RepairUiState, actions: RepairActions, main: Boolean) {
+    if (!state.supportAvailable) {
+        ExportButton(state, actions.export, main)
+        return
+    }
+    val label = stringResource(if (state.sending) R.string.simple_support_sending else R.string.simple_support_send)
+    // Not disabled while it goes: a remote's focus would leave the button (Focus.kt unavailable).
+    val enabled = state.canExport && !state.sending
+    Spacer(Modifier.height(4.dp))
+    Button(
+        onClick = { if (enabled) actions.sendSupport() },
+        modifier = Modifier.focusRing(FocusShapes.Pill).unavailable(!enabled),
+    ) { Text(label) }
+    ExportButton(state, actions.export, main = false)
 }
 
 /**

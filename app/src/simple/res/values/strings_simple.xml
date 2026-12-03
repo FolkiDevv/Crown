@@ -584,6 +584,18 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_crash_prompt_text">Crown closed unexpectedly last time. Send the log to the developers so they can fix the error?</string>
     <string name="simple_crash_prompt_service_text">Send the log to the developers so they can fix the error?</string>
     <string name="simple_crash_send">Send log</string>
+    <!-- Log bundle to support (telemetry C8): only with an own subscription in a build with a backend address. -->
+    <string name="simple_support_send">Send to support</string>
+    <string name="simple_support_sending">Sending to support…</string>
+    <string name="simple_support_started">Sending the log to support…</string>
+    <string name="simple_support_sent">Log sent, number %1$s</string>
+    <string name="simple_support_later">Will send when online</string>
+    <string name="simple_support_refused">The server did not accept the log</string>
+    <string name="simple_support_failed">The log could not be prepared</string>
+    <string name="simple_telemetry_log_pending">Log waiting to be sent</string>
+    <string name="simple_telemetry_log_pending_summary">Prepared %1$s. It goes with the next delivery.</string>
+    <string name="simple_telemetry_log_last">Last log sent</string>
+    <string name="simple_telemetry_log_last_summary">Number %1$s, %2$s</string>
     <string name="simple_crash_dismiss">Don\'t send</string>
 
     <!-- The data error screen and notice (stop-wiping-database-on-open-error) -->

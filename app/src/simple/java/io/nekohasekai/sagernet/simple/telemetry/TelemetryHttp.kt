@@ -8,6 +8,7 @@ import io.nekohasekai.sagernet.ktx.newHttpClient
 import io.nekohasekai.sagernet.ktx.serviceConnected
 import io.nekohasekai.sagernet.simple.regime.BoundNetwork
 import okhttp3.ConnectionPool
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -148,7 +149,8 @@ object TelemetryHttp {
      * POSTs [body] (JSON; gzipped here when [gzip], or already gzipped when [gzipped]) to `backend + path` over
      * [route]; the answer's body is read up to [maxBody] bytes. Throws IOException when no whole HTTP answer came
      * (connection, DNS, TLS, timeout, a reset while the answer's body is read): the caller treats it as a 503 without
-     * `Retry-After` (TelemetryProtocol.eventsReaction(null)).
+     * `Retry-After` (TelemetryProtocol.eventsReaction(null)). C8: [contentType] (JSON when null) and extra [headers]
+     * for the log bundle (`application/zip`, `Crown-Identity`, `Crown-Log-Id`).
      */
     @JvmStatic
     fun post(
@@ -159,22 +161,36 @@ object TelemetryHttp {
         maxBody: Int,
         callMs: Long = CALL_MS,
         gzipped: Boolean = false,
+        contentType: String? = null,
+        headers: Map<String, String> = emptyMap(),
     ): TelemetryProtocol.Answer {
         val payload = if (gzip && !gzipped) gzip(body) else body
         val client = if (callMs == CALL_MS) route.http else route.http.newBuilder()
             .callTimeout(callMs, TimeUnit.MILLISECONDS).readTimeout(callMs, TimeUnit.MILLISECONDS)
             .writeTimeout(callMs, TimeUnit.MILLISECONDS).build()
-        return execute(client, Telemetry.backendUrl() + path, payload, gzip || gzipped, maxBody)
+        return execute(client, Telemetry.backendUrl() + path, payload, gzip || gzipped, maxBody, contentType, headers)
     }
 
-    /** One POST of [payload] to [url] over [client] (the part of [post] the JVM tests run against a local server). */
+    /**
+     * One POST of [payload] to [url] over [client] (the part of [post] the JVM tests run against a local server).
+     * [contentType] (JSON when null) and [headers]: C8's log bundle.
+     */
     @JvmStatic
-    internal fun execute(client: OkHttpClient, url: String, payload: ByteArray, gzipped: Boolean, maxBody: Int): TelemetryProtocol.Answer {
+    internal fun execute(
+        client: OkHttpClient,
+        url: String,
+        payload: ByteArray,
+        gzipped: Boolean,
+        maxBody: Int,
+        contentType: String? = null,
+        headers: Map<String, String> = emptyMap(),
+    ): TelemetryProtocol.Answer {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .apply { if (gzipped) header("Content-Encoding", "gzip") }
-            .post(OneShotBody(payload))
+            .apply { for ((name, value) in headers) header(name, value) }
+            .post(OneShotBody(payload, contentType?.toMediaType() ?: JSON))
             .build()
         client.newCall(request).execute().use { response ->
             val text = readCapped(response.body.byteStream(), maxBody)
@@ -189,8 +205,8 @@ object TelemetryHttp {
      * exchange finder does that, whatever retryOnConnectionFailure says). Keep [isOneShot]: retryOnConnectionFailure
      * alone would not stop those re-POSTs.
      */
-    private class OneShotBody(private val bytes: ByteArray) : RequestBody() {
-        override fun contentType() = JSON
+    private class OneShotBody(private val bytes: ByteArray, private val type: MediaType = JSON) : RequestBody() {
+        override fun contentType() = type
         override fun contentLength() = bytes.size.toLong()
         override fun isOneShot() = true
         override fun writeTo(sink: BufferedSink) {

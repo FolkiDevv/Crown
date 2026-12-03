@@ -182,6 +182,7 @@ object TelemetryWork {
         if (state.third) {
             Log.i(TelemetryQueue.TAG, "farewell over 7 days: cleared")
             cancelPeriodic()
+            TelemetryLogs.cleanFiles(graceMs = 0)
         } else if (SendPolicy.periodicOnStart(TelemetryQueue.process, state.first, state.second)) {
             ensurePeriodic()
         }

@@ -5,6 +5,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.ktx.Logs
+import io.nekohasekai.sagernet.simple.telemetry.SupportLog
 import io.nekohasekai.sagernet.utils.CrashHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,6 +29,12 @@ class BlankActivity : AppCompatActivity() {
         }
         CrashHandler.reporting = true
         lifecycleScope.launch {
+            // Crown (touch point 31): with an own subscription «Отправить» sends the log bundle to support instead.
+            if (SupportLog.sendCrash(this@BlankActivity)) {
+                CrashHandler.reporting = false
+                finish()
+                return@launch
+            }
             try {
                 val file = withContext(Dispatchers.IO) {
                     LogExport.build(this@BlankActivity, redact = true, hideDestinations = false)

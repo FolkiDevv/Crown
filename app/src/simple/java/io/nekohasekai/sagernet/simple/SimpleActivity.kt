@@ -974,6 +974,7 @@ fun SimpleApp(
                 again = { repair.start(repairEnvironment) },
                 close = repair::close,
                 export = repair::export,
+                sendSupport = repair::sendSupport,
                 open = { target ->
                     if (target == RepairAction.SERVERS) {
                         repair.close()

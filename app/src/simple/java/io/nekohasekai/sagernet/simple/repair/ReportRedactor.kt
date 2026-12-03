@@ -18,11 +18,16 @@ import java.net.IDN
  * (Xray: ``service name: `…` ``).
  *
  * One instance per report: the labels of the hosts not known in advance are given out as they are met.
+ *
+ * [named] (the Пакет журнала, telemetry spec «Пакет журнала»): server names (as in [servers]) of the own subscriptions →
+ * their display names. Such a server becomes `<server:Имя>` ([namedLabel]) instead of `<server-N>`; the other servers
+ * are numbered among themselves. Empty (the «Починка» export): every server is numbered, as before.
  */
 class ReportRedactor(
     servers: Collection<String>,
     subscriptions: Collection<String>,
     secrets: Collection<String> = emptyList(),
+    named: Map<String, String> = emptyMap(),
 ) {
 
     private val log = LogRedactor(hideDestinations = true)
@@ -79,8 +84,15 @@ class ReportRedactor(
 
     init {
         // Every spelling of a server gets its label: IPv6 compressed / full / zero-padded, IDN as Unicode and punycode.
-        servers.mapNotNull { normalize(it) ?: singleLabel(it) }.distinct().forEachIndexed { i, name ->
-            for (form in forms(name)) labels.putIfAbsent(form, "<server-${i + 1}>")
+        val ownLabels = HashMap<String, String>()
+        for ((server, display) in named) {
+            val name = normalize(server) ?: singleLabel(server) ?: continue
+            namedLabel(display, name)?.let { ownLabels.putIfAbsent(name, it) }
+        }
+        var numbered = 0
+        servers.mapNotNull { normalize(it) ?: singleLabel(it) }.distinct().forEach { name ->
+            val label = ownLabels[name] ?: "<server-${++numbered}>"
+            for (form in forms(name)) labels.putIfAbsent(form, label)
         }
         val distinctLinks = subscriptions.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         links = distinctLinks.mapIndexed { i, link -> link to "<subscription-${i + 1}>" }.sortedByDescending { it.first.length }
@@ -280,6 +292,8 @@ class ReportRedactor(
 
     private fun redactValue(value: Any?): Any? = when (value) {
         is String -> redact(value)
+        // A number that is a known secret value whole (a numeric password, a server's port given as a secret).
+        is Number -> if (secretPatterns.any { it.matches(value.toString()) }) "<redacted>" else value
         is JSONObject -> value.also(::redactTree)
         is JSONArray -> value.also { array -> for (i in 0 until array.length()) array.put(i, redactValue(array.opt(i))) }
         else -> value
@@ -333,6 +347,34 @@ class ReportRedactor(
         )
 
         private fun isPlaceholder(name: String) = name in PLACEHOLDERS || name.all(Char::isDigit)
+
+        /** Ports too common to say anything about a server (masking them would hide half the log's numbers). */
+        private val COMMON_PORTS = setOf(1080, 2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096, 3128, 8080, 8443, 8880)
+
+        /**
+         * A server's [port] as a secret value (the Пакет журнала): an uncommon one says which server it is even beside a
+         * label. Well-known ports (≤ 1024, [COMMON_PORTS]) and invalid ones: null.
+         */
+        fun portSecret(port: Int): String? = port.takeIf { it in 1025..65535 && it !in COMMON_PORTS }?.toString()
+
+        /** Longest display name in a [namedLabel]. */
+        private const val NAMED_MAX = 48
+
+        /**
+         * `<server:Имя>` for the own server [name] shown as [display], or null (then it is numbered): letters, digits,
+         * spaces and `_-()#+` only — no dot or colon, so no address or domain can be spelled in it, and no `<>` to end
+         * the label early — and never a name that holds this server's own address.
+         */
+        fun namedLabel(display: String, name: String): String? {
+            val clean = display.map { if (it.isLetterOrDigit() || it in "_-()#+") it else ' ' }.joinToString("")
+                .replace(Regex("\\s+"), " ").trim().take(NAMED_MAX).trim()
+            if (clean.isEmpty()) return null
+            val lower = clean.lowercase()
+            if (forms(name).any { form -> form.length >= 3 && lower.contains(form.replace('.', ' ').replace(':', ' ')) }) {
+                return null
+            }
+            return "<server:$clean>"
+        }
 
 
         /**

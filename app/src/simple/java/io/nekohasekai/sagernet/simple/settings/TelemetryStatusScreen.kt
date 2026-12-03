@@ -174,6 +174,7 @@ fun TelemetryStatusScreen(
                     supportingContent = { Text(stringResource(failure, time(context, status.lastAttemptT))) },
                 )
             }
+            TelemetryLogRows()
             if (status.farewell) {
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.simple_telemetry_farewell)) },

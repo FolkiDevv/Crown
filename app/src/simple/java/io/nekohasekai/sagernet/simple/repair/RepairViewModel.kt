@@ -15,7 +15,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.Logs
+import io.nekohasekai.sagernet.simple.telemetry.LogReason
 import io.nekohasekai.sagernet.simple.telemetry.RepairRunEvent
+import io.nekohasekai.sagernet.simple.telemetry.SupportLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,13 @@ data class RepairUiState(
      * silently), and clears it when the sheet returns ([RepairViewModel.shareDone]).
      */
     val pendingShare: File? = null,
+    /**
+     * «Отправить в поддержку» is offered (telemetry C8): a build with a backend address and an own subscription with a
+     * pair. Read when the screen opens; false: only «Экспортировать отчёт», as before.
+     */
+    val supportAvailable: Boolean = false,
+    /** The report is going to support (built, then waited for); the button is inactive meanwhile. */
+    val sending: Boolean = false,
 ) {
     /** The report can be exported: a run ended, with any outcome or stopped (connection-repair "Экспорт отчёта"). */
     val canExport: Boolean get() = !running && progress != null && (verdict != null || stopped)
@@ -128,6 +137,7 @@ class RepairViewModel(application: Application) : AndroidViewModel(application) 
     /** Opens the screen and starts a run, unless one runs already. */
     fun open(environment: RepairEnvironment) {
         mutableState.update { it.copy(open = true) }
+        refreshSupport()
         if (job?.isActive != true) start(environment)
     }
 
@@ -298,6 +308,32 @@ class RepairViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Whether «Отправить в поддержку» is offered: read off the main thread each time the screen opens. */
+    private fun refreshSupport() {
+        viewModelScope.launch {
+            val available = withContext(Dispatchers.IO) { SupportLog.available() }
+            mutableState.update { it.copy(supportAvailable = available) }
+        }
+    }
+
+    /**
+     * «Отправить в поддержку» (connection-repair «Экспорт отчёта», telemetry «Пакет журнала»): the report of the last run
+     * (`report.json`, `config.json`) and the log go to support as one bundle with the reason `repair`; the outcome is a
+     * toast (the number or «Отправим, когда появится связь»). Only on the user's press, like the export. The work runs
+     * outside this view model ([SupportLog]): closing the screen or a rotation neither stops nor repeats it.
+     */
+    fun sendSupport() {
+        val current = state.value
+        if (!current.canExport || !current.supportAvailable || current.sending) return
+        val results = current.progress?.results ?: return
+        val verdict = current.verdict
+        // [RepairUiState.sending] follows SupportLog.busy (init): a recreated screen sees a send still under way too.
+        SupportLog.start(
+            getApplication(), LogReason.REPAIR,
+            repair = { redactor -> RepairReportExport.bundleFiles(results, verdict, redactor) },
+        )
+    }
+
     private val shareGuard = ShareGuard(SystemClock::elapsedRealtime)
 
     /** The chooser's callback when the user picks a target ([chosenTarget]); not exported, sent as this app. */
@@ -309,6 +345,7 @@ class RepairViewModel(application: Application) : AndroidViewModel(application) 
         ContextCompat.registerReceiver(
             application, chosenReceiver, IntentFilter(ACTION_TARGET_CHOSEN), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        viewModelScope.launch { SupportLog.busy.collect { busy -> mutableState.update { it.copy(sending = busy) } } }
     }
 
     override fun onCleared() {

@@ -94,16 +94,46 @@ object RepairReportExport {
     }
 
     /** The cleaning with every server name, secret value and subscription link of this device (also telemetry's exit texts). */
-    internal fun redactor(): ReportRedactor {
+    internal fun redactor(): ReportRedactor = redactor(ownGroups = emptySet(), extraSecrets = emptyList(), hidePorts = false)
+
+    /**
+     * [redactor] for the Пакет журнала (telemetry): the servers of the groups [ownGroups] (the own subscriptions) become
+     * `<server:Имя>` by their profile's name ([ReportRedactor.namedLabel]); [extraSecrets] are masked too; [hidePorts]: the
+     * uncommon ports of the profiles as well ([ReportRedactor.portSecret]).
+     */
+    internal fun redactor(ownGroups: Set<Long>, extraSecrets: Collection<String>, hidePorts: Boolean): ReportRedactor {
         val servers = LinkedHashSet<String>()
-        val secrets = LinkedHashSet<String>()
+        val secrets = LinkedHashSet<String>(extraSecrets)
+        val named = LinkedHashMap<String, String>()
         for (profile in SagerDatabase.proxyDao.getAll()) {
             val server = runCatching { profile.outbound.server }.getOrDefault("")
-            servers += ReportRedactor.serverNames(server, profile.outboundJson)
+            val names = ReportRedactor.serverNames(server, profile.outboundJson)
+            servers += names
             secrets += ReportRedactor.secretValues(profile.outboundJson)
+            if (hidePorts) runCatching { profile.outbound.serverPort }.getOrNull()?.let { ReportRedactor.portSecret(it) }?.let(secrets::add)
+            if (profile.groupId in ownGroups) {
+                // The profile's own name only: an unnamed outbound would show its address (Outbound.displayName).
+                val display = runCatching { profile.outbound.name }.getOrNull().orEmpty()
+                if (display.isNotBlank()) for (name in names) named.putIfAbsent(name, display)
+            }
         }
         val subscriptions = SagerDatabase.groupDao.allGroups().map { it.url }.filter { it.isNotBlank() }
-        return ReportRedactor(servers, subscriptions, secrets)
+        return ReportRedactor(servers, subscriptions, secrets, named)
+    }
+
+    /**
+     * `report.json` and `config.json` of a finished run for the Пакет журнала (reason `repair`), cleaned by [redactor]
+     * the way [build] cleans them. Blocking.
+     */
+    internal fun bundleFiles(
+        results: Map<RepairStep, StepResult>,
+        verdict: RepairVerdict?,
+        redactor: ReportRedactor,
+    ): List<Pair<String, String>> {
+        val now = System.currentTimeMillis()
+        val device = device(String(CoreLog.read(CORE_LOG_BYTES)))
+        val report = RepairReport.json(results, verdict, device, now)
+        return listOf("report.json" to redactor.redactJson(report), "config.json" to config(redactor))
     }
 
     /**
