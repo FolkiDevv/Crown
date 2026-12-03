@@ -17,8 +17,9 @@ import org.json.JSONObject
  * ```
  * ops: `enqueue` (synthetic `debug_probe` events of about `size` bytes, optionally `age_ms` old), `file` (`count` event
  * files, as a crashing process writes them), `move` (move the files into the queue now), `reconcile` (the flag),
- * `trim` (the age limit now), `stats` (counters only), `net` (the network context an event gets now), `last` (the body
- * of the newest queued event), `latency_rows` (measurements waiting in the hourly aggregate), `latency_close` (closes
+ * `trim` (the age limit now), `snapshot` (C5: the settings snapshot check now, `--ez force true` forgets the last one
+ * first; prints the outcome and hash, never the content), `stats` (counters only), `net` (the network context an event
+ * gets now), `last` (the body of the newest queued event), `latency_rows` (measurements waiting in the hourly aggregate), `latency_close` (closes
  * every window, the current one too, into `server_latency` events now). The answer is the broadcast's result data and a
  * `CrownTelemetry` logcat line.
  */
@@ -64,6 +65,14 @@ open class TelemetryProbeReceiver : BroadcastReceiver() {
             // C4: the hourly server_latency aggregate without waiting the hour out.
             "latency_rows" -> "latency rows ${TelemetryQueue.withStore { it.latency.before(Long.MAX_VALUE).size }}; ${stats()}"
             "latency_close" -> "server_latency events ${ConnectionTelemetry.closeLatency(current = true)}; ${stats()}"
+            // C5: check the settings snapshot now (`force`: forget the last one first, so one is queued). Only the hash is
+            // printed; the content is read from the queue dump.
+            "snapshot" -> {
+                if (intent.getBooleanExtra("force", false)) TelemetryQueue.withStore { SnapshotQueue.forget(it) }
+                val outcome = TelemetrySnapshot.checkNow("probe")
+                val hash = TelemetryQueue.withStore { it.get(SnapshotQueue.KEY_HASH) }
+                "snapshot $outcome hash=$hash; ${stats()}"
+            }
             "stats" -> stats()
             // The network context an event recorded now gets (read here, on the receiver's thread).
             "net" -> "net ${TelemetryNet.read().json()}; underlying=${io.nekohasekai.sagernet.SagerNet.underlyingNetwork}"

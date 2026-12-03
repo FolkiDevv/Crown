@@ -96,6 +96,8 @@ object TelemetrySwitch {
      */
     private fun onTelemetryOn(reason: String) {
         Log.i(TelemetryQueue.TAG, "telemetry on ($reason)")
+        // C5: the first snapshot of this period of telemetry (the last one is forgotten).
+        TelemetrySnapshot.onTelemetryOn()
     }
 
     /**
