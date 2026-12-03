@@ -1037,7 +1037,7 @@ components:
             parse_groups:
               type: array
               maxItems: 50
-              description: Только вид и число, без текста, примеров и `value`.
+              description: Только вид и число, без текста, примеров и `value`. Одна запись на пару (severity, field), `count` — сумма по ней.
               items:
                 type: object
                 required: [severity, field, count]
