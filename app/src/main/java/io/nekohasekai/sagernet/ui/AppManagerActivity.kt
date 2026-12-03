@@ -317,7 +317,20 @@ class AppManagerActivity : ThemedActivity() {
         rereading = true
         binding.bypassGroup.check(if (DataStore.bypass) R.id.appProxyModeBypass else R.id.appProxyModeOn)
         rereading = false
-        loadApps()
+        // A shown list is read again in place, without loadApps' cross-fade: View.crossFadeFrom leaves its end listener
+        // on the faded-out list's animator, so the next fade-in would hide the list. The selection is rebuilt on the
+        // main thread, as a tap changes it (the list stays usable meanwhile); the rows stay (a remote change adds no
+        // app: packages not installed are dropped). Only a first load still running goes through loadApps.
+        if (binding.list.visibility == View.VISIBLE && loader?.isActive != true) {
+            loader = lifecycleScope.launch {
+                val cache = withContext(Dispatchers.IO) { PackageCache.reload() }
+                initProxiedUids(cache)
+                selectionLoaded = true
+                refilter()
+            }
+        } else {
+            loadApps()
+        }
     }
 
     private var sysApps = true
