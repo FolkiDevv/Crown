@@ -1088,6 +1088,9 @@ components:
                   items:
                     type: string
                     maxLength: 256
+                packages_total:
+                  type: integer
+                  description: Сколько пакетов в списке; в `packages` — не больше 512, отсортированные.
             groups:
               type: array
               description: Только группы Своих подписок.
@@ -1107,6 +1110,17 @@ components:
                 source:
                   type: string
                   enum: [builtin, own, foreign, remote, raw, user]
+                name:
+                  type: string
+                  maxLength: 200
+                  description: Только у `builtin` (постоянная метка `smart` или `whitelist`, не имя профиля) и у `own` (имя профиля).
+            selected_kind:
+              type: string
+              enum: [own, auto, foreign, none]
+              description: Выбранный сервер — Свой (имя в `selected_server`), управляемый «Авто» Crown, любой другой или никакой.
+            truncated:
+              type: boolean
+              description: Снимок не влез в 60 КиБ и сокращён (сначала список пакетов, затем имена наборов правил, затем группы).
             selected_server:
               $ref: '#/components/schemas/ServerRef'
             ui:
