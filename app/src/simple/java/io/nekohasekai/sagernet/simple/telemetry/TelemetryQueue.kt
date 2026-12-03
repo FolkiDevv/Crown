@@ -190,8 +190,8 @@ object TelemetryQueue {
         TelemetryDb(
             ops = AndroidFileOps,
             lock = FileProcessLock(File(SagerNet.application.noBackupFilesDir, LOCK_FILE)),
-            // A new file says "off": the flag is set again at once, before either process writes into it.
-            onRecreated = { TelemetrySwitch.reconcileNow("re-created") },
+            // A new file has no flag ("off"): it is set at once, before this process writes into it.
+            onNewFile = { TelemetrySwitch.reconcileNow("new file") },
             log = { message, error -> if (error == null) Log.w(TAG, message) else Log.w(TAG, message, error) },
             clock = SystemClock::elapsedRealtime,
             reopenAfterMs = REOPEN_AFTER_MS,

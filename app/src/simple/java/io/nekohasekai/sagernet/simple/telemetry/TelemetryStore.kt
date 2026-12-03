@@ -218,6 +218,9 @@ class TelemetryStore(private val sql: TelemetrySql) {
 
     fun enabled(): Boolean = get(KEY_ENABLED) == "1"
 
+    /** The flag was ever reconciled in this file; a new file (or one whose maker died first) has no flag yet. */
+    fun reconciled(): Boolean = get(KEY_ENABLED) != null
+
     /** The identity pairs (JSON) stored while an own subscription was there; the farewell (C6) sends with them. */
     fun pairs(): String? = get(KEY_PAIRS)
 
@@ -257,6 +260,8 @@ class TelemetryStore(private val sql: TelemetrySql) {
             put(KEY_ENABLED, "0")
             TelemetryTransition.OFF
         } else {
+            // Off and staying off: still written once, so the file counts as reconciled.
+            if (!reconciled()) put(KEY_ENABLED, "0")
             TelemetryTransition.NONE
         }
     }

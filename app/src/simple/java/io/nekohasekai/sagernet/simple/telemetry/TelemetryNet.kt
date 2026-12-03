@@ -2,6 +2,7 @@ package io.nekohasekai.sagernet.simple.telemetry
 
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.TelephonyNetworkSpecifier
 import android.os.Build
 import android.os.Looper
 import android.telephony.SubscriptionManager
@@ -20,9 +21,9 @@ import io.nekohasekai.sagernet.SagerNet
  * dropped: from Android 9 a VPN's capabilities carry its underlying network's transports, so the type is still right,
  * and a VPN with none of them is `none` (offline under the tunnel); on Android 7-8 it is `other`, never `vpn`.
  *
- * MCC-MNC comes from the data SIM's TelephonyManager: the network's code only for `cellular`, the SIM's only when that
- * network roams. Each read is a few binder calls, so it is done per event and never on the main thread: [now] returns
- * null there and the telemetry thread stamps the event before its insert ([TelemetryQueue.recordNow]).
+ * MCC-MNC comes from the TelephonyManager of the network's SIM: the network's code only for `cellular`, the SIM's only
+ * when that network roams. Each read is a few binder calls, so it is done per event and never on the main thread:
+ * [now] returns null there and the telemetry thread stamps the event before its insert ([TelemetryQueue.recordNow]).
  */
 object TelemetryNet {
 
@@ -43,7 +44,7 @@ object TelemetryNet {
         if (network == null) return NetContext.NO_NETWORK
         // A network lost meanwhile has no capabilities: there is none now.
         val caps = SagerNet.connectivity.getNetworkCapabilities(network) ?: return NetContext.NO_NETWORK
-        val telephony by lazy(LazyThreadSafetyMode.NONE) { telephony() }
+        val telephony by lazy(LazyThreadSafetyMode.NONE) { telephony(caps) }
         return NetContext.of(
             present = true,
             wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
@@ -72,10 +73,19 @@ object TelemetryNet {
     /** NetworkCapabilities.TRANSPORT_USB (API 31); an older system has no such transport and answers false. */
     private const val TRANSPORT_USB = 8
 
-    /** The TelephonyManager of the SIM that carries mobile data (dual-SIM phones), else the default one. */
-    private fun telephony(): TelephonyManager? {
+    /**
+     * The TelephonyManager of the SIM behind this cellular network (Android 11+: the network names it; with auto data
+     * switch it may not be the default data SIM), else of the default data SIM (dual-SIM phones), else the default one.
+     */
+    private fun telephony(caps: NetworkCapabilities): TelephonyManager? {
         val base = SagerNet.application.getSystemService<TelephonyManager>() ?: return null
-        val data = SubscriptionManager.getDefaultDataSubscriptionId()
+        val network = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            (caps.networkSpecifier as? TelephonyNetworkSpecifier)?.subscriptionId
+        } else {
+            null
+        }
+        val data = network?.takeIf { it != SubscriptionManager.INVALID_SUBSCRIPTION_ID }
+            ?: SubscriptionManager.getDefaultDataSubscriptionId()
         if (data == SubscriptionManager.INVALID_SUBSCRIPTION_ID) return base
         return runCatching { base.createForSubscriptionId(data) }.getOrDefault(base)
     }

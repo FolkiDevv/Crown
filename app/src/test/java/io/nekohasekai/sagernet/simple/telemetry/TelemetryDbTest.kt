@@ -84,6 +84,7 @@ class TelemetryDbTest {
 
     private inner class Ops : TelemetryFileOps {
         val deletes = AtomicInteger()
+        val closes = AtomicInteger()
         var last: ArmedSql? = null
         override fun open(): TelemetryHandle {
             // The file at the path is damaged (shared by both "processes", like the disk): a fresh open fails.
@@ -97,7 +98,10 @@ class TelemetryDbTest {
                 return object : TelemetryHandle {
                     override val store = opened
                     override fun takeCorruption() = corruption.getAndSet(false)
-                    override fun close() = jdbc.close()
+                    override fun close() {
+                        closes.incrementAndGet()
+                        jdbc.close()
+                    }
                 }
             } catch (e: Throwable) {
                 runCatching { jdbc.close() }
@@ -122,7 +126,7 @@ class TelemetryDbTest {
         lateinit var db: TelemetryDb
 
         init {
-            db = TelemetryDb(ops, lock, onRecreated = {
+            db = TelemetryDb(ops, lock, onNewFile = {
                 reconciled.incrementAndGet()
                 // What TelemetrySwitch.reconcileNow does with an own subscription stored.
                 db.withStore { it.reconcile(true, "[]") }
@@ -152,14 +156,16 @@ class TelemetryDbTest {
     @Test
     fun damageHiddenByAClosedConnectionIsRepairedInTheSameProcess() {
         val ui = Process(SharedLock())
-        assertEquals(TelemetryTransition.ON, ui.db.withStore { it.reconcile(true, "[]") })
+        // The first file is new too: its flag is reconciled on open, before the first use.
+        assertEquals(TelemetryTransition.NONE, ui.db.withStore { it.reconcile(true, "[]") })
+        assertEquals(1, ui.reconciled.get())
         assertEquals(TelemetryStore.Insert.QUEUED, ui.insert("before"))
         disk.set(true)
         ui.ops.last!!.closedAtEndTransaction = true
         // The failing write is repaired and retried: QUEUED, in a new file, with the flag set again at once.
         assertEquals(TelemetryStore.Insert.QUEUED, ui.insert("after"))
         assertEquals(1, ui.ops.deletes.get())
-        assertEquals(1, ui.reconciled.get())
+        assertEquals(2, ui.reconciled.get())
         assertEquals(listOf("after"), rowsAtPath())
         assertTrue(enabledAtPath())
         assertEquals(TelemetryStore.Insert.QUEUED, ui.insert("next"))
@@ -182,6 +188,45 @@ class TelemetryDbTest {
         assertEquals(1, ui.ops.deletes.get())
         assertEquals(0, bg.ops.deletes.get())
         assertEquals(listOf("ui-2", "bg-2"), rowsAtPath())
+        assertTrue(enabledAtPath())
+        // No handle of a replaced file is closed (old SQLite would delete the new file's WAL by path on that close).
+        assertEquals(0, ui.ops.closes.get())
+        assertEquals(0, bg.ops.closes.get())
+    }
+
+    @Test
+    fun aRepairCutShortBeforeTheDeleteIsFinishedByTheOtherProcess() {
+        val lock = SharedLock()
+        val ui = Process(lock)
+        val bg = Process(lock)
+        ui.db.withStore { it.reconcile(true, "[]") }
+        assertEquals(TelemetryStore.Insert.QUEUED, bg.insert("bg-0"))
+        // The UI found the file damaged, bumped the generation and died before the delete.
+        disk.set(true)
+        lock.bump()
+        // :bg must not write on through its old handle: it reopens the path, finds it damaged and repairs it itself.
+        assertEquals(TelemetryStore.Insert.QUEUED, bg.insert("bg-1"))
+        assertEquals(1, bg.ops.deletes.get())
+        assertEquals(listOf("bg-1"), rowsAtPath())
+        assertTrue(enabledAtPath())
+    }
+
+    @Test
+    fun aFileLeftWithoutTheFlagIsReconciledOnOpen() {
+        val lock = SharedLock()
+        val ui = Process(lock)
+        val bg = Process(lock)
+        ui.db.withStore { it.reconcile(true, "[]") }
+        assertEquals(TelemetryStore.Insert.QUEUED, bg.insert("bg-0"))
+        val before = bg.reconciled.get()
+        // The UI bumped, deleted (and perhaps created) the file and died before it set the flag.
+        lock.bump()
+        ui.ops.delete()
+        // :bg reopens the path, gets a file without the flag, reconciles it: the event is QUEUED, not OFF.
+        assertEquals(TelemetryStore.Insert.QUEUED, bg.insert("bg-1"))
+        assertEquals(before + 1, bg.reconciled.get())
+        assertEquals(0, bg.ops.deletes.get())
+        assertEquals(listOf("bg-1"), rowsAtPath())
         assertTrue(enabledAtPath())
     }
 
@@ -235,10 +280,11 @@ class TelemetryDbTest {
         val ui = Process(SharedLock())
         ui.db.withStore { it.reconcile(true, "[]") }
         ui.insert("a")
+        val before = ui.reconciled.get()
         assertNull(ui.db.withStore { throw SQLException("[SQLITE_BUSY] database is locked") })
         assertEquals(0, ui.ops.deletes.get())
         assertEquals(listOf("a"), rowsAtPath())
-        assertFalse(ui.reconciled.get() > 0)
+        assertEquals(before, ui.reconciled.get())
     }
 
     @Test

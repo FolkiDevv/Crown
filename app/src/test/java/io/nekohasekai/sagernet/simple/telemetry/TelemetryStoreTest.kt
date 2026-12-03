@@ -46,6 +46,17 @@ class TelemetryStoreTest {
     private fun bodyOf(bytes: Int) = "x".repeat(bytes)
 
     @Test
+    fun aReconciliationAlwaysLeavesTheFlagWritten() {
+        // A new file has no flag: TelemetryDb reconciles such a file on open. "Off" is written too, so it is done once.
+        assertFalse(store.reconciled())
+        assertEquals(TelemetryTransition.NONE, store.reconcile(false, null))
+        assertTrue(store.reconciled())
+        assertFalse(store.enabled())
+        on()
+        assertTrue(store.reconciled())
+    }
+
+    @Test
     fun aForeignSchemaFailsTheCheck() {
         store.check()
         JdbcSql(File(dir, "foreign.db")).use { foreign ->

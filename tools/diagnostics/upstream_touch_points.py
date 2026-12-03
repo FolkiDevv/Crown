@@ -66,7 +66,7 @@ TOUCH_POINTS: dict[str, str] = {
     "app/src/main/java/io/nekohasekai/sagernet/bg/test/TestSession.kt": "19: URL test results stored in batches; a log line per session",
     "app/src/main/java/io/nekohasekai/sagernet/database/SagerDatabase.kt": "21: a failed open keeps the file (only a corruption with a copy rebuilds it), no destructive fallback but for versions before 8",
     "app/src/main/java/io/nekohasekai/sagernet/database/GroupRepo.kt": "25: add, save and delete reconcile the telemetry flag (TelemetrySwitch.groupsChanged)",
-    "app/src/main/java/io/nekohasekai/sagernet/database/backup/BackupRestore.kt": "25: a restore with groups reconciles the telemetry flag (TelemetrySwitch.groupsChanged)",
+    "app/src/main/java/io/nekohasekai/sagernet/database/backup/BackupRestore.kt": "25: a restore with groups reconciles the telemetry flag (TelemetrySwitch.reconcileNow, synchronously: the restart may end the process before queued work)",
 }
 
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.

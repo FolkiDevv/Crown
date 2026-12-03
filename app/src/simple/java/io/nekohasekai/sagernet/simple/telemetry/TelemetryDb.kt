@@ -50,14 +50,20 @@ interface TelemetryProcessLock {
  *   holds no SQLite lock), then takes the exclusive process lock and judges the file AT THE PATH with a fresh open
  *   and `quick_check`: when another process already replaced it, the fresh file is kept; only a file that is damaged
  *   at the path too is deleted and created again, and the generation is bumped;
- * - right after a re-creation, still under the exclusive lock, [onRecreated] reconciles the "telemetry on" flag, so no
- *   write of either process lands in a new file that still says "off".
+ * - the generation is bumped BEFORE the delete: a process that dies halfway leaves the other one a new generation, so it
+ *   reopens the path (and repairs a damaged file itself) instead of writing on into a file that is gone;
+ * - a file without the "telemetry on" flag (just re-created, or created by an open after the re-creating process
+ *   died) is reconciled by [onNewFile] at once, before any write of this process lands in a file that says "off";
+ * - a handle is never closed once its file may have been replaced (it is kept for the life of the process instead):
+ *   SQLite before about 3.18 (Android 7-8) checkpoints and deletes `-wal`/`-shm` BY PATH when the last connection to a
+ *   database closes, and those would be the new file's. Re-creations are rare, so a few descriptors are kept.
  * Never throws; [withStore] returns null when the queue cannot be used now. Not for the main thread.
  */
 class TelemetryDb(
     private val ops: TelemetryFileOps,
     private val lock: TelemetryProcessLock,
-    private val onRecreated: () -> Unit,
+    /** Reconciles the "telemetry on" flag of a file without it (runs as a use nested in the current one). */
+    private val onNewFile: () -> Unit,
     private val log: (String, Throwable?) -> Unit,
     private val clock: () -> Long,
     private val reopenAfterMs: Long = 10_000L,
@@ -74,6 +80,9 @@ class TelemetryDb(
     private var generation = Long.MIN_VALUE
     private var failedAt = Long.MIN_VALUE
     private var depth = 0
+
+    /** Handles of files that may have been replaced: never closed (see the class comment), only kept. */
+    private val retired = ArrayList<TelemetryHandle>()
 
     /** Runs [block] on the store of the current file; null when it cannot run now. Nested calls reuse the outer use. */
     fun <T> withStore(block: (TelemetryStore) -> T): T? = synchronized(guard) {
@@ -123,6 +132,7 @@ class TelemetryDb(
     private fun <T> attempt(block: (TelemetryStore) -> T): Outcome {
         val now = lock.generation()
         handle?.let { if (generation != now) closeHandle() }
+        var opened = false
         val current = handle ?: run {
             if (failedAt != Long.MIN_VALUE && clock() - failedAt < reopenAfterMs) return Outcome.Unavailable
             try {
@@ -130,6 +140,7 @@ class TelemetryDb(
                     handle = it
                     generation = now
                     failedAt = Long.MIN_VALUE
+                    opened = true
                 }
             } catch (e: Throwable) {
                 if (ops.damaged(e)) return Outcome.Damaged(e)
@@ -139,6 +150,8 @@ class TelemetryDb(
             }
         }
         return try {
+            // A file nobody reconciled yet: the process that made it died first, or it is the very first file.
+            if (opened && !current.store.reconciled()) newFile()
             Outcome.Done(block(current.store))
         } catch (e: Throwable) {
             // The corruption flag counts even when the SQLite error was hidden by a later one (a failed endTransaction).
@@ -185,36 +198,26 @@ class TelemetryDb(
                         // Another process re-created it already: use that file, delete nothing.
                         handle = fresh
                         generation = lock.generation()
+                        // The process that made it may have died before it set the flag.
+                        if (!fresh.store.reconciled()) newFile()
                         return@exclusive true
                     }
                     runCatching { fresh.close() }
                 }
+                // First the generation, then the delete (see the class comment).
+                lock.bump()
                 ops.delete()
                 val created = try {
                     ops.open()
                 } catch (e: Throwable) {
                     log("telemetry.db not re-created", e)
-                    lock.bump()
                     failedAt = clock()
                     return@exclusive false
-                }
-                try {
-                    lock.bump()
-                } catch (e: Throwable) {
-                    runCatching { created.close() }
-                    throw e
                 }
                 handle = created
                 generation = lock.generation()
                 log("telemetry.db re-created", null)
-                depth++
-                try {
-                    onRecreated()
-                } catch (e: Throwable) {
-                    log("telemetry reconciliation after re-creation failed", e)
-                } finally {
-                    depth--
-                }
+                newFile()
                 true
             }
         } catch (e: Throwable) {
@@ -223,8 +226,21 @@ class TelemetryDb(
         }
     }
 
+    /** [onNewFile] as a use nested in the current one: it reuses this handle and lock. Never throws. */
+    private fun newFile() {
+        depth++
+        try {
+            onNewFile()
+        } catch (e: Throwable) {
+            log("telemetry reconciliation of a new file failed", e)
+        } finally {
+            depth--
+        }
+    }
+
+    /** Drops the current handle without closing it (see the class comment). */
     private fun closeHandle() {
-        handle?.let { runCatching { it.close() } }
+        handle?.let { retired += it }
         handle = null
     }
 }
