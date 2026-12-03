@@ -98,7 +98,7 @@ class TelemetryContractTest {
     }
 
     @Test
-    fun packetsKeepTo500EventsAnd1MiB() {
+    fun packetsKeepTo500EventsAndTheirByteLimit() {
         val header = header()
         val small = (1L..501L).map { row(it, 100) }
         assertEquals(500, TelemetryProtocol.packet(header, small)!!.seqs.size)
