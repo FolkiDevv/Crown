@@ -414,6 +414,7 @@
     <string name="simple_repair_skip_android">Не проверено: недоступно в этой версии Android</string>
     <string name="simple_repair_skip_no_time">Не проверено: не удалось узнать точное время</string>
     <string name="simple_repair_skip_busy">Не проверено: идёт другая проверка</string>
+    <string name="simple_repair_skip_headless">Не проверено: в запуске администратора нет проверки соединения</string>
     <string name="simple_repair_skip_timeout">Не проверено: проверка заняла слишком много времени</string>
     <string name="simple_repair_skip_error">Не проверено: проверка не удалась</string>
     <string name="simple_repair_skip_stopped">Не проверено: остановлено</string>
@@ -616,4 +617,56 @@
     <string name="simple_telemetry_failed_waiting">%1$s: сервер попросил подождать</string>
     <string name="simple_telemetry_farewell">Идёт прощальная отправка</string>
     <string name="simple_telemetry_farewell_summary">Подписка удалена. Ждущие события отправляются, затем удаляются с устройства.</string>
+    <string name="simple_remote_channel">Изменения администратора</string>
+    <string name="simple_remote_channel_description">Настройки, изменённые администратором вашей подписки</string>
+    <string name="simple_remote_title">Настройки изменены администратором</string>
+    <string name="simple_remote_history">Изменения администратора</string>
+    <string name="simple_remote_history_summary">Что администратор изменил на этом устройстве</string>
+    <string name="simple_remote_history_empty">Изменений пока не было</string>
+    <string name="simple_remote_author">Администратор</string>
+    <string name="simple_remote_change_from_to">%1$s: %2$s → %3$s</string>
+    <string name="simple_remote_key_traffic_mode">Режим трафика</string>
+    <string name="simple_remote_key_remote_dns">Удалённый DNS</string>
+    <string name="simple_remote_key_direct_dns">Прямой DNS</string>
+    <string name="simple_remote_key_mtu">MTU</string>
+    <string name="simple_remote_key_vpn_ipv6">IPv6 в VPN</string>
+    <string name="simple_remote_key_split_tunnel">Раздельное туннелирование</string>
+    <string name="simple_remote_key_sub_auto_update">Автообновление подписок</string>
+    <string name="simple_remote_on">вкл.</string>
+    <string name="simple_remote_off">выкл.</string>
+    <string name="simple_remote_split_off">выкл.</string>
+    <plurals name="simple_remote_split_bypass">
+        <item quantity="one">мимо VPN: %d приложение</item>
+        <item quantity="few">мимо VPN: %d приложения</item>
+        <item quantity="many">мимо VPN: %d приложений</item>
+        <item quantity="other">мимо VPN: %d приложения</item>
+    </plurals>
+    <plurals name="simple_remote_split_only">
+        <item quantity="one">только через VPN: %d приложение</item>
+        <item quantity="few">только через VPN: %d приложения</item>
+        <item quantity="many">только через VPN: %d приложений</item>
+        <item quantity="other">только через VPN: %d приложения</item>
+    </plurals>
+    <string name="simple_remote_split_replaced">(список изменён)</string>
+    <string name="simple_remote_interval_on">каждые %1$d мин</string>
+    <string name="simple_remote_interval_off">выкл.</string>
+    <string name="simple_remote_action_update_subscription">Обновление подписки</string>
+    <string name="simple_remote_action_reconnect">Переподключение</string>
+    <string name="simple_remote_action_select_server">Сервер: %1$s</string>
+    <string name="simple_remote_action_select_auto">Сервер: автовыбор</string>
+    <string name="simple_remote_action_run_repair">Починка</string>
+    <string name="simple_remote_action_send_log">Администратор запросил журнал</string>
+    <string name="simple_remote_result_service_off">VPN выключен: применится при следующем подключении</string>
+    <string name="simple_remote_result_unavailable">не выполнено</string>
+    <string name="simple_remote_status_applied">Применено</string>
+    <string name="simple_remote_status_partially_skipped">Применено частично</string>
+    <string name="simple_remote_status_pending">Применяется</string>
+    <plurals name="simple_remote_dropped">
+        <item quantity="one">Не установлено, пропущено: %d приложение</item>
+        <item quantity="few">Не установлены, пропущено: %d приложения</item>
+        <item quantity="many">Не установлены, пропущено: %d приложений</item>
+        <item quantity="other">Не установлены, пропущено: %d приложения</item>
+    </plurals>
+    <string name="simple_remote_split_no_apps">Список приложений не изменён: для «Только выбранные приложения» не осталось ни одного установленного приложения</string>
+    <string name="simple_remote_no_apps">Режим «Только выбранные приложения» не включён: не выбрано ни одного приложения</string>
 </resources>

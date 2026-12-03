@@ -425,6 +425,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_repair_skip_android">Not checked: not available on this Android version</string>
     <string name="simple_repair_skip_no_time">Not checked: could not get the exact time</string>
     <string name="simple_repair_skip_busy">Not checked: another test is running</string>
+    <string name="simple_repair_skip_headless">Not checked: a run started by the administrator has no connection test</string>
     <string name="simple_repair_skip_timeout">Not checked: the check took too long</string>
     <string name="simple_repair_skip_error">Not checked: the check failed</string>
     <string name="simple_repair_skip_stopped">Not checked: stopped</string>
@@ -626,4 +627,50 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_telemetry_failed_waiting">%1$s: server asked to wait</string>
     <string name="simple_telemetry_farewell">Final delivery under way</string>
     <string name="simple_telemetry_farewell_summary">The subscription was removed. Waiting events are being sent, then they are deleted from this device.</string>
+    <string name="simple_remote_channel">Administrator changes</string>
+    <string name="simple_remote_channel_description">Settings changed by the administrator of your subscription</string>
+    <string name="simple_remote_title">Settings changed by the administrator</string>
+    <string name="simple_remote_history">Administrator changes</string>
+    <string name="simple_remote_history_summary">What the administrator changed on this device</string>
+    <string name="simple_remote_history_empty">No changes yet</string>
+    <string name="simple_remote_author">Administrator</string>
+    <string name="simple_remote_change_from_to">%1$s: %2$s → %3$s</string>
+    <string name="simple_remote_key_traffic_mode">Traffic mode</string>
+    <string name="simple_remote_key_remote_dns">Remote DNS</string>
+    <string name="simple_remote_key_direct_dns">Direct DNS</string>
+    <string name="simple_remote_key_mtu">MTU</string>
+    <string name="simple_remote_key_vpn_ipv6">IPv6 in the VPN</string>
+    <string name="simple_remote_key_split_tunnel">Split tunneling</string>
+    <string name="simple_remote_key_sub_auto_update">Subscription auto-update</string>
+    <string name="simple_remote_on">on</string>
+    <string name="simple_remote_off">off</string>
+    <string name="simple_remote_split_off">off</string>
+    <plurals name="simple_remote_split_bypass">
+        <item quantity="one">bypass the VPN: %d app</item>
+        <item quantity="other">bypass the VPN: %d apps</item>
+    </plurals>
+    <plurals name="simple_remote_split_only">
+        <item quantity="one">only through the VPN: %d app</item>
+        <item quantity="other">only through the VPN: %d apps</item>
+    </plurals>
+    <string name="simple_remote_split_replaced">(list changed)</string>
+    <string name="simple_remote_interval_on">every %1$d min</string>
+    <string name="simple_remote_interval_off">off</string>
+    <string name="simple_remote_action_update_subscription">Subscription update</string>
+    <string name="simple_remote_action_reconnect">Reconnect</string>
+    <string name="simple_remote_action_select_server">Server: %1$s</string>
+    <string name="simple_remote_action_select_auto">Server: automatic choice</string>
+    <string name="simple_remote_action_run_repair">Repair</string>
+    <string name="simple_remote_action_send_log">The administrator asked for the log</string>
+    <string name="simple_remote_result_service_off">VPN is off: applied at the next connection</string>
+    <string name="simple_remote_result_unavailable">not done</string>
+    <string name="simple_remote_status_applied">Applied</string>
+    <string name="simple_remote_status_partially_skipped">Applied in part</string>
+    <string name="simple_remote_status_pending">Being applied</string>
+    <plurals name="simple_remote_dropped">
+        <item quantity="one">Not installed, skipped: %d app</item>
+        <item quantity="other">Not installed, skipped: %d apps</item>
+    </plurals>
+    <string name="simple_remote_split_no_apps">App list not changed: no installed app left for «Selected apps only»</string>
+    <string name="simple_remote_no_apps">«Selected apps only» was not turned on: no app is chosen</string>
 </resources>

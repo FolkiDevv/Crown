@@ -14,15 +14,13 @@ import java.io.IOException
  */
 object TelemetrySync {
 
-    /** `last_n` for the request: C7 reads it from `sager_net.db` (per HWID); 0 until then (nothing accepted yet). */
+    /** `last_n` for the request: read from `sager_net.db` (per HWID, C7 [RemoteChanges.lastN]). */
     @JvmStatic
-    fun lastN(identities: List<TelemetryIdentity>): Long = 0L
+    fun lastN(identities: List<TelemetryIdentity>): Long = RemoteChanges.lastN(identities)
 
     /** The changes of a 200, in the server's order. C7: verify, apply, queue `remote_change_result`. */
     @JvmStatic
-    fun received(changes: List<TelemetryProtocol.SignedChange>) {
-        if (changes.isNotEmpty()) Log.i(TelemetryQueue.TAG, "sync: ${changes.size} remote change(s) received, applying is C7")
-    }
+    fun received(changes: List<TelemetryProtocol.SignedChange>) = RemoteChanges.received(changes)
 }
 
 /**

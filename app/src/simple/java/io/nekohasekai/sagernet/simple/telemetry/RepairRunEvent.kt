@@ -90,6 +90,8 @@ object RepairRunEvent {
             if (result.undoneFix != null) json.put("fix_undone", true)
             result.fixChange?.let { json.put("fix_change", fixChange(it, server)) }
         }
+        // connection-repair: a fix tried and put back because it did not help.
+        if (result.rolledBack.isNotEmpty()) json.put("fixes_rolled_back", JSONArray(result.rolledBack.map { it.name.lowercase() }))
         if (result.elapsedMs > 0) json.put("elapsed_ms", result.elapsedMs)
         val values = JSONObject()
         for (key in VALUE_KEYS) {
@@ -150,14 +152,15 @@ object RepairRunEvent {
      * groups and profiles. Never throws.
      */
     @JvmStatic
-    fun record(results: Map<RepairStep, StepResult>, verdict: RepairVerdict?, stopped: Boolean) {
+    @JvmOverloads
+    fun record(results: Map<RepairStep, StepResult>, verdict: RepairVerdict?, stopped: Boolean, trigger: String = "user") {
         if (BuildConfig.TELEMETRY_URL.isEmpty() || results.isEmpty()) return
         try {
             TelemetryQueue.executor.execute {
                 try {
                     val groups = SagerDatabase.groupDao.allGroups().filter { it.isSubscription && !it.archive }
                     val own = groups.isNotEmpty() && groups.all(Telemetry::isOwnSubscription)
-                    val fields = fields("user", results, verdict, stopped, own) { TelemetryServers.of(it) }
+                    val fields = fields(trigger, results, verdict, stopped, own) { TelemetryServers.of(it) }
                     TelemetryQueue.recordNow(TelemetryQueue.event(TYPE, fields))
                 } catch (e: Throwable) {
                     Log.w(TelemetryQueue.TAG, "repair_run not recorded", e)

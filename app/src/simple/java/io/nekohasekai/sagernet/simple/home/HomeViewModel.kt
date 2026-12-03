@@ -34,6 +34,7 @@ import io.nekohasekai.sagernet.simple.config.SimpleConfigRepo
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
 import io.nekohasekai.sagernet.simple.modes.WhitelistKeywords
+import io.nekohasekai.sagernet.simple.repair.ConnectWatch
 import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import io.nekohasekai.sagernet.simple.regime.WhitelistZone
 import io.nekohasekai.sagernet.simple.regime.WhitelistZoneState
@@ -49,7 +50,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -124,7 +124,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
     private var serviceState = BaseService.State.Idle
 
     /** How many times the service has become connected since this screen model exists (each start and reload). */
-    private val mutableConnects = MutableStateFlow(0)
+    private val connectWatch = ConnectWatch { serviceState == BaseService.State.Connected }
     private var userStopping = false
     private var lost: HomeProblem.ConnectionLost? = null
     private var urlTestFailures = 0
@@ -305,16 +305,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
     }
 
     /** The current count of connects; «Починка» waits for the next one after it starts or reloads the VPN. */
-    val connects: Int get() = mutableConnects.value
+    val connects: Int get() = connectWatch.connects
 
     /**
      * Waits until the service has connected more than [after] times and is still connected; false after [timeoutMs]
      * («Починка»: a start or reload of the VPN it asked for).
      */
-    suspend fun awaitConnected(after: Int, timeoutMs: Long): Boolean = withTimeoutOrNull(timeoutMs) {
-        mutableConnects.first { it > after }
-        serviceState == BaseService.State.Connected
-    } ?: false
+    suspend fun awaitConnected(after: Int, timeoutMs: Long): Boolean = connectWatch.awaitConnected(after, timeoutMs)
 
     /** Whether this app's VPN is connected now («Починка» checks through it only then). */
     val vpnConnected: Boolean get() = serviceState == BaseService.State.Connected
@@ -480,7 +477,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
         serviceState = state
         val connected = state == BaseService.State.Connected
         if (connected && !wasConnected) {
-            mutableConnects.update { it + 1 }
+            connectWatch.onConnected()
             urlTestFailures = 0
             serverProblemHidden = false
             if (foreground) restartChecks(FIRST_CHECK_MS)

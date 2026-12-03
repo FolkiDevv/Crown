@@ -119,6 +119,13 @@ object SubscriptionTelemetry {
 
     private val runs = ConcurrentHashMap<Long, Run>()
 
+    /** Groups whose next refresh in this process was asked by an Удалённое изменение (C7): trigger `remote`. */
+    private val remote: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
+    /** C7: the next refresh of [gid] in this process is the remote change's «обновить подписку». */
+    @JvmStatic
+    fun markRemote(gid: Long) = guarded { remote.add(gid) }
+
     private val active: Boolean get() = BuildConfig.TELEMETRY_URL.isNotEmpty()
 
     private inline fun guarded(block: () -> Unit) {
@@ -136,7 +143,8 @@ object SubscriptionTelemetry {
         val mark = DataStore.configurationStore.getLong(KEY_REPAIR_REFRESH) ?: 0L
         val now = SystemClock.elapsedRealtime()
         val repair = mark in 1..now && now - mark < REPAIR_MARK_MS
-        runs[gid] = Run(SubscriptionUpdateEvent.trigger(surface, foreground, repair), now)
+        val trigger = if (remote.remove(gid)) "remote" else SubscriptionUpdateEvent.trigger(surface, foreground, repair)
+        runs[gid] = Run(trigger, now)
     }
 
     /** «Починка» (UI): its update of the subscriptions starts ([on]) or is over. */

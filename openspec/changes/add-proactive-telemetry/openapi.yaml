@@ -948,6 +948,13 @@ components:
           maxLength: 64
         fix_undone:
           type: boolean
+        fixes_rolled_back:
+          type: array
+          maxItems: 16
+          description: Исправления шага, которые были испробованы, не помогли и откачены (C7).
+          items:
+            type: string
+            maxLength: 64
         fix_change:
           type: object
           description: >-
@@ -1176,7 +1183,7 @@ components:
                 examples: [bad_signature, identity_mismatch, replay, expired, invalid_value, not_remote]
             skipped:
               type: array
-              description: Отброшенные пакеты или действия, пропущенные с причиной `service_off`.
+              description: Отброшенные пакеты, непримененные настройки (`traffic_mode:no_apps`, `split_tunnel:no_apps`) и действия `действие:причина` (`reconnect:service_off`, `send_log:unavailable`).
               items:
                 type: string
                 maxLength: 256

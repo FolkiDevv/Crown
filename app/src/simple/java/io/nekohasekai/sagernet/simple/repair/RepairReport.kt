@@ -257,6 +257,7 @@ object RepairReport {
         SkipReason.NO_TIME_SOURCE -> "no trusted host told the time"
         SkipReason.TESTS_BUSY -> "another test was running"
         SkipReason.TIMED_OUT -> "timed out"
+        SkipReason.HEADLESS -> "not checked in a run without the screen"
         SkipReason.STOPPED -> "stopped by the user"
         SkipReason.ERROR, null -> "the check failed unexpectedly"
     }

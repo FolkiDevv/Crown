@@ -156,6 +156,10 @@ class InboundSettingsFragment : SettingsScreenFragment(R.xml.settings_inbound) {
 /** Tun Settings: stack, MTU, IPv6, tun routing, private range bypass, per-app proxy and the tun addresses. */
 class TunSettingsFragment : SettingsScreenFragment(R.xml.settings_tun) {
 
+    private var widenRanges: () -> Unit = {}
+
+    override fun onStoreReread() = widenRanges()
+
     private lateinit var proxyApps: SwitchPreference
 
     override fun bind() {
@@ -182,9 +186,14 @@ class TunSettingsFragment : SettingsScreenFragment(R.xml.settings_tun) {
             needReload()
             true
         }
-        val saved = DataStore.vpnPrivateRanges
-        val widened = saved.map(SettingChecks::withPrefixLength)
-        if (widened != saved) ranges.showUnsaved(widened.joinToString("\n"))
+        // Crown (touch point 30): also after every re-read of the store (on start, after a remote change), which shows
+        // the stored list as it is.
+        widenRanges = {
+            val saved = DataStore.vpnPrivateRanges
+            val widened = saved.map(SettingChecks::withPrefixLength)
+            if (widened != saved) ranges.showUnsaved(widened.joinToString("\n"))
+        }
+        widenRanges()
         reloadOn(ranges.key)
         // Checked only while the bypass is on: the list is disabled, neither checked nor used, while it is off.
         validation.bindLines(ranges.key, SettingChecks::privateRange).gate()

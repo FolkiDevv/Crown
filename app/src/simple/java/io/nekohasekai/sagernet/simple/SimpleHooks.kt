@@ -8,6 +8,7 @@ import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
 import io.nekohasekai.sagernet.simple.modes.ManagedAuto
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
+import io.nekohasekai.sagernet.simple.repair.ServiceConnects
 import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
 import io.nekohasekai.sagernet.simple.subs.FetchMark
 import io.nekohasekai.sagernet.simple.subs.SubscriptionAlerts
@@ -37,6 +38,8 @@ object SimpleHooks {
     /** Called just before the service reports Connected, so the UI finds the time when it gets the state. */
     @JvmStatic
     fun onServiceStarted() = guarded {
+        // First: pure and in memory, so nothing below that throws can leave the remote «Починка» without the connect.
+        ServiceConnects.started()
         val since = ConnectionClock.startedAt(
             stored = DataStore.configurationStore.getLong(KEY_CONNECTED_SINCE) ?: 0L,
             restarting = restarting,
@@ -58,6 +61,7 @@ object SimpleHooks {
      */
     @JvmStatic
     fun onServiceStopped(restart: Boolean) = guarded {
+        ServiceConnects.stopped()
         // Before the start of the connection is forgotten below: a refused restore ends the session it left.
         ConnectionTelemetry.onStopped(restart)
         if (!restart) ConnectionTelemetry.closeDueLater()

@@ -37,6 +37,8 @@
 -dontwarn java.beans.VetoableChangeSupport
 -dontwarn org.apache.harmony.xnet.provider.jsse.SSLParametersImpl
 -dontwarn org.bouncycastle.jce.provider.BouncyCastleProvider
+# Crown (touch point 30): BouncyCastle (remote changes use only its Ed25519) names JNDI in its LDAP store, absent on Android.
+-dontwarn javax.naming.**
 -dontwarn org.bouncycastle.jsse.BCSSLParameters
 -dontwarn org.bouncycastle.jsse.BCSSLSocket
 -dontwarn org.bouncycastle.jsse.provider.BouncyCastleJsseProvider

@@ -93,6 +93,8 @@ dependencies {
     implementation("org.yaml:snakeyaml:1.30")
     implementation("com.github.daniel-stoneuk:material-about-library:3.2.0-rc01")
     implementation("com.jakewharton:process-phoenix:3.0.0")
+    // Crown (touch point 30): Ed25519 of the remote changes (add-proactive-telemetry D7); the platform has it only from API 33.
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.80")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")

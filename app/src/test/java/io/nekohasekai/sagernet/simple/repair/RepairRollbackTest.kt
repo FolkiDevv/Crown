@@ -184,6 +184,36 @@ class RepairRollbackTest {
         assertTrue(RepairVerdict.of(results).fixes.isEmpty())
     }
 
+    /** add-proactive-telemetry C7: `repair_run` lists the fixes tried and put back; the run itself is unchanged. */
+    @Test(timeout = 20_000)
+    fun theFixesTriedAndPutBackAreReported() = runBlocking {
+        val settings = Settings()
+        val fixes = { step: RepairStep ->
+            if (step == RepairStep.SITES_VPN) listOf(
+                FakeFix(settings, FixKind.VPN_DNS_ALTERNATIVE, "dns", "https://1.1.1.1/dns-query"),
+                FakeFix(settings, FixKind.MTU_LOWERED, "mtu", "1280"),
+            ) else emptyList()
+        }
+        // The second fix helps: the first one, put back, is still reported.
+        val helped = engine(FakeChecks(settings, pass = { step, values -> step != RepairStep.SITES_VPN || values["mtu"] == "1280" }, fixes = fixes))
+            .run { }.results.getValue(RepairStep.SITES_VPN)
+        assertEquals(StepStatus.FIXED, helped.status)
+        assertEquals(listOf(FixKind.VPN_DNS_ALTERNATIVE), helped.rolledBack)
+
+        // None helps: both are reported, newest last, and every setting is back.
+        val none = Settings()
+        val failed = engine(FakeChecks(none, pass = { step, _ -> step != RepairStep.SITES_VPN }, fixes = { step ->
+            if (step == RepairStep.SITES_VPN) listOf(
+                FakeFix(none, FixKind.VPN_DNS_ALTERNATIVE, "dns", "https://1.1.1.1/dns-query"),
+                FakeFix(none, FixKind.MTU_LOWERED, "mtu", "1280"),
+            ) else emptyList()
+        })).run { }.results.getValue(RepairStep.SITES_VPN)
+        assertEquals(StepStatus.FAIL, failed.status)
+        assertEquals(listOf(FixKind.VPN_DNS_ALTERNATIVE, FixKind.MTU_LOWERED), failed.rolledBack)
+        assertEquals("local", none.values["dns"])
+        assertEquals("9000", none.values["mtu"])
+    }
+
     @Test(timeout = 20_000)
     fun aFixThatThrowsOrTakesTooLongIsPutBack() = runBlocking {
         val settings = Settings()

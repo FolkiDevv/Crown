@@ -44,6 +44,11 @@ class StringListPreference @JvmOverloads constructor(
         return true
     }
 
+    /** Shows the stored list again (Crown touch point 30: an open screen after a remote change); writes nothing. */
+    fun reread() {
+        text = getPersistedString(null)
+    }
+
     /** Shows [value] without storing it; the next commit of the dialog stores what it then holds. */
     fun showUnsaved(value: String) {
         val persistent = isPersistent
