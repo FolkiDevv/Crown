@@ -39,8 +39,8 @@ object RemoteChangePlan {
         val dropped = ArrayList<String>()
         settings.split?.let { change ->
             val now = split(current)
-            val enabled = change.enabled ?: now.enabled
-            val bypass = change.bypass ?: now.bypass
+            val enabled = change.enabled ?: (now.enabled == true)
+            val bypass = change.bypass ?: (now.bypass != false)
             val packages = (change.packages ?: now.packages.orEmpty()).let { list ->
                 if (change.packages == null) list else list.filter { p -> installed(p).also { if (!it) dropped.add(p) } }
             }
