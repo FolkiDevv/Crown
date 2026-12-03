@@ -7,6 +7,8 @@ import io.nekohasekai.sagernet.bg.proto.CoreConfigs
 import io.nekohasekai.sagernet.bg.test.TestProbe
 import io.nekohasekai.sagernet.bg.test.TestTags
 import io.nekohasekai.sagernet.database.ProfileManager
+import io.nekohasekai.sagernet.database.ProxyEntity
+import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.completeWith
 import io.nekohasekai.sagernet.outbound.config.PortLease
@@ -77,12 +79,15 @@ object WarmUrlTest {
      */
     private fun holdsTunnel(profileId: Long): Boolean {
         val profile = ProfileManager.getProfile(profileId) ?: return false
-        val group = SagerDatabase.groupDao.getById(profile.groupId)
+        return tunnelOnPath(profile, SagerDatabase.groupDao.getById(profile.groupId), ProfileManager::getProfile)
+    }
+
+    /** [holdsTunnel] over [profile] of [group], the other profiles read with [lookup]. */
+    internal fun tunnelOnPath(profile: ProxyEntity, group: ProxyGroup?, lookup: (Long) -> ProxyEntity?): Boolean {
         val path = buildList {
             add(profile)
-            (profile.outbound as? Chain)?.list?.mapNotNullTo(this, ProfileManager::getProfile)
-            listOfNotNull(group?.landingProxyId, group?.frontProxyId).filter { it > 0L }
-                .mapNotNullTo(this, ProfileManager::getProfile)
+            (profile.outbound as? Chain)?.list?.mapNotNullTo(this, lookup)
+            listOfNotNull(group?.landingProxyId, group?.frontProxyId).filter { it > 0L }.mapNotNullTo(this, lookup)
         }
         return path.any { it.isEndpoint() }
     }
