@@ -346,7 +346,11 @@ class SettingsSnapshotTest {
         assertAbsent(built.canonical, "203.0.113", "198.51.100.7", "MyHomeBox")
         // Nested deeper than the parser can go: not valid, never a crash that stops every snapshot.
         val deep = "{\"a\":" + "[".repeat(60_000) + "]".repeat(60_000) + "}"
-        assertEquals("""{"set":true,"valid":false}""", SettingsSnapshot.canonical(SettingsSnapshot.ownJson(deep)))
+        // On a small stack (as a device thread may be), so the parser runs out of it.
+        var shownDeep: String? = null
+        Thread(null, { shownDeep = SettingsSnapshot.canonical(SettingsSnapshot.ownJson(deep)) }, "deep", 64 * 1024)
+            .apply { start(); join() }
+        assertEquals("""{"set":true,"valid":false}""", shownDeep)
         // Larger than 64 KiB of text: not even parsed.
         val huge = "{\"servers\":\"" + "x".repeat(SettingsSnapshot.MAX_JSON_CHARS) + "\"}"
         assertEquals("""{"large":true,"set":true}""", SettingsSnapshot.canonical(SettingsSnapshot.ownJson(huge)))
