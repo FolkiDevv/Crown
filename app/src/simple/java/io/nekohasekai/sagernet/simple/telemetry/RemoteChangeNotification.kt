@@ -122,9 +122,15 @@ object RemoteChangeText {
         return out
     }
 
-    /** `scheme://host` of a DNS address (built-in names as they are); the user info, port and path are left out. */
+    /**
+     * `scheme://host` of each DNS address of a comma list (the local value may be one; built-in names as they are); the
+     * user info, port and path are left out, the whole kept short.
+     */
     @JvmStatic
-    fun dnsShown(value: String): String {
+    fun dnsShown(value: String): String =
+        value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ") { dnsOne(it) }.take(160)
+
+    private fun dnsOne(value: String): String {
         val sep = value.indexOf("://")
         if (sep < 0) return value.take(32)
         val rest = value.substring(sep + 3)

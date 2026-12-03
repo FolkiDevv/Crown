@@ -190,4 +190,14 @@ class RemoteChangeVectorsTest {
         assertEquals(text.getString("id"), verdict.id)
         assertEquals(text.getLong("n"), verdict.n)
     }
+
+    /** Review V2 / r2 F6: the notification shows each DNS address of a list as scheme and host only, kept short. */
+    @Test
+    fun dnsIsShownAsSchemeAndHost() {
+        assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://user:pw@dns.example:8443/dns-query?x=1"))
+        assertEquals("udp://[2001:db8::1]", RemoteChangeText.dnsShown("udp://[2001:db8::1]:53"))
+        assertEquals("local", RemoteChangeText.dnsShown("local"))
+        assertEquals("1.1.1.1, https://a, tls://b", RemoteChangeText.dnsShown("1.1.1.1,https://a/x, tls://b"))
+        assertTrue(RemoteChangeText.dnsShown(List(40) { "https://host$it.example/q" }.joinToString(",")).length <= 160)
+    }
 }

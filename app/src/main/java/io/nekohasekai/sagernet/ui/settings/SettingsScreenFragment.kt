@@ -81,6 +81,8 @@ abstract class SettingsScreenFragment(@XmlRes private val preferences: Int) : Pr
     private fun rereadStore() {
         preferenceScreen?.let(::reread)
         onStoreReread()
+        // Setting a row calls no change listener: the warnings that depend on it are worked out again here.
+        form?.refresh()
     }
 
     /** Rows a sub-screen binds itself (not persistent) read the store again here. */
