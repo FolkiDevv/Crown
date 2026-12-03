@@ -133,13 +133,19 @@ object TelemetryExits {
     }
 
     /**
-     * The id of the event of [record]: keyed by the process's start time from its summary when there is one, so the
-     * two records Android can leave for one death of one process (a Java crash dialog, then "Close app") share it;
-     * otherwise by the time of death.
+     * The id of the event of [record]. Android can leave two records for one death of one process (the "keeps
+     * stopping" dialog: one at the crash, one at "Close app"), and the second has no summary. So the id is keyed by
+     * the death, not by the record: all records of the same process and pid in [history] (the whole list Android
+     * returned, read or not) count as one, keyed by the process start time from whichever has a summary, else by the
+     * earliest of their times. The first record is still in the list when the second appears, so both readings give
+     * one id.
      */
     @JvmStatic
-    fun exitId(kind: String, record: ExitRecord): String =
-        exitId(kind, record.pid, record.summary?.startWall?.takeIf { it > 0 } ?: record.timestamp)
+    fun exitId(kind: String, record: ExitRecord, history: List<ExitRecord> = emptyList()): String {
+        val death = history.filter { it.processName == record.processName && it.pid == record.pid } + record
+        val start = death.firstNotNullOfOrNull { r -> r.summary?.startWall?.takeIf { it > 0 } }
+        return exitId(kind, record.pid, start ?: death.minOf { it.timestamp })
+    }
 
     /** The records to read now ([timestamps] in any order) and the new "read up to" mark. */
     class Selection(val indices: List<Int>, val mark: Long)
@@ -200,7 +206,8 @@ object TelemetryExits {
 
     /**
      * The event for [record] of process [kind], or null when it is not sent. [goLines]: the `Go`/`libc` logcat lines of
-     * its pid (`:bg` only); [redact] hides addresses in free text (ReportRedactor).
+     * its pid (`:bg` only); [redact] hides addresses in free text (ReportRedactor); [history]: all records Android
+     * returned, for the other record of the same death ([exitId]).
      */
     @JvmStatic
     fun eventOf(
@@ -210,9 +217,12 @@ object TelemetryExits {
         goLines: List<String>,
         redact: (String) -> String,
         bgFile: ProcessSummary? = null,
+        history: List<ExitRecord> = emptyList(),
     ): ExitEvent? {
         val type = typeOf(record, kind) ?: return null
-        val summary = record.summary ?: bgFile?.takeIf { kind == "bg" }
+        val summary = record.summary
+            ?: history.firstOrNull { it.processName == record.processName && it.pid == record.pid && it.summary != null }?.summary
+            ?: bgFile?.takeIf { kind == "bg" }
         val fields = JSONObject()
         fields.put("exit_process", kind)
         fields.put("exit_t", record.timestamp)
@@ -221,7 +231,7 @@ object TelemetryExits {
         fields.put("abi", current.abi.take(32))
         summary?.vpn?.takeIf { it.isNotEmpty() }?.let { fields.put("vpn_state", it.take(32)) }
         summary?.startWall?.takeIf { it in 1..record.timestamp }?.let { fields.put("uptime_s", (record.timestamp - it) / 1000) }
-        val id = exitId(kind, record)
+        val id = exitId(kind, record, history)
         if (type == "process_death") {
             fields.put("reason", deathReason(record.reason, record.description))
             fields.put("status", record.status)

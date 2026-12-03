@@ -120,14 +120,14 @@ class TelemetryExitsTest {
 
     @Test
     fun aGoPanicWithItsOwnValueIsRedactedAndCut() {
-        val lines = listOf("panic: unknown ref -2000000000 at https://secret.example/sub?token=1 " + "x".repeat(400))
+        val lines = listOf("panic: seq.Inc: unknown refnum: -2000000000 at https://secret.example/sub?token=1 " + "x".repeat(400))
         val event = assertNotNullAndGet(
             TelemetryExits.eventOf(record(reason = TelemetryExits.REASON_CRASH_NATIVE, status = 6), "bg", current, lines, redact),
         )
         val panic = event.fields.getString("panic")
         assertEquals("go_panic", event.fields.getString("kind"))
         assertFalse("secret" in panic)
-        assertTrue(panic.startsWith("unknown ref -2000000000 at <url>"))
+        assertTrue(panic.startsWith("seq.Inc: unknown refnum: -2000000000 at <url>"))
         assertEquals(200, panic.length)
         assertFalse(event.fields.has("fault_rel_pc"))
     }
@@ -366,14 +366,14 @@ class TelemetryExitsTest {
     fun theDeadPidsGoAndLibcLinesAreFound() {
         val output = """
             12-03 10:15:41.000  4321  4321 I Crown   : started
-            12-03 10:15:42.123  4321  4400 E Go      : panic: unknown ref -2000000000
+            12-03 10:15:42.123  4321  4400 E Go      : panic: seq.Inc: unknown refnum: -2000000000
             12-03 10:15:42.124  9999  9999 E Go      : panic: another process
             12-03 10:15:42.200  4321  4400 F libc    : Fatal signal 6 (SIGABRT), code -6 (SI_TKILL) in tid 4400 (x), pid 4321 (y)
             garbage
         """.trimIndent()
         val lines = TelemetryExits.deathLines(output, 4321)
         assertEquals(listOf("Go", "libc"), lines.map { it.tag })
-        assertEquals("panic: unknown ref -2000000000", lines[0].message)
+        assertEquals("panic: seq.Inc: unknown refnum: -2000000000", lines[0].message)
 
         val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
         val now = utc.apply { clear(); set(2026, 11, 3, 12, 0, 0) }.timeInMillis

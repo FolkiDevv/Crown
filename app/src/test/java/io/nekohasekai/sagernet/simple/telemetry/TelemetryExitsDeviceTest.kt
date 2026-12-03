@@ -80,9 +80,9 @@ class TelemetryExitsDeviceTest {
         // With the line: its text.
         val withLine = TelemetryExits.eventOf(
             record(TelemetryExits.REASON_CRASH_NATIVE, status = 6, trace = bytes), "bg", current,
-            listOf("panic: unknown ref -2000000000"), redact,
+            listOf("panic: seq.Inc: unknown refnum: -2000000000"), redact,
         )!!
-        assertEquals("unknown ref -2000000000", withLine.fields.getString("panic"))
+        assertEquals("seq.Inc: unknown refnum: -2000000000", withLine.fields.getString("panic"))
         // A runtime error: `pc=` of the signal line minus the core's base, on the same basis as the frame's rel_pc
         // (the real frame: pc 0x77b58333fb41, rel_pc 0x26e2b41).
         val runtime = TelemetryExits.eventOf(
@@ -164,6 +164,39 @@ class TelemetryExitsDeviceTest {
         assertNull(TelemetryExits.typeOf(first, "bg"))
         assertNull(TelemetryExits.typeOf(second, "bg"))
         assertEquals(TelemetryExits.exitId("bg", first), TelemetryExits.exitId("bg", second))
+    }
+
+    @Test
+    fun theSecondRecordWithoutASummaryGetsTheFirstOnesId() {
+        // Probe, pid 14348 (`:bg`, "keeps stopping", then "Close app"): the first record has a summary, the second,
+        // 15 s later, has none. The list comes newest first.
+        val start = 1_796_278_189_000L
+        fun real(reason: Int, timestamp: Long, rssKb: Long, summary: ProcessSummary?, pid: Int = 14348) = ExitRecord(
+            "$pkg:bg", pid, reason, 0, 100, timestamp, 0, rssKb, "crash", summary, { null },
+        )
+        val withSummary = ProcessSummary(20, "8c91ac4c", ProcessSummary.VPN_CONNECTED, start)
+        for (reason in listOf(TelemetryExits.REASON_CRASH, TelemetryExits.REASON_CRASH_NATIVE, TelemetryExits.REASON_ANR)) {
+            val first = real(reason, 1_796_278_290_244L, 0, withSummary)
+            val second = real(reason, 1_796_278_305_639L, 275_396, null)
+            val other = real(reason, 1_796_278_268_095L, 0, withSummary.copy(startWall = start - 100_000), pid = 13707)
+            val history = listOf(second, first, other)
+            val id = TelemetryExits.exitId("bg", first, listOf(first)) // read before the second record existed
+            assertEquals(id, TelemetryExits.exitId("bg", first, history))
+            assertEquals(id, TelemetryExits.exitId("bg", second, history))
+            assertTrue(id != TelemetryExits.exitId("bg", other, history))
+            // Read alone, the second would get another id: the pairing is what keeps it one event.
+            assertTrue(id != TelemetryExits.exitId("bg", second))
+            if (reason == TelemetryExits.REASON_CRASH) continue
+            // Its event also takes the versions and the VPN state from the first record.
+            val event = assertNotNullAndGet(TelemetryExits.eventOf(second, "bg", current, emptyList(), redact, null, history))
+            assertEquals(id, event.id)
+            assertEquals(20, event.fields.getInt("vc"))
+            assertEquals("connected", event.fields.getString("vpn_state"))
+        }
+        // No summary on either: keyed by the earlier time, the same from both.
+        val a = real(TelemetryExits.REASON_ANR, 1_796_278_290_244L, 0, null)
+        val b = real(TelemetryExits.REASON_ANR, 1_796_278_305_639L, 0, null)
+        assertEquals(TelemetryExits.exitId("bg", a, listOf(a)), TelemetryExits.exitId("bg", b, listOf(b, a)))
     }
 
     @Test

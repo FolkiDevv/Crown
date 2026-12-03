@@ -251,15 +251,18 @@ object TelemetryStability {
             store.transaction {
                 val selection = TelemetryExits.select(records.map { it.timestamp }, store.get(KEY_EXITS_READ_TO)?.toLongOrNull(), now)
                 store.put(KEY_EXITS_READ_TO, selection.mark.toString())
-                selection.indices.map { records[it] }
+                selection.indices
             }
         } ?: return 0
+        if (chosen.isEmpty()) return 0
+        val history = records.map(::exitRecord)
         var made = 0
         // One death may leave two records of one process (same id): the second adds no log lines and no report.
         val ids = HashSet<String>()
-        for (info in chosen) {
+        for (index in chosen) {
+            val info = records[index]
             try {
-                if (handle(info, ids)) made++
+                if (handle(info, history[index], history, ids)) made++
             } catch (e: Throwable) {
                 Log.w(TAG, "exit record ${info.pid} not handled", e)
             }
@@ -268,28 +271,32 @@ object TelemetryStability {
     }
 
     @RequiresApi(30)
-    private fun handle(info: ApplicationExitInfo, ids: MutableSet<String>): Boolean {
+    @RequiresApi(30)
+    private fun exitRecord(info: ApplicationExitInfo) = ExitRecord(
+        processName = info.processName,
+        pid = info.pid,
+        reason = info.reason,
+        status = info.status,
+        importance = info.importance,
+        timestamp = info.timestamp,
+        pssKb = info.pss,
+        rssKb = info.rss,
+        description = info.description,
+        summary = ProcessSummary.decode(info.processStateSummary),
+        trace = { readTrace(info) },
+    )
+
+    @RequiresApi(30)
+    private fun handle(info: ApplicationExitInfo, record: ExitRecord, history: List<ExitRecord>, ids: MutableSet<String>): Boolean {
         val app = SagerNet.application
         val kind = TelemetryExits.processKind(info.processName, app.packageName) ?: return false
-        val record = ExitRecord(
-            processName = info.processName,
-            pid = info.pid,
-            reason = info.reason,
-            status = info.status,
-            importance = info.importance,
-            timestamp = info.timestamp,
-            pssKb = info.pss,
-            rssKb = info.rss,
-            description = info.description,
-            summary = ProcessSummary.decode(info.processStateSummary),
-            trace = { readTrace(info) },
-        )
-        if (TelemetryExits.typeOf(record, kind) == null || !ids.add(TelemetryExits.exitId(kind, record))) return false
+        if (TelemetryExits.typeOf(record, kind) == null || !ids.add(TelemetryExits.exitId(kind, record, history))) return false
         val bgDeath = kind == "bg"
         val lines = if (bgDeath) logcatLines(info.pid) else emptyList()
         val bgFile = previousBg?.takeIf { it.first == info.pid }?.second
-        val event = TelemetryExits.eventOf(record, kind, current(), lines.filter { it.tag == "Go" }.map { it.message }, ::redact, bgFile)
-            ?: return false
+        val event = TelemetryExits.eventOf(
+            record, kind, current(), lines.filter { it.tag == "Go" }.map { it.message }, ::redact, bgFile, history,
+        ) ?: return false
         val queued = TelemetryQueue.recordNow(TelemetryQueue.event(event.type, event.fields, event.id))
         // The other record of this death was handled already (by either process): nothing more to do.
         if (queued == TelemetryStore.Insert.DUPLICATE) return false

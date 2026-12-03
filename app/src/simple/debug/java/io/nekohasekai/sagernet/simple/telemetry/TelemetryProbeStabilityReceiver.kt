@@ -19,7 +19,7 @@ import org.json.JSONObject
  * ```
  * ops:
  * - `go_panic`: a Go `panic` inside the core library without changing the core: a gomobile proxy with a refnum Go never
- *   handed out makes the Go side panic `unknown ref -2000000000` (golang/mobile bind/seq/ref.go). Only in `:bg`, where
+ *   handed out makes the Go side panic `seq.Inc: unknown refnum: -2000000000` (golang/mobile bind/seq/ref.go). Only in `:bg`, where
  *   the core is loaded. The process dies, the broadcast gets no answer.
  * - `java_crash`: an uncaught exception on the main thread whose message holds a URL (it must not reach the event).
  * - `exits`: read the exit records now (normally 10 s after the start), answer the number of events made.
@@ -67,7 +67,7 @@ open class TelemetryProbeStabilityReceiver : BroadcastReceiver() {
         val constructor = type.getDeclaredConstructor(Int::class.javaPrimitiveType)
         constructor.isAccessible = true
         val box = constructor.newInstance(-2_000_000_000)
-        type.getMethod("getValue").invoke(box) // Go: seq.(*Ref).Get -> panic("unknown ref -2000000000")
+        type.getMethod("getValue").invoke(box) // Go: seq.Inc -> panic("seq.Inc: unknown refnum: -2000000000")
         Log.w(TelemetryQueue.TAG, "go_panic: the core did not panic")
     }
 
