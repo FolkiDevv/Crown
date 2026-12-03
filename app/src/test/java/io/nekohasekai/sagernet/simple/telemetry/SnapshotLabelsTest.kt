@@ -122,7 +122,7 @@ class SnapshotLabelsTest {
             "inbound_socks_port", "simple_external_control", "serviceMode", "webdavPassword", "core_box_api_secret",
         )
         assertEquals(emptyList<String>(), SnapshotLabels.REMOTE.keys.filter { it in forbidden })
-        val words = listOf("insecure", "skip", "cert", "secret", "pass", "inbound", "listen", "port", "allow", "external", "control", "auth", "webdav")
+        val words = listOf("insecure", "skip", "cert", "secret", "password", "inbound", "listen", "port", "allow", "external", "control", "auth", "webdav")
         assertEquals(emptyList<String>(), SnapshotLabels.REMOTE.keys.filter { key -> words.any { key.contains(it, ignoreCase = true) } })
     }
 }

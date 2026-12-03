@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.simple.telemetry
 import android.content.pm.PackageManager
 import android.util.Log
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.GroupRepo
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.group.SubscriptionClient
 import io.nekohasekai.sagernet.group.SubscriptionQueue
@@ -227,12 +228,6 @@ object RemoteChanges {
         s.subAutoUpdate?.let { value ->
             diff("sub_auto_update", DataStore.subAutoUpdate, value)
             DataStore.subAutoUpdate = value
-            // spec: the own subscriptions follow the global interval; foreign ones keep theirs.
-            for (group in SagerDatabase.groupDao.allGroups()) {
-                if (!Telemetry.isOwnSubscription(group) || group.subOptions.updateInterval == 0) continue
-                group.subOptions.updateInterval = 0
-                SagerDatabase.groupDao.update(group)
-            }
         }
         return JSONObject()
             .put("kid", change.kid)
@@ -292,7 +287,18 @@ object RemoteChanges {
                 if (keys.any { it in CORE_KEYS } && !reloaded) {
                     reloaded = TrafficModeApplier.reloadForRemoteChange("remote change ${row.id}: settings written, reload of the running service")
                 }
-                if ("sub_auto_update" in keys) runCatching { SubscriptionScheduler.schedule() }
+                if ("sub_auto_update" in keys) {
+                    // spec: the own subscriptions follow the global interval (their own interval cleared; foreign ones
+                    // keep theirs). Through GroupRepo, as every group write; idempotent, so a resumed change repeats it.
+                    runCatching {
+                        for (group in SagerDatabase.groupDao.allGroups()) {
+                            if (!Telemetry.isOwnSubscription(group) || group.subOptions.updateInterval == 0) continue
+                            group.subOptions.updateInterval = 0
+                            GroupRepo.save(group)
+                        }
+                    }.onFailure { Log.w(TelemetryQueue.TAG, "remote change: own intervals not cleared", it) }
+                    runCatching { SubscriptionScheduler.schedule() }
+                }
                 record.put("effects", true)
                 record.put("reloaded", reloaded)
                 save()
