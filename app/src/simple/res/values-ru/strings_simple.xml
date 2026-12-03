@@ -599,4 +599,21 @@
     <string name="simple_data_rebuilt_dismiss">Понятно</string>
     <string name="simple_data_notice_title">Crown не смог открыть свои данные</string>
     <string name="simple_data_notice_text">VPN не запущен. Откройте Crown, чтобы узнать, что случилось.</string>
+
+    <!-- Статус телеметрии (openspec add-proactive-telemetry, «Статус телеметрии в простом интерфейсе») -->
+    <string name="simple_telemetry_title">Телеметрия</string>
+    <string name="simple_telemetry_back">Назад</string>
+    <string name="simple_telemetry_summary">Доставлено в %1$s · ждут %2$d</string>
+    <string name="simple_telemetry_summary_never">Ещё не доставлялось · ждут %1$d</string>
+    <string name="simple_telemetry_explain">Подписку выдал ваш администратор, поэтому Crown отправляет ему сведения о сбоях подключения и падениях. Адреса серверов других подписок и ваш трафик не отправляются.</string>
+    <string name="simple_telemetry_last_delivery">Последняя доставка</string>
+    <string name="simple_telemetry_never">Ещё не было</string>
+    <string name="simple_telemetry_waiting">Ждут отправки</string>
+    <string name="simple_telemetry_last_attempt">Последняя попытка не удалась</string>
+    <string name="simple_telemetry_failed_no_network">%1$s: нет сети</string>
+    <string name="simple_telemetry_failed_unreachable">%1$s: сервер недоступен</string>
+    <string name="simple_telemetry_failed_rejected">%1$s: сервер отклонил данные</string>
+    <string name="simple_telemetry_failed_waiting">%1$s: сервер попросил подождать</string>
+    <string name="simple_telemetry_farewell">Идёт прощальная отправка</string>
+    <string name="simple_telemetry_farewell_summary">Подписка удалена. Ждущие события отправляются, затем удаляются с устройства.</string>
 </resources>

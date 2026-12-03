@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <base-config cleartextTrafficPermitted="true"/>
+    <!-- Crown (touch point 29): debuggable builds also trust user CAs, so the telemetry stand's backend (a local CA the
+         emulator holds as a user certificate) is reachable. Android applies debug-overrides only when
+         android:debuggable is true: a release build trusts the system CAs only, as before. -->
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system"/>
+            <certificates src="user"/>
+        </trust-anchors>
+    </debug-overrides>
 </network-security-config>

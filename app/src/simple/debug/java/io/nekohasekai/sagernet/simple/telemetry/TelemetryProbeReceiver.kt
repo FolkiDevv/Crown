@@ -20,8 +20,9 @@ import org.json.JSONObject
  * `trim` (the age limit now), `snapshot` (C5: the settings snapshot check now, `--ez force true` forgets the last one
  * first; prints the outcome and hash, never the content), `stats` (counters only), `net` (the network context an event
  * gets now), `last` (the body of the newest queued event), `latency_rows` (measurements waiting in the hourly aggregate), `latency_close` (closes
- * every window, the current one too, into `server_latency` events now). The answer is the broadcast's result data and a
- * `CrownTelemetry` logcat line.
+ * every window, the current one too, into `server_latency` events now), C6: `send` (one attempt now on its own thread,
+ * `:bg` only; outcome and route in logcat), `send_now` (the one-time job), `sender` (last attempts, Retry-After gate,
+ * farewell, route plan). The answer is the broadcast's result data and a `CrownTelemetry` logcat line.
  */
 open class TelemetryProbeReceiver : BroadcastReceiver() {
 
@@ -78,6 +79,27 @@ open class TelemetryProbeReceiver : BroadcastReceiver() {
             "net" -> "net ${TelemetryNet.read().json()}; underlying=${io.nekohasekai.sagernet.SagerNet.underlyingNetwork}"
             // The newest queued event as it will be sent (its envelope, `net` included).
             "last" -> "last ${TelemetryQueue.withStore { it.oldest(TelemetryStore.MAX_EVENTS).lastOrNull()?.body }}"
+            // C6: one attempt now, in this process (only :bg sends). It may take a minute (timeouts), longer than a
+            // broadcast may wait: it runs on its own thread, the outcome and the route go to logcat (`attempt (probe)`),
+            // never bodies or pairs.
+            "send" -> {
+                Thread({ TelemetrySender.attempt("probe") }, "crown-telemetry-probe").start()
+                "attempt started; see the `attempt (probe)` line"
+            }
+            // C6: the one-time WorkManager job ("send now", KEEP), as the UI triggers do.
+            "send_now" -> {
+                TelemetryWork.sendNow("probe")
+                "send now enqueued"
+            }
+            // C6: the stored state of the last attempts, the Retry-After gate, the farewell and the route plan now.
+            "sender" -> TelemetryQueue.withStore { store ->
+                val status = SenderState.status(store)
+                "sender lastAttempt=${status.lastAttemptT} outcome=${status.lastOutcome?.key} lastDelivery=${status.lastDeliveryT} " +
+                    "waiting=${status.waiting} notBefore=${store.get(SenderState.KEY_NOT_BEFORE)} now=${System.currentTimeMillis()} " +
+                    "farewell=${status.farewell} farewellSince=${store.get(SenderState.KEY_FAREWELL_SINCE)} " +
+                    "farewellQueued=${store.get(SenderState.KEY_FAREWELL_ID)?.let { store.contains(it) }} " +
+                    "plan=${TelemetryHttp.plan().joinToString(",") { it.key }}; ${stats()}"
+            } ?: "queue unavailable"
             else -> "unknown op $op"
         }
     }

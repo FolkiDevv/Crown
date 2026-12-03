@@ -126,6 +126,8 @@ import io.nekohasekai.sagernet.simple.settings.ClassicScreen
 import io.nekohasekai.sagernet.simple.settings.ClassicVisit
 import io.nekohasekai.sagernet.simple.settings.SettingsScreen
 import io.nekohasekai.sagernet.simple.settings.SettingsViewModel
+import io.nekohasekai.sagernet.simple.settings.TelemetryStatusScreen
+import io.nekohasekai.sagernet.simple.settings.rememberTelemetryStatus
 import io.nekohasekai.sagernet.simple.subs.AnnouncementSheet
 import io.nekohasekai.sagernet.simple.subs.NoticeActions
 import io.nekohasekai.sagernet.simple.subs.NoticeCard
@@ -1301,10 +1303,19 @@ private fun SettingsSection(
     LaunchedEffect(modes) {
         modes.messages.collect { snackbar.showSnackbar(context.getString(it)) }
     }
+    // «Телеметрия» (add-proactive-telemetry C6): a screen over the section, kept across recreation; its row shows in the
+    // advanced mode while an own subscription or a farewell is there.
+    var telemetryOpen by rememberSaveable { mutableStateOf(false) }
+    val telemetry by rememberTelemetryStatus(active = settingsState.advanced || telemetryOpen)
+    if (telemetryOpen) {
+        TelemetryStatusScreen(telemetry, onBack = { telemetryOpen = false })
+        return
+    }
     SectionScaffold(SimpleSection.SETTINGS, snackbar) { modifier ->
         SettingsScreen(
             state = state,
             settings = settingsState,
+            telemetry = telemetry,
             actions = SettingsActions(
                 selectMode = { modes.select(it, openAppList) },
                 editApps = { modes.edit(it, openAppList) },
@@ -1319,6 +1330,7 @@ private fun SettingsSection(
                 openClassicScreen = openClassicScreen,
                 openClassic = onOpenClassic,
                 openRepair = openRepair,
+                openTelemetry = { telemetryOpen = true },
                 openVpnSettings = {
                     if (!AlwaysOnVpn.openSettings(context)) {
                         scope.launch { snackbar.showSnackbar(context.getString(R.string.vpn_settings_missing)) }

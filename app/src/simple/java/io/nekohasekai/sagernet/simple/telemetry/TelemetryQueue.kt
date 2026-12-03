@@ -126,7 +126,15 @@ object TelemetryQueue {
             Log.w(TAG, "telemetry event not serialized", e)
             return null
         }
-        return withStore { it.insert(queued, now(), happenedAt) }
+        var trigger = false
+        val result = withStore { store ->
+            store.insert(queued, now(), happenedAt).also {
+                // C6: 500 events waiting start an attempt (decided inside the lock, scheduled after it).
+                if (it == TelemetryStore.Insert.QUEUED) trigger = TelemetryWork.queueTrigger(store)
+            }
+        }
+        if (trigger) TelemetryWork.sendNow("${TelemetryWork.QUEUE_TRIGGER} events queued")
+        return result
     }
 
     /**
@@ -159,11 +167,17 @@ object TelemetryQueue {
         // and everything else runs on the telemetry thread (cold start).
         if (BuildConfig.TELEMETRY_URL.isEmpty()) return
         try {
+            // C6: the foreground trigger needs the first screen's start, so it is registered here, on the main thread.
+            if (SagerNet.application.process == BuildConfig.APPLICATION_ID) {
+                TelemetryWork.installForegroundTrigger(SagerNet.application)
+            }
             executor.execute {
                 if (!writer) return@execute
                 TelemetrySwitch.reconcileNow("start")
                 moveFiles()
                 withStore { it.trimAge(now()) }
+                // C6: the hourly job exists while telemetry or a farewell runs; a farewell past 7 days is cleared.
+                TelemetryWork.onProcessStart()
             }
         } catch (e: Throwable) {
             Log.w(TAG, "telemetry start-up not run", e)

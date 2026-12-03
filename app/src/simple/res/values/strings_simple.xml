@@ -609,4 +609,21 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_data_rebuilt_dismiss">Got it</string>
     <string name="simple_data_notice_title">Crown could not open its data</string>
     <string name="simple_data_notice_text">The VPN did not start. Open Crown to see what happened.</string>
+
+    <!-- Telemetry status (openspec add-proactive-telemetry, «Статус телеметрии в простом интерфейсе») -->
+    <string name="simple_telemetry_title">Telemetry</string>
+    <string name="simple_telemetry_back">Back</string>
+    <string name="simple_telemetry_summary">Delivered at %1$s · %2$d waiting</string>
+    <string name="simple_telemetry_summary_never">Nothing delivered yet · %1$d waiting</string>
+    <string name="simple_telemetry_explain">Your subscription was issued by your administrator, so Crown sends them reports about connection problems and crashes. Server addresses of other subscriptions and your traffic are never sent.</string>
+    <string name="simple_telemetry_last_delivery">Last delivery</string>
+    <string name="simple_telemetry_never">Not yet</string>
+    <string name="simple_telemetry_waiting">Events waiting to be sent</string>
+    <string name="simple_telemetry_last_attempt">Last attempt failed</string>
+    <string name="simple_telemetry_failed_no_network">%1$s: no network</string>
+    <string name="simple_telemetry_failed_unreachable">%1$s: server unavailable</string>
+    <string name="simple_telemetry_failed_rejected">%1$s: server rejected the data</string>
+    <string name="simple_telemetry_failed_waiting">%1$s: server asked to wait</string>
+    <string name="simple_telemetry_farewell">Final delivery under way</string>
+    <string name="simple_telemetry_farewell_summary">The subscription was removed. Waiting events are being sent, then they are deleted from this device.</string>
 </resources>

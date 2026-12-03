@@ -10,6 +10,10 @@ object SnapshotQueue {
 
     const val KEY_HASH = "snapshot_hash"
     const val KEY_AT = "snapshot_at"
+
+    /** The id of the last queued snapshot: the sender (C6) drops it from the queue when a newer one supersedes it unsent. */
+    const val KEY_ID = "snapshot_id"
+
     const val DAY_MS = 24L * 60 * 60 * 1000
 
     enum class Outcome {
@@ -39,10 +43,12 @@ object SnapshotQueue {
             if (!due(store.get(KEY_HASH), store.get(KEY_AT)?.toLongOrNull(), hash, now.t)) {
                 return@transaction Outcome.UNCHANGED
             }
-            when (store.insert(event(), now)) {
+            val queued = event()
+            when (store.insert(queued, now)) {
                 TelemetryStore.Insert.QUEUED, TelemetryStore.Insert.DUPLICATE -> {
                     store.put(KEY_HASH, hash)
                     store.put(KEY_AT, now.t.toString())
+                    store.put(KEY_ID, queued.id)
                     Outcome.QUEUED
                 }
                 TelemetryStore.Insert.OFF -> Outcome.OFF

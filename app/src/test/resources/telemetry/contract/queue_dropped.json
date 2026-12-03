@@ -1,0 +1,13 @@
+{
+  "id": "6f1c2a3e-0b4d-4e5f-8a9b-0c1d2e3f4a19",
+  "seq": 119,
+  "type": "queue_dropped",
+  "t": 1796212800000,
+  "mono": 90079000,
+  "boot": 42,
+  "process": "bg",
+  "net": {"type": "wifi"},
+  "age": 3,
+  "overflow": 0,
+  "rejected": 12
+}

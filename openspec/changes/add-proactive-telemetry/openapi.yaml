@@ -84,7 +84,17 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
-          $ref: '#/components/responses/Overloaded'
+          description: |
+            Клиент хранит события и повторяет после `Retry-After`. `overloaded` — общий потолок `INGEST_MAX_RPS`, все
+            слоты чтения заняты, тело не пришло за 10 с или после первых 2 с шло медленнее 4 КиБ/с, сбой базы.
+            `schema_too_new` — `schema` пакета новее, чем знает backend (`Retry-After` 3600).
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         default:
           description: Любой другой код (в том числе 401 и 404 от поломки на пути) — события остаются, повтор с паузой 1 мин → 1 ч.
   /v1/sync:
@@ -93,11 +103,14 @@ paths:
       operationId: postSync
       summary: Синхронизация Удалённых изменений
       description: |
-        Первый шаг каждой попытки отправки. `last_n` — номер последнего обработанного изменения для пары,
+        Первый шаг каждой попытки отправки. `last_n` — наибольший номер изменения, принятого клиентом для его HWID (по всем парам),
         он же подтверждение доставки предыдущих. Ответ — не больше 50 изменений с `n > last_n` по возрастанию;
         пустой для пар только из Карантина и для заблокированного Устройства; отозванные не отдаются.
+        Отдаются только изменения, привязанные к проверенной паре этого запроса, ещё без `remote_change_result`
+        и с `exp` в будущем. Тело — JSON до 16 КиБ, без сжатия или с `Content-Encoding: gzip`.
         Любой HTTP-ответ значит, что маршрут работает: на 429/503 попытка заканчивается, на прочие коды шаг
-        пропускается.
+        пропускается. Формат подписи побайтно, порядок проверки на клиенте, правила значений и эталонные
+        векторы — `contract/vectors/` (`README.md`, `signatures.json`, `value-rules.json`, `values.json`).
       requestBody:
         required: true
         content:
@@ -372,7 +385,7 @@ components:
       properties:
         error:
           type: string
-          examples: [schema_unsupported, bad_envelope, too_large, rate_limited, unverified, blocked, storage_full, conflict]
+          examples: [schema_unsupported, schema_too_new, bad_envelope, too_large, rate_limited, overloaded, unverified, blocked, storage_full, conflict, unauthorized, unprocessable, not_found]
     Identity:
       type: object
       description: Пара «хэш Своей подписки + HWID», по одной на каждую Свою подписку устройства.
@@ -502,6 +515,8 @@ components:
           description: Ключ AUTOINCREMENT очереди; разрывы — потери.
         type:
           type: string
+          pattern: "^[a-z0-9_]{1,64}$"
+          description: Тип события; неизвестный тип хранится как есть.
         t:
           type: integer
           format: int64
@@ -1194,6 +1209,7 @@ components:
         identities:
           type: array
           minItems: 1
+          maxItems: 16
           items:
             $ref: '#/components/schemas/Identity'
         vc:
@@ -1201,7 +1217,7 @@ components:
         last_n:
           type: integer
           minimum: 0
-          description: Номер последнего обработанного изменения; 0, если сохранён для другой пары.
+          description: Наибольший номер изменения, принятого клиентом для его HWID по любой паре; 0, если для этого HWID ничего не сохранено.
     SignedChange:
       type: object
       required: [kid, payload, sig]
@@ -1209,14 +1225,20 @@ components:
         kid:
           type: string
           maxLength: 32
+          pattern: '^[A-Za-z0-9._-]{1,32}$'
+          description: Имя ключа подписи; открытый ключ с этим `kid` задан при сборке клиента (`CROWN_TELEMETRY_KEYS`).
         payload:
           type: string
           contentEncoding: base64
-          description: Байты JSON `RemoteChangePayload`; клиент проверяет подпись над байтами до разбора.
+          description: |
+            Байты JSON `RemoteChangePayload` (UTF-8) в стандартном base64 (RFC 4648 §4, с `=`). Клиент проверяет
+            подпись над этими байтами до разбора и разбирает те же байты, не собирая JSON заново.
         sig:
           type: string
           contentEncoding: base64url
-          description: Ed25519 над `"crown-remote-change/v1\n"` + байты payload, 64 байта.
+          description: |
+            Чистый Ed25519 (RFC 8032) над `"crown-remote-change/v1\n"` + байты payload; 64 байта в base64url без
+            `=` (86 символов). Побайтное определение — `contract/vectors/README.md`.
     SyncResponse:
       type: object
       required: [changes]

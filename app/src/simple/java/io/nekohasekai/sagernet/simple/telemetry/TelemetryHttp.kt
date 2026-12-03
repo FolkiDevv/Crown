@@ -1,0 +1,173 @@
+package io.nekohasekai.sagernet.simple.telemetry
+
+import android.net.NetworkCapabilities
+import io.nekohasekai.sagernet.Key
+import io.nekohasekai.sagernet.SagerNet
+import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.ktx.newHttpClient
+import io.nekohasekai.sagernet.ktx.serviceConnected
+import io.nekohasekai.sagernet.simple.regime.BoundNetwork
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
+
+/** One way a request reaches the backend (design D6, spec «Маршрут отправки»). */
+enum class TelemetryPath(@JvmField val key: String) {
+    /** Through the core: the mixed inbound (SOCKS on loopback), or the tun when the mixed inbound is off. */
+    CORE("core"),
+
+    /** Past the VPN through the physical network's socket factory (`SagerNet.underlyingNetwork`). */
+    DIRECT("direct"),
+
+    /** The ordinary way over the default network (Crown's VPN not connected). */
+    DEFAULT("default"),
+}
+
+/** Which paths an attempt tries, in order (pure: the JVM tests check every case). */
+object TelemetryPaths {
+
+    /**
+     * [serviceConnected]: Crown's service runs connected (`serviceConnected()`); [foreignVpn]: another app's VPN is the
+     * process's network ([isForeignVpn]); [physical]: a physical network is known. Crown connected: through the core,
+     * then directly unless another VPN holds the device (its DNS fails only after ~10 s, issue #75). Not connected: the
+     * default network only, never bound.
+     */
+    @JvmStatic
+    fun plan(serviceConnected: Boolean, foreignVpn: Boolean, physical: Boolean): List<TelemetryPath> = when {
+        !serviceConnected -> listOf(TelemetryPath.DEFAULT)
+        physical && !foreignVpn -> listOf(TelemetryPath.CORE, TelemetryPath.DIRECT)
+        else -> listOf(TelemetryPath.CORE)
+    }
+
+    /**
+     * Another app's VPN: the process's active network is a VPN and it is not Crown's own (Crown's service is not
+     * connected, or runs in proxy mode, which has no tun).
+     */
+    @JvmStatic
+    fun isForeignVpn(activeIsVpn: Boolean, serviceConnected: Boolean, vpnMode: Boolean): Boolean =
+        activeIsVpn && !(serviceConnected && vpnMode)
+}
+
+/**
+ * The HTTP of the sender (design D6): timeouts 10 s to connect and 30 s a request (60 s the log package), no redirects,
+ * HTTPS with the platform's trust (system CAs; a debug build also trusts user CAs through `debug-overrides` in
+ * `network_security_config.xml`, for the stand). Never the app's "insecure" switch. Blocking: off the main thread.
+ */
+object TelemetryHttp {
+
+    const val CONNECT_MS = 10_000L
+    const val CALL_MS = 30_000L
+    const val LOG_CALL_MS = 60_000L
+
+    private const val USER_AGENT = "Crown-Telemetry"
+    private val JSON = "application/json".toMediaType()
+
+    private val base: OkHttpClient by lazy { configure(OkHttpClient.Builder()).build() }
+
+    private fun configure(builder: OkHttpClient.Builder): OkHttpClient.Builder = builder
+        .connectTimeout(CONNECT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(CALL_MS, TimeUnit.MILLISECONDS)
+        .writeTimeout(CALL_MS, TimeUnit.MILLISECONDS)
+        .callTimeout(CALL_MS, TimeUnit.MILLISECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+
+    /** A route opened for one attempt; [close] it at the end. */
+    class Route internal constructor(
+        @JvmField val path: TelemetryPath,
+        @JvmField val http: OkHttpClient,
+        private val onClose: () -> Unit = {},
+    ) : Closeable {
+        override fun close() = try {
+            onClose()
+        } catch (e: Throwable) {
+            Unit
+        }
+    }
+
+    /** The paths for this moment ([TelemetryPaths.plan]) as the device sees them. */
+    @JvmStatic
+    fun plan(): List<TelemetryPath> {
+        val connected = serviceConnected()
+        val active = try {
+            SagerNet.connectivity.activeNetwork?.let { SagerNet.connectivity.getNetworkCapabilities(it) }
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        } catch (e: Throwable) {
+            false
+        }
+        val vpnMode = DataStore.serviceMode == Key.MODE_VPN
+        return TelemetryPaths.plan(
+            serviceConnected = connected,
+            foreignVpn = TelemetryPaths.isForeignVpn(active, connected, vpnMode),
+            physical = SagerNet.underlyingNetwork != null,
+        )
+    }
+
+    /** A client for [path]; null when that path does not exist now (no physical network known). */
+    @JvmStatic
+    fun open(path: TelemetryPath): Route? = when (path) {
+        // The app's own "through the proxy" client: SOCKS on the mixed inbound (its auth included) while the service
+        // runs, the tun without the mixed inbound (failing rather than going around it). Not net_insecure.
+        TelemetryPath.CORE -> Route(path, configure(newHttpClient(viaProxy = true, allowInsecure = false).newBuilder()).build())
+        TelemetryPath.DIRECT -> SagerNet.underlyingNetwork?.let { network ->
+            // The network's own DNS only, within the connect timeout (no fallback servers: no SimpleConfig here).
+            val client = BoundNetwork.client(network, base, systemDnsWaitMs = CONNECT_MS, lookupBudgetMs = CONNECT_MS)
+            Route(path, client.http, client::close)
+        }
+        TelemetryPath.DEFAULT -> Route(path, base)
+    }
+
+    /**
+     * POSTs [body] (JSON; gzipped when [gzip]) to `backend + path` over [route]; the answer's body is read up to
+     * [maxBody] bytes. Throws IOException when no HTTP answer came (connection, DNS, TLS, timeout).
+     */
+    @JvmStatic
+    fun post(route: Route, path: String, body: ByteArray, gzip: Boolean, maxBody: Int, callMs: Long = CALL_MS): TelemetryProtocol.Answer {
+        val payload = if (gzip) gzip(body) else body
+        val request = Request.Builder()
+            .url(Telemetry.backendUrl() + path)
+            .header("User-Agent", USER_AGENT)
+            .apply { if (gzip) header("Content-Encoding", "gzip") }
+            .post(payload.toRequestBody(JSON))
+            .build()
+        val client = if (callMs == CALL_MS) route.http else route.http.newBuilder()
+            .callTimeout(callMs, TimeUnit.MILLISECONDS).readTimeout(callMs, TimeUnit.MILLISECONDS)
+            .writeTimeout(callMs, TimeUnit.MILLISECONDS).build()
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.let { readCapped(it.byteStream(), maxBody) }
+            return TelemetryProtocol.Answer(response.code, text, response.header("Retry-After"))
+        }
+    }
+
+    @JvmStatic
+    fun gzip(bytes: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(bytes.size / 4 + 64)
+        GZIPOutputStream(out).use { it.write(bytes) }
+        return out.toByteArray()
+    }
+
+    /** Up to [max] bytes as UTF-8; a longer body is cut (then it no longer parses, which is what a cut body deserves). */
+    private fun readCapped(input: java.io.InputStream, max: Int): String {
+        val buffer = ByteArrayOutputStream()
+        val chunk = ByteArray(8192)
+        while (buffer.size() < max) {
+            val n = input.read(chunk, 0, minOf(chunk.size, max - buffer.size()))
+            if (n < 0) break
+            buffer.write(chunk, 0, n)
+        }
+        return buffer.toString("UTF-8")
+    }
+
+    /** No network at all now (a failed attempt then says "no network"). */
+    @JvmStatic
+    fun noNetwork(): Boolean = TelemetryNet.read().type == NetContext.NONE
+
+    /** A short, address-free name of a failure for the log. */
+    @JvmStatic
+    fun describe(e: Throwable): String = e.javaClass.simpleName
+}
