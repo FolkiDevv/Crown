@@ -815,7 +815,10 @@ components:
             reason:
               type: string
               maxLength: 100
-              description: '`lastSwitchReason` ядра как есть.'
+              description: >-
+                `lastSwitchReason` ядра, только одно из известных значений (`initial`, `pinned by user`,
+                `fallback: no qualified member`, `fallback: every member is cooling down`, `faster member`,
+                `best available`, `back to a higher priority`, `balance rotation`, `failover succeeded`), иначе `other`.
             from_stats:
               $ref: '#/components/schemas/NodeStats'
     AutoRebuildEvent:

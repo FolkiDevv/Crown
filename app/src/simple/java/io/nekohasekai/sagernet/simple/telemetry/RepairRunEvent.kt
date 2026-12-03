@@ -134,14 +134,16 @@ object RepairRunEvent {
             json.put("before", (change.before.toLongOrNull()?.let(server) ?: ServerInfo.FOREIGN).ref())
             json.put("after", (change.after.toLongOrNull()?.let(server) ?: ServerInfo.FOREIGN).ref())
         } else {
-            json.put("before", settingValue(change.before)).put("after", settingValue(change.after))
+            json.put("before", settingValue(change.setting, change.before))
+                .put("after", settingValue(change.setting, change.after))
         }
         return json
     }
 
     private val NUMBER = Regex("^-?\\d{1,9}$")
 
-    private fun settingValue(value: String): Any = if (NUMBER.matches(value)) value else TelemetryAddress.json(value)
+    private fun settingValue(setting: String, value: String): Any =
+        if (setting == "MTU" && NUMBER.matches(value)) value else TelemetryAddress.json(value)
 
     /**
      * Queues the run (UI process, «Починка» of the simple interface). Builds it on the telemetry thread: it reads the

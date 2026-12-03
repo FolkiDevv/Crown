@@ -121,8 +121,11 @@ class ConnectionEventsTest {
 
     @Test
     fun autoSwitchBetweenOwnServers() {
-        val json = ConnectionEvents.autoSwitch(own, ServerInfo(true, "Own FI-2"), "r".repeat(150), NodeStats(1, 2, 3, 4, 5))
-        assertEquals(100, json.getString("reason").length)
+        val json = ConnectionEvents.autoSwitch(own, ServerInfo(true, "Own FI-2"), "faster member", NodeStats(1, 2, 3, 4, 5))
+        assertEquals("faster member", json.getString("reason"))
+        // Any other text (a later core could put an error with a URL there) goes only as "other".
+        val odd = ConnectionEvents.autoSwitch(own, ServerInfo(true, "Own FI-2"), "probe Post \"https://dns.example/tok\": eof", null)
+        assertEquals("other", odd.getString("reason"))
         assertJson("""{"avg_ms":1,"min_ms":2,"max_ms":3,"failures":4,"dial_fail":5}""", json.getJSONObject("from_stats"))
     }
 

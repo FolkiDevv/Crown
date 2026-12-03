@@ -95,7 +95,6 @@ object ConnectionEvents {
 
     /** `first_ok_ms` is null when no check succeeded this long after Connected. */
     const val FIRST_OK_WINDOW_MS = 60_000L
-    const val MAX_SWITCH_REASON = 100
     const val MAX_REGIME = 32
 
     /**
@@ -152,15 +151,24 @@ object ConnectionEvents {
     }
 
     /**
-     * The core's selector moved from [from] to [to]. The core's [reason] and the left member's [fromStats] go only when
-     * both members are own servers: the reason may name the failure of either one.
+     * The fixed reasons the pinned core passes to its selector switch (sing-box `protocol/group/autoselector*.go`); any
+     * other text goes as `other`, since a later core could build it from an error with a URL or an address.
+     */
+    val SWITCH_REASONS = setOf(
+        "initial", "pinned by user", "fallback: no qualified member", "fallback: every member is cooling down",
+        "faster member", "best available", "back to a higher priority", "balance rotation", "failover succeeded",
+    )
+
+    /**
+     * The core's selector moved from [from] to [to]. The core's [reason] (one of [SWITCH_REASONS], else `other`) and the
+     * left member's [fromStats] go only when both members are own servers.
      */
     @JvmStatic
     fun autoSwitch(from: ServerInfo, to: ServerInfo, reason: String?, fromStats: NodeStats?): JSONObject {
         val json = JSONObject().put("from", from.ref()).put("to", to.ref())
         if (from.own && to.own) {
             val text = reason?.trim().orEmpty()
-            if (text.isNotEmpty()) json.put("reason", text.take(MAX_SWITCH_REASON))
+            if (text.isNotEmpty()) json.put("reason", if (text in SWITCH_REASONS) text else "other")
         }
         if (from.own && fromStats != null) json.put("from_stats", fromStats.json())
         return json
