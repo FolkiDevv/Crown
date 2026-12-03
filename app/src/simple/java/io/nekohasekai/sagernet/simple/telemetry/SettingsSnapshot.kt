@@ -289,7 +289,8 @@ object SettingsSnapshot {
     @JvmStatic
     fun addressParts(text: String): Pair<String?, String>? {
         var rest = text.trim()
-        if (rest.isEmpty() || rest.any { it == '@' || it.isWhitespace() || it.isISOControl() } ||
+        // Non-ASCII too (before lowercase(): U+212A lowercases to an ASCII 'k').
+        if (rest.isEmpty() || rest.any { it == '@' || it.isWhitespace() || it.isISOControl() || it.code > 127 } ||
             rest.contains("%40", ignoreCase = true)
         ) return null
         var scheme: String? = null

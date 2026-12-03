@@ -142,6 +142,7 @@ class SettingsSnapshotTest {
         assertNull(parts("fe80::1%wlan0"))
         assertEquals("https" to "dns.example", parts("https://dns.example./dns-query"))
         assertNull(parts("https://пример.рф/dns-query"))
+        assertNull(parts("https://\u212Aey.example/dns-query"))
         assertEquals("https" to "xn--e1afmkfd.xn--p1ai", parts("https://xn--e1afmkfd.xn--p1ai/dns-query"))
         // Earlier forms.
         assertNull(parts("socks5://alice:pa#ss@192.0.2.4:1080"))
