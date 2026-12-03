@@ -118,6 +118,9 @@ object RemoteChangeText {
                 // A count, never the names: the operator chose them.
                 out.add(context.getString(R.string.simple_remote_dropped, dropped.length()))
             }
+            if (RemoteChangePlan.strings(record.optJSONArray("unapplied")).any { it.endsWith(":${RemoteChangePlan.NO_APPS}") }) {
+                out.add(context.getString(R.string.simple_remote_no_apps))
+            }
         }
         return out
     }

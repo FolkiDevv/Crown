@@ -1183,7 +1183,7 @@ components:
                 examples: [bad_signature, identity_mismatch, replay, expired, invalid_value, not_remote]
             skipped:
               type: array
-              description: Отброшенные пакеты или действия, пропущенные с причиной `service_off`.
+              description: Отброшенные пакеты, непримененные настройки (`traffic_mode:no_apps`, `split_tunnel:no_apps`) и действия `действие:причина` (`reconnect:service_off`, `send_log:unavailable`).
               items:
                 type: string
                 maxLength: 256

@@ -88,4 +88,53 @@ class RemoteChangePlanTest {
         val wrapper = RemoteChangePlan.wrapperId(TelemetryProtocol.SignedChange("t1", "e30=", "x"))
         assertTrue(wrapper.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")))
     }
+
+    /**
+     * Probe FAIL (telemetry-c7-3): `traffic_mode: apps` with no app chosen stayed «Авто» on the device while the result
+     * said `applied`. Now it is not applied, and the result says so.
+     */
+    @Test
+    fun theAppsModeWithNoAppIsNotAppliedAndSaysSo() {
+        val auto = Lists(RemoteChangePlan.MODE_AUTO, selected = emptyList(), bypass = listOf("org.bank"))
+        val applied = RemoteChangePlan.apply(auto, RemoteSettings(trafficMode = RemoteChangePlan.MODE_APPS), all)
+        assertEquals(auto, applied.lists)
+        assertEquals(listOf("traffic_mode:no_apps"), applied.unapplied)
+        assertEquals(RemoteChangePlan.PARTIALLY_SKIPPED, RemoteChangePlan.status(applied.dropped, emptyMap(), applied.unapplied))
+        assertEquals(listOf("traffic_mode:no_apps"), RemoteChangePlan.skipped(applied.dropped, emptyMap(), applied.unapplied))
+        // With apps chosen it applies as before.
+        val withApps = RemoteChangePlan.apply(smart, RemoteSettings(trafficMode = RemoteChangePlan.MODE_APPS), all)
+        assertEquals(RemoteChangePlan.MODE_APPS, withApps.lists.mode)
+        assertEquals(emptyList<String>(), withApps.unapplied)
+    }
+
+    /** The same for a split tunnel «through the VPN only» whose every package is missing (or an empty list). */
+    @Test
+    fun aSplitThatLeavesNoAppForTheAppsModeKeepsTheListsInEffect() {
+        val gone = RemoteSettings(split = RemoteSplit(enabled = true, bypass = false, packages = listOf("org.gone")))
+        val applied = RemoteChangePlan.apply(smart, gone, installed = { false })
+        assertEquals(smart, applied.lists)
+        assertEquals(listOf("org.gone"), applied.dropped)
+        assertEquals(listOf("split_tunnel:no_apps"), applied.unapplied)
+        assertEquals(listOf("org.gone", "split_tunnel:no_apps"), RemoteChangePlan.skipped(applied.dropped, emptyMap(), applied.unapplied))
+        // From «Только выбранные» with apps: the mode and its list stay.
+        val empty = RemoteSettings(split = RemoteSplit(enabled = null, bypass = null, packages = emptyList()), trafficMode = RemoteChangePlan.MODE_APPS)
+        val fromApps = RemoteChangePlan.apply(apps, empty, all)
+        assertEquals(apps, fromApps.lists)
+        assertEquals(listOf("split_tunnel:no_apps", "traffic_mode:no_apps"), fromApps.unapplied)
+        // Another mode in the same change: the empty list is fine (nothing asks for «Только выбранные»).
+        val other = RemoteChangePlan.apply(apps, RemoteSettings(split = RemoteSplit(null, false, emptyList()), trafficMode = "smart"), all)
+        assertEquals(Lists("smart", emptyList(), listOf("org.bank")), other.lists)
+        assertEquals(emptyList<String>(), other.unapplied)
+    }
+
+    /** Probe minor (telemetry-c7-3): a rejected copy's result never has the event id of the applied result. */
+    @Test
+    fun aRejectedResultNeverHasTheAppliedResultsEventId() {
+        val id = "9b2e4c6a-1d3f-4a5b-8c7d-000000000001"
+        val reasons = listOf(RemoteChangeCheck.BAD_SIGNATURE, RemoteChangeCheck.EXPIRED, RemoteChangeCheck.INVALID_VALUE)
+        val ids = reasons.map { RemoteChangePlan.rejectedEventId(it, id) }
+        assertFalse(RemoteChangePlan.resultEventId(id) in ids)
+        assertEquals(reasons.size, ids.toSet().size)
+        assertTrue(ids.all { it.length == 32 })
+    }
 }

@@ -23,8 +23,11 @@ object RemoteChangePlan {
         RemoteSplit(enabled = lists.bypass.isNotEmpty(), bypass = true, packages = lists.bypass)
     }
 
-    /** The lists after [change]'s `split_tunnel` (first) and `traffic_mode`, and the packages dropped as not installed. */
-    class Applied(val lists: Lists, val dropped: List<String>)
+    /**
+     * The lists after [change]'s `split_tunnel` (first) and `traffic_mode`, the packages dropped as not installed, and
+     * the parts not applied ([unapplied], `key:reason`, e.g. `traffic_mode:no_apps`).
+     */
+    class Applied(val lists: Lists, val dropped: List<String>, val unapplied: List<String> = emptyList())
 
     /**
      * spec «Применение тем же путём, что локальная правка»: the split tunnel's scope is written before the mode. Fields
@@ -32,6 +35,12 @@ object RemoteChangePlan {
      * back to «Авто» (the selected list stays for a later choice). Through the VPN only: the packages become the
      * selected list and the mode «Только выбранные приложения». Bypass: the packages become the bypass list, and
      * «Только выбранные» falls back to «Авто». A `traffic_mode` of the same change is applied after that.
+     *
+     * «Только выбранные приложения» with no app left is never applied (by hand the app refuses it, ModesViewModel; the
+     * applier would fall back to «Авто» while the result said `applied`): the part that asked for it keeps what was in
+     * effect and is reported as `<key>:no_apps` — a `split_tunnel` that empties the list keeps the lists in effect, a
+     * `traffic_mode: apps` keeps the mode. The value is valid by the contract (the backend cannot know the device's
+     * apps), so this is `partially_skipped`, not a rejection.
      */
     @JvmStatic
     fun apply(current: Lists, settings: RemoteSettings, installed: (String) -> Boolean): Applied {
@@ -50,8 +59,19 @@ object RemoteChangePlan {
                 else -> lists.copy(mode = if (lists.mode == MODE_APPS) MODE_AUTO else lists.mode, bypass = packages)
             }
         }
+        val afterSplit = lists
         settings.trafficMode?.let { lists = lists.copy(mode = it) }
-        return Applied(lists, dropped)
+        val unapplied = ArrayList<String>()
+        if (lists.mode == MODE_APPS && lists.selected.isEmpty()) {
+            if (settings.split != null && afterSplit.mode == MODE_APPS && afterSplit.selected.isEmpty()) {
+                lists = current
+                unapplied.add("split_tunnel:$NO_APPS")
+            } else {
+                lists = afterSplit
+            }
+            if (settings.trafficMode == MODE_APPS) unapplied.add("traffic_mode:$NO_APPS")
+        }
+        return Applied(lists, dropped, unapplied)
     }
 
     /**
@@ -127,13 +147,16 @@ object RemoteChangePlan {
      * change (spec: «записывают выбор и дают skipped: service_off»), so it stays `applied`.
      */
     @JvmStatic
-    fun status(dropped: List<String>, results: Map<String, String>): String =
-        if (dropped.isNotEmpty() || results.values.any { it == UNAVAILABLE }) PARTIALLY_SKIPPED else APPLIED
+    fun status(dropped: List<String>, results: Map<String, String>, unapplied: List<String> = emptyList()): String =
+        if (dropped.isNotEmpty() || unapplied.isNotEmpty() || results.values.any { it == UNAVAILABLE }) PARTIALLY_SKIPPED else APPLIED
 
-    /** `skipped` of `remote_change_result`: the dropped packages, then `action:reason` of each action not done. */
+    /**
+     * `skipped` of `remote_change_result`: the dropped packages, the settings not applied (`key:reason`), then
+     * `action:reason` of each action not done.
+     */
     @JvmStatic
-    fun skipped(dropped: List<String>, results: Map<String, String>): List<String> =
-        dropped + RemoteChangeCheck.ACTIONS.mapNotNull { a ->
+    fun skipped(dropped: List<String>, results: Map<String, String>, unapplied: List<String> = emptyList()): List<String> =
+        dropped + unapplied + RemoteChangeCheck.ACTIONS.mapNotNull { a ->
             results[a]?.takeIf { it == SERVICE_OFF || it == UNAVAILABLE }?.let { "$a:$it" }
         }
 
@@ -151,6 +174,14 @@ object RemoteChangePlan {
     @JvmStatic
     fun resultEventId(key: String): String = sha256Hex("crown-remote-change-result\n$key").take(32)
 
+    /**
+     * The event id of a rejected change's result: per reason and change id, never the id of the applied result of the
+     * same (unverified) id ([resultEventId] of the bare id), so a rejected copy cannot hide the real result (probe,
+     * review V3 / R2-1).
+     */
+    @JvmStatic
+    fun rejectedEventId(reason: String, changeId: String): String = resultEventId("rejected:$reason:$changeId")
+
     /** A UUID-shaped `change_id` for a result whose change gave no id (a wrapper that never parsed). */
     @JvmStatic
     fun wrapperId(signed: TelemetryProtocol.SignedChange): String {
@@ -164,4 +195,10 @@ object RemoteChangePlan {
 
     const val MODE_AUTO = "auto"
     const val MODE_APPS = "apps"
+
+    /** Reason of a setting not applied: «Только выбранные приложения» with no app. */
+    const val NO_APPS = "no_apps"
+
+    @JvmStatic
+    fun strings(json: JSONArray?): List<String> = (0 until (json?.length() ?: 0)).map { json!!.getString(it) }
 }

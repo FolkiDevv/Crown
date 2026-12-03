@@ -179,7 +179,7 @@ object RemoteChanges {
             .put("kid", kid)
         verdict.n?.let { fields.put("n", it) }
         // Its own event id: never the id of the result of the accepted change with the same (unverified) id.
-        val event = TelemetryQueue.event(TYPE_RESULT, fields, RemoteChangePlan.resultEventId("rejected:${verdict.reason}:$changeId"))
+        val event = TelemetryQueue.event(TYPE_RESULT, fields, RemoteChangePlan.rejectedEventId(verdict.reason, changeId))
         val now = System.currentTimeMillis()
         TelemetryQueue.withStore { queue ->
             queue.transaction {
@@ -245,22 +245,26 @@ object RemoteChanges {
             diffs.put(JSONObject().put("key", key).put("before", before ?: JSONObject.NULL).put("after", after ?: JSONObject.NULL))
         }
         var dropped: List<String> = emptyList()
+        var unapplied: List<String> = emptyList()
         if (s.split != null || s.trafficMode != null) {
             // As the local path (TrafficModeApplier.apply): the classic per-app list becomes the simple one first.
             TrafficModes.seedFromClassic()
             val current = RemoteChangePlan.Lists(TrafficModes.mode().key, TrafficModes.selectedApps(), TrafficModes.bypassApps())
             val applied = RemoteChangePlan.apply(current, s, installed)
             dropped = applied.dropped
+            unapplied = applied.unapplied
             val after = applied.lists
             if (after.selected != current.selected) TrafficModes.setSelectedApps(after.selected)
             if (after.bypass != current.bypass) TrafficModes.setBypassApps(after.bypass)
             TrafficModes.setFallbackNotice(false)
             TrafficModes.setMode(TrafficMode.of(after.mode))
             TrafficModes.bumpModeRevision()
-            if (s.split != null) {
+            // A part not applied (no app for «Только выбранные») has no before → after row: nothing changed; it is
+            // shown and reported from `unapplied`.
+            if (s.split != null && "split_tunnel:${RemoteChangePlan.NO_APPS}" !in unapplied) {
                 diff("split_tunnel", RemoteChangePlan.splitJson(RemoteChangePlan.split(current)), RemoteChangePlan.splitJson(RemoteChangePlan.split(after)))
             }
-            if (s.trafficMode != null || after.mode != current.mode) diff("traffic_mode", current.mode, after.mode)
+            if (after.mode != current.mode || (s.trafficMode != null && unapplied.isEmpty())) diff("traffic_mode", current.mode, after.mode)
         }
         s.remoteDns?.let { diff("remote_dns", DataStore.remoteDns, it); DataStore.remoteDns = it }
         s.directDns?.let { diff("direct_dns", DataStore.directDns, it); DataStore.directDns = it }
@@ -276,6 +280,7 @@ object RemoteChanges {
             .put("settings", diffs)
             .put("actions", RemoteChangePlan.actionsJson(change.actions))
             .put("dropped", JSONArray(dropped))
+            .put("unapplied", JSONArray(unapplied))
             .put("results", JSONObject())
     }
 
@@ -379,9 +384,10 @@ object RemoteChanges {
                 step("action:${action.action}")
             }
         }
-        val dropped = (0 until (record.optJSONArray("dropped")?.length() ?: 0)).map { record.getJSONArray("dropped").getString(it) }
+        val dropped = RemoteChangePlan.strings(record.optJSONArray("dropped"))
+        val unapplied = RemoteChangePlan.strings(record.optJSONArray("unapplied"))
         val resultMap = results.keys().asSequence().associateWith { results.optString(it) }
-        val status = RemoteChangePlan.status(dropped, resultMap)
+        val status = RemoteChangePlan.status(dropped, resultMap, unapplied)
         record.put("status", status)
         // The result first (fixed id: queued once however often this runs), then the notification and the screens.
         val fields = JSONObject()
@@ -390,7 +396,7 @@ object RemoteChanges {
             .put("kid", record.optString("kid"))
             .put("status", status)
             .put("reasons", JSONArray())
-        val skipped = RemoteChangePlan.skipped(dropped, resultMap)
+        val skipped = RemoteChangePlan.skipped(dropped, resultMap, unapplied)
         if (skipped.isNotEmpty()) fields.put("skipped", JSONArray(skipped.map { it.take(256) }))
         record.optString("log_id").takeIf { it.isNotEmpty() }?.let { fields.put("log_id", it) }
         TelemetryQueue.recordNow(TelemetryQueue.event(TYPE_RESULT, fields, RemoteChangePlan.resultEventId(row.id)))

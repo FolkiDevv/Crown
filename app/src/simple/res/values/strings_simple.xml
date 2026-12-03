@@ -661,4 +661,5 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_remote_status_partially_skipped">Applied in part</string>
     <string name="simple_remote_status_pending">Being applied</string>
     <string name="simple_remote_dropped">Apps not installed, skipped: %1$d</string>
+    <string name="simple_remote_no_apps">«Selected apps only» was not turned on: no app is chosen</string>
 </resources>
