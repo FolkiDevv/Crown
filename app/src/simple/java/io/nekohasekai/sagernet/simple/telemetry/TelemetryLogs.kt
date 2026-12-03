@@ -180,6 +180,13 @@ object TelemetryLogs {
                 Log.i(TelemetryQueue.TAG, "log bundle dropped: $drop")
                 return Step(route, false, "log dropped")
             }
+            if (used != null && used.path == TelemetryPath.DIRECT && TelemetryPath.DIRECT !in TelemetryHttp.plan()) {
+                // Another app's VPN took over (or Crown's went down) during the attempt, as in the packet loop: the
+                // bundle waits for the next attempt, which plans afresh. (A route opened below is checked by open().)
+                TelemetryQueue.withStore { LogBundles.tried(it, pending.id, now) }
+                Log.i(TelemetryQueue.TAG, "direct route no longer allowed: log bundle waits")
+                return Step(used, true, "log: direct no longer allowed")
+            }
             val body = file.readBytes()
             val headers = LogBundle.headers(pending.id, pending.identities)
             var answer: TelemetryProtocol.Answer? = null
