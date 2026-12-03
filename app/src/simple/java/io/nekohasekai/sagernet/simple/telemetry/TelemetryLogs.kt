@@ -1,6 +1,5 @@
 package io.nekohasekai.sagernet.simple.telemetry
 
-import android.os.Build
 import android.util.Log
 import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.Key
@@ -83,15 +82,13 @@ object TelemetryLogs {
                 id = id,
                 identities = identities,
                 reason = reason,
-                t = now,
                 vc = BuildConfig.VERSION_CODE.toLong(),
                 vn = BuildConfig.VERSION_NAME,
                 core = TelemetrySender.coreRef(),
                 process = crash?.let { processOf(it.process) } ?: (TelemetryQueue.process ?: "ui"),
-                sdk = Build.VERSION.SDK_INT,
                 remoteChangeId = remoteChangeId?.takeIf { UUID_FORM.matches(it) },
-                crashId = crash?.id,
-                exception = crash?.exception?.take(256),
+                crashId = crash?.id?.takeIf { it.length <= 64 && it.none(Char::isISOControl) }, // the backend refuses others (400)
+                exception = crash?.exception?.take(256)?.filterNot(Char::isISOControl),
                 markedT = crash?.time,
             )
             val zip = LogBundle.assemble(meta, log, extra) ?: run {

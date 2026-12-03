@@ -29,12 +29,10 @@ class LogMeta(
     @JvmField val id: String,
     @JvmField val identities: List<TelemetryIdentity>,
     @JvmField val reason: LogReason,
-    @JvmField val t: Long,
     @JvmField val vc: Long,
     @JvmField val vn: String,
     @JvmField val core: String,
     @JvmField val process: String,
-    @JvmField val sdk: Int,
     @JvmField val remoteChangeId: String? = null,
     @JvmField val crashId: String? = null,
     @JvmField val exception: String? = null,
@@ -44,12 +42,10 @@ class LogMeta(
         .put("id", id)
         .put("identities", TelemetryProtocol.identitiesJson(identities))
         .put("reason", reason.wire)
-        .put("t", t)
         .put("vc", vc)
         .put("vn", vn)
         .put("core", core)
         .put("process", process)
-        .put("sdk", sdk)
         .apply {
             remoteChangeId?.let { put("remote_change_id", it) }
             crashId?.let { put("crash_id", it) }

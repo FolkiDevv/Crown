@@ -115,7 +115,7 @@ class LogBundlePrivacyTest {
         val meta = LogMeta(
             id = "0b9f6a2e-6d1c-4f3e-9a8b-7c6d5e4f3a2b",
             identities = listOf(TelemetryIdentity("c".repeat(64), "TESTHWID00000009")),
-            reason = LogReason.REPAIR, t = 1_800_000_000_000L, vc = 1, vn = "1.0", core = "abcdef12", process = "ui", sdk = 36,
+            reason = LogReason.REPAIR, vc = 1, vn = "1.0", core = "abcdef12", process = "ui",
         )
         val zip = LogBundle.assemble(
             meta, r.redactText(rawLog),
