@@ -5,8 +5,8 @@ import java.security.SecureRandom
 
 /**
  * One telemetry event before it is queued (spec «Конверт пакета и события»): the envelope fields every event has and
- * the type's own [fields]. The queue assigns `seq`; the sender adds it. The network context of the envelope (`net`) is
- * a field the event builders of C3-C5 add with [fields] until a shared helper exists.
+ * the type's own [fields]. The queue assigns `seq`; the sender adds it. [net] is the network context of the envelope
+ * ([TelemetryQueue.event] reads it; null only until the telemetry thread stamps an event built on the main thread).
  */
 class TelemetryEvent(
     /** Random 128 bits in hex ([newId]), or a hash for events read from the system's exit records (C3). */
@@ -20,7 +20,11 @@ class TelemetryEvent(
     /** versionCode of the app that recorded it. */
     @JvmField val vc: Long,
     @JvmField val fields: JSONObject = JSONObject(),
+    @JvmField val net: NetContext? = null,
 ) {
+
+    /** This event with the network context [context]. */
+    fun withNet(context: NetContext): TelemetryEvent = TelemetryEvent(id, type, process, t, mono, boot, vc, fields, context)
 
     /** The event JSON as it goes into a packet, without `seq`. Envelope keys win over the same keys in [fields]. */
     fun body(): String {
@@ -31,6 +35,7 @@ class TelemetryEvent(
         json.put("mono", mono)
         json.put("boot", boot)
         json.put("process", process)
+        net?.let { json.put("net", it.json()) }
         return json.toString()
     }
 

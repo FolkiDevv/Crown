@@ -17,7 +17,8 @@ import org.json.JSONObject
  * ```
  * ops: `enqueue` (synthetic `debug_probe` events of about `size` bytes, optionally `age_ms` old), `file` (`count` event
  * files, as a crashing process writes them), `move` (move the files into the queue now), `reconcile` (the flag),
- * `trim` (the age limit now), `stats` (counters only). The answer is the broadcast's result data and a
+ * `trim` (the age limit now), `stats` (counters only), `net` (the network context an event gets now), `last` (the body
+ * of the newest queued event). The answer is the broadcast's result data and a
  * `CrownTelemetry` logcat line.
  */
 open class TelemetryProbeReceiver : BroadcastReceiver() {
@@ -60,6 +61,10 @@ open class TelemetryProbeReceiver : BroadcastReceiver() {
             "reconcile" -> "transition ${TelemetrySwitch.reconcileNow("probe")}; ${stats()}"
             "trim" -> "aged out ${TelemetryQueue.withStore { it.trimAge(TelemetryQueue.now()) }}; ${stats()}"
             "stats" -> stats()
+            // The network context an event recorded now gets (read here, on the receiver's thread).
+            "net" -> "net ${TelemetryNet.read().json()}; underlying=${io.nekohasekai.sagernet.SagerNet.underlyingNetwork}"
+            // The newest queued event as it will be sent (its envelope, `net` included).
+            "last" -> "last ${TelemetryQueue.withStore { it.oldest(TelemetryStore.MAX_EVENTS).lastOrNull()?.body }}"
             else -> "unknown op $op"
         }
     }
@@ -67,13 +72,13 @@ open class TelemetryProbeReceiver : BroadcastReceiver() {
     private fun probe(size: Int, ageMs: Long): TelemetryEvent {
         val base = TelemetryQueue.event("debug_probe")
         val event = TelemetryEvent(
-            base.id, base.type, base.process, base.t - ageMs, base.mono - ageMs, base.boot, base.vc, JSONObject(),
+            base.id, base.type, base.process, base.t - ageMs, base.mono - ageMs, base.boot, base.vc, JSONObject(), base.net,
         )
         val pad = (size - event.queued().size - 10).coerceAtLeast(0)
         if (pad == 0) return event
         return TelemetryEvent(
             event.id, event.type, event.process, event.t, event.mono, event.boot, event.vc,
-            JSONObject().put("pad", "x".repeat(pad)),
+            JSONObject().put("pad", "x".repeat(pad)), event.net,
         )
     }
 

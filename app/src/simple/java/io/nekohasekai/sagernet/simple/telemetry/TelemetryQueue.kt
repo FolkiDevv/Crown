@@ -81,12 +81,17 @@ object TelemetryQueue {
         -1
     }
 
-    /** A new event of [type] recorded now by this process, with a random id unless [id] is given. */
+    /**
+     * A new event of [type] recorded now by this process, with a random id unless [id] is given, and the network context
+     * of this moment ([TelemetryNet]). On the main thread the context is left for the telemetry thread to stamp right
+     * before the insert ([recordNow]) or the file ([recordFile]); a build without telemetry reads no network.
+     */
     @JvmStatic
     @JvmOverloads
     fun event(type: String, fields: org.json.JSONObject = org.json.JSONObject(), id: String = TelemetryEvent.newId()): TelemetryEvent {
         val now = now()
-        return TelemetryEvent(id, type, process ?: "ui", now.t, now.mono, now.boot, BuildConfig.VERSION_CODE.toLong(), fields)
+        val net = if (Telemetry.configured && process != null) TelemetryNet.now() else null
+        return TelemetryEvent(id, type, process ?: "ui", now.t, now.mono, now.boot, BuildConfig.VERSION_CODE.toLong(), fields, net)
     }
 
     /**
@@ -112,7 +117,8 @@ object TelemetryQueue {
     fun recordNow(event: TelemetryEvent): TelemetryStore.Insert? {
         if (!writer) return null
         val queued = try {
-            event.queued()
+            // An event built on the main thread gets its network context here, off it.
+            (if (event.net == null) event.withNet(TelemetryNet.read()) else event).queued()
         } catch (e: Throwable) {
             Log.w(TAG, "telemetry event not serialized", e)
             return null
@@ -129,7 +135,9 @@ object TelemetryQueue {
         // UI, :bg and :watch only (not :phoenix, which only restarts the app).
         if (!Telemetry.configured || process == null) return false
         return try {
-            files().write(event.id, event.fileText())
+            // A crash on the main thread reads the network here: the process is going down anyway, and read() never throws.
+            val stamped = if (event.net == null) event.withNet(TelemetryNet.read()) else event
+            files().write(stamped.id, stamped.fileText())
         } catch (e: Throwable) {
             false
         }
