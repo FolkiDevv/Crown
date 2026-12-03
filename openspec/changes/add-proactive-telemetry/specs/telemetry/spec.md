@@ -36,7 +36,7 @@
 - **THEN** запрос подписки несёт `x-hwid`; запросы чужих подписок — нет
 
 ### Requirement: Конверт пакета и события
-Пакет MUST быть JSON с `Content-Encoding: gzip`, не больше 500 событий и не больше 1 МиБ в распакованном виде. Заголовок пакета MUST содержать `schema`, пары идентичности, `vc`, `vn`, версию ядра, `SDK_INT`, производителя и модель, ABI, `sent_t`, `sent_mono`, `boot`. Каждое событие MUST содержать `id`, `seq`, `type`, `t` (настенное время), `mono` (`elapsedRealtime`), `boot` (`Settings.Global.BOOT_COUNT`), `process` (записавший процесс) и сетевой контекст: тип сети `wifi | cellular | ethernet | other | none`, MCC-MNC сети только для `cellular`, при роуминге — ещё MCC-MNC SIM-карты. SSID, IP и название оператора MUST NOT передаваться. `id` MUST быть случайным 128-битным идентификатором, кроме событий из записей системы о завершении процесса, у которых `id` — хэш от (процесс, pid, время смерти по системе). Событие, записанное на одной версии приложения, MUST уходить пакетом с заголовком этой версии.
+Пакет MUST быть JSON с `Content-Encoding: gzip`, не больше 500 событий и не больше 1 МиБ в распакованном виде. Заголовок пакета MUST содержать `schema`, пары идентичности, `vc`, `vn`, версию ядра, `SDK_INT`, производителя и модель, ABI, `sent_t`, `sent_mono`, `boot`. Каждое событие MUST содержать `id`, `seq`, `type`, `t` (настенное время), `mono` (`elapsedRealtime`), `boot` (`Settings.Global.BOOT_COUNT`), `process` (записавший процесс) и сетевой контекст: тип сети `wifi | cellular | ethernet | other | none`, MCC-MNC сети только для `cellular`, при роуминге — ещё MCC-MNC SIM-карты. SSID, IP и название оператора MUST NOT передаваться. `id` MUST быть случайным 128-битным идентификатором, кроме событий из записей системы о завершении процесса, у которых `id` — хэш от (процесс, pid, время старта процесса из `setProcessStateSummary`; без неё — самое раннее время смерти среди записей того же процесса и pid за 10 минут): две записи системы об одной смерти дают один `id`. Событие, записанное на одной версии приложения, MUST уходить пакетом с заголовком этой версии.
 
 #### Scenario: Событие пережило обновление
 - **GIVEN** в очереди события, записанные на версии N, а приложение обновилось до N+1
@@ -58,12 +58,16 @@
 Клиент MUST отправлять события `crash` (поле `kind`: `java | native | go_panic | go_fatal | anr`), `process_death`, `service_restore` и `data_unavailable` в обоих интерфейсах. У `crash` и `process_death` MUST быть поля `exit_process` (`ui | bg | watch`, умерший процесс), `exit_t`, `vc` и `core` (версии в момент смерти), `uptime_s`, `abi`. Кадров в событии MUST быть не больше 30, причин Java (`causes`) — не больше 3, по 10 кадров каждая. Тексты сообщений исключений, прочие потоки и горутины, сырой tombstone, дамп ANR и logcat MUST NOT попадать в событие: они уходят только в Пакете журнала. `process_death` MUST отправляться только для `:bg` и `:watch` при importance не ниже perceptible и MUST NOT отправляться для `USER_REQUESTED`, `USER_STOPPED`, `PACKAGE_UPDATED`, `PACKAGE_STATE_CHANGE`, `PERMISSION_CHANGE`, `EXIT_SELF` с кодом 0 и для системного `REASON_CRASH`. На API 30+ клиент MUST читать причины из `ApplicationExitInfo` и разбирать tombstone (API 31+) на устройстве, отдавая наружу только поля события; на API 24–29 — Java-падения своим обработчиком и строки `Go`/`libc` умершего `:bg` из logcat по его pid. Ядро для этого MUST NOT меняться.
 
 #### Scenario: Паника Go в `:bg` на Android 12+
-- **WHEN** `:bg` завершился с `CRASH_NATIVE`, а в tombstone единственный кадр `runtime.raise` в `libthrone.so`
+- **WHEN** `:bg` завершился с `CRASH_NATIVE` по SIGABRT без abort message, а в tombstone единственный кадр в `libthrone.so` (это `runtime.raise`; имени функции на устройстве нет)
 - **THEN** следующий старт UI или `:bg` ставит `crash` с `kind: go_panic`, строкой `panic`, для `runtime error` — `fault_rel_pc` и `build_id`; строки `Go` умершего pid дописываются в `core.log` с пометкой «прошлый `:bg` (pid N) умер»
 
 #### Scenario: Одну запись системы прочли оба процесса
 - **WHEN** UI и `:bg` при старте прочли одну и ту же запись `ApplicationExitInfo`
 - **THEN** в очереди одно событие: у обоих один и тот же `id`
+
+#### Scenario: Процесс завершил себя сам
+- **WHEN** процесс завершил себя сам после Java-падения или в `DataGate` и система записала это как `SIGNALED`
+- **THEN** `process_death` не ставится: процесс отметил своё завершение в `setProcessStateSummary`
 
 #### Scenario: Убийство UI-процесса в фоне
 - **WHEN** система убила процесс UI в фоне
@@ -74,7 +78,7 @@
 - **THEN** событие `crash` несёт класс исключения и кадры, но не сообщение; сообщение остаётся в `core.log`
 
 ### Requirement: Запись падения без базы данных
-Процесс, который падает (Java-падение) или не открыл базу (`data_unavailable`), MUST записать готовое событие файлом в отдельную папку без обращения к БД; файлов в папке MUST быть не больше 10. Следующий старт UI или `:bg` MUST переносить эти файлы в очередь. Каждый процесс MUST вызывать `setProcessStateSummary` при старте и при смене состояния VPN (versionCode, короткий `THRONE_CORE_REF`, состояние VPN); `:bg` MUST при старте писать в файл свой pid и versionCode. Маркер `CrashReport` MUST хранить `id` события `crash`.
+Процесс, который падает (Java-падение) или не открыл базу (`data_unavailable` — `DataGate` и в UI, и в `:bg`), MUST записать готовое событие файлом в отдельную папку без обращения к БД; файлов в папке MUST быть не больше 10. Следующий старт UI или `:bg` MUST переносить эти файлы в очередь. Каждый процесс MUST вызывать `setProcessStateSummary` при старте и при смене состояния VPN (versionCode, короткий `THRONE_CORE_REF`, состояние VPN, время старта, отметка своего завершения); `:bg` MUST при старте писать в файл свой pid и versionCode, сохраняя в нём ещё не прочитанные прошлые `:bg`. Маркер `CrashReport` MUST хранить `id` события `crash`.
 
 #### Scenario: Падение из-за испорченной базы
 - **WHEN** процесс не смог открыть `sager_net.db`
@@ -86,7 +90,7 @@
 - **THEN** у события `vc` версии N из `setProcessStateSummary`
 
 ### Requirement: Восстановление сервиса
-На каждое решение `ServiceRestore` клиент MUST ставить событие `service_restore` с `trigger` (`system_restart | watchdog | periodic_check | bg_start_check`), `outcome` (`restarting | gave_up | lost | consent_missing`), `restores` (номер в 10-минутном окне) и `unconnected`. `connect_attempt` восстановленного подключения MUST нести `restore: true`. Отдельного события «процесс умер неизвестно почему» MUST NOT быть.
+На каждое решение `ServiceRestore` клиент MUST ставить событие `service_restore` с `trigger` (`system_restart | watchdog | periodic_check | bg_start_check`), `outcome` (`restarting | gave_up | lost | consent_missing`), `restores` (номер в 10-минутном окне) и `unconnected`; решение `:watch` MUST записываться файлом события, как падение, без очереди (`process: watch`). `connect_attempt` восстановленного подключения MUST нести `restore: true`. Отдельного события «процесс умер неизвестно почему» MUST NOT быть.
 
 #### Scenario: Сервис восстановлен после гибели `:bg`
 - **WHEN** `:bg` умер при включённом VPN и сторож его поднял

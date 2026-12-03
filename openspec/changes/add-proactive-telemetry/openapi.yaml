@@ -494,7 +494,7 @@ components:
       properties:
         id:
           type: string
-          description: Случайный 128-битный идентификатор (UUID); у событий из записей системы о завершении процесса — хэш (процесс, pid, время смерти) того же размера.
+          description: Случайный 128-битный идентификатор (UUID); у событий из записей системы о завершении процесса — хэш (процесс, pid, время старта процесса; без него — время смерти) того же размера; две записи об одной смерти дают один id.
           pattern: '^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$'
         seq:
           type: integer
@@ -513,7 +513,7 @@ components:
         process:
           type: string
           enum: [ui, bg, watch]
-          description: Записавший процесс; `watch` — только у событий из файлов падений.
+          description: Записавший процесс; `watch` — только у событий из файлов (падения и `service_restore` решения `:watch`).
         net:
           $ref: '#/components/schemas/NetContext'
     Event:
@@ -734,7 +734,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/EventCommon'
         - type: object
-          description: База не открылась (`DataGate.onUncaught`); пишется файлом без БД.
+          description: База не открылась (`DataGate` в UI или в `:bg`); пишется файлом без БД.
           required: [type]
           properties:
             type:

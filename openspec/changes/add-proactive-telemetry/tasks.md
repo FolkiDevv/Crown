@@ -68,11 +68,11 @@
 
 ## 9. C3. События стабильности
 
-- [ ] 9.1 `CrashHandler`: файл события `crash` (`java`, кадры ≤ 30, `causes` ≤ 3, `thread`-категория, без сообщения) и `id` в маркере `CrashReport`; `DataGate.onUncaught` → `data_unavailable` файлом.
-- [ ] 9.2 `setProcessStateSummary` во всех процессах; файл `:bg` с pid и versionCode.
-- [ ] 9.3 Чтение `ApplicationExitInfo` при старте UI и `:bg` (хэш-`id`, отметка «прочитано до»), фильтр причин и importance, `process_death` только для `:bg`/`:watch`; узкий парсер tombstone; распознавание `go_panic`/`go_fatal`/`native`/`anr`; на API 24–29 — строки `Go`/`libc` из logcat по pid; строки прошлого `:bg` в `core.log`; маркер `CrashReport` после `crash` `:bg` при включённом VPN.
-- [ ] 9.4 `service_restore` на каждое решение `ServiceRestore`.
-- [ ] 9.5 Unit-тесты: парсер на эталонных tombstone (паника Go, SIGSEGV, ANR), фильтр причин, хэш-`id`, классификация Go.
+- [x] 9.1 `CrashHandler`: файл события `crash` (`java`, кадры ≤ 30, `causes` ≤ 3, `thread`-категория, без сообщения) и `id` в маркере `CrashReport`; `DataGate.onUncaught` → `data_unavailable` файлом.
+- [x] 9.2 `setProcessStateSummary` во всех процессах; файл `:bg` с pid и versionCode.
+- [x] 9.3 Чтение `ApplicationExitInfo` при старте UI и `:bg` (хэш-`id`, отметка «прочитано до»), фильтр причин и importance, `process_death` только для `:bg`/`:watch`; узкий парсер tombstone; распознавание `go_panic`/`go_fatal`/`native`/`anr`; на API 24–29 — строки `Go`/`libc` из logcat по pid; строки прошлого `:bg` в `core.log`; маркер `CrashReport` после `crash` `:bg` при включённом VPN.
+- [x] 9.4 `service_restore` на каждое решение `ServiceRestore`.
+- [x] 9.5 Unit-тесты: парсер на эталонных tombstone (паника Go, SIGSEGV, ANR), фильтр причин, хэш-`id`, классификация Go.
 - [ ] 9.6 Проверка: CI `build` зелёный. Эмулятор: `kill -SEGV` и паника Go в `:bg` → `crash` нужного `kind` с `vc` и `build_id`, одно событие при чтении из UI и `:bg`; Java-падение UI → событие без сообщения; `service_restore` после гибели `:bg`. Доказательства — выгрузка очереди.
 
 ## 10. C4. Подключение, «Авто», задержки, «Починка», подписки
