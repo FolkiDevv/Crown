@@ -141,7 +141,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
     /** The profile [connect] selects when the selected one is gone; 0 = keep the selection. */
     private var fallbackProfile = 0L
 
-    /** The delay the last check of the running connection measured (through the auto-selector's pick, if any). */
+    /**
+     * The delay shown while connected: after a check of the running connection passed, the server (the auto-selector's
+     * pick, if any) measured as the server list measures it ([WarmUrlTest]), or that check's own number for a server
+     * not measured that way; null when the measurement failed.
+     */
     private var liveLatency: Int? = null
 
     /**
@@ -540,9 +544,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
                 when {
                     result == null -> Unit
                     result > 0 -> {
+                        val recovered = urlTestFailures > 0
                         urlTestFailures = 0
                         serverProblemHidden = false
-                        liveLatency = result
+                        // The banner goes now, not after the measurement below.
+                        if (recovered) publish()
+                        // The check above times one cold request with every handshake: it decides whether the
+                        // connection works, the number shown is the warm one.
+                        val warm = withContext(Dispatchers.IO) {
+                            try {
+                                service?.urlTestWarm()
+                            } catch (e: Exception) {
+                                Logs.d("simple home: warm url test failed: ${e.message}")
+                                null
+                            }
+                        }
+                        if (!isActive || serviceState != BaseService.State.Connected) break
+                        // 0: not measured that way (a tunnel endpoint, a full config, a profile the test build
+                        // skips), shown as the check above measured it.
+                        liveLatency = if (warm == 0) result else warm?.takeIf { it > 0 }
                     }
 
                     // -2: failed through an OpenVPN/OpenConnect exit whose tunnel is up; says nothing either way
