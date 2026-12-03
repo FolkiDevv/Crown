@@ -275,7 +275,7 @@ object SettingsSnapshot {
     private val SERVER = Regex("^([a-zA-Z][a-zA-Z0-9+.-]{0,15}://)?(\\[[0-9a-fA-F:.]+]|[A-Za-z0-9.-]+)(:\\d{1,5})?(/[^@]*)?$")
     private val PLAIN_IP = Regex("^(\\d{1,3}(\\.\\d{1,3}){3}|\\[[0-9a-fA-F:.]+])(:\\d{1,5})?$")
 
-    private fun mayHoldComma(server: String) = server.substringAfter("://").any { it == '/' || it == '?' || it == '#' || it == '\' }
+    private fun mayHoldComma(server: String) = server.substringAfter("://").any { it == '/' || it == '?' || it == '#' || it == '\\' }
 
     /** Own JSON longer than this is not parsed (only `set` and `large` are shown). */
     const val MAX_JSON_CHARS = 64 * 1024

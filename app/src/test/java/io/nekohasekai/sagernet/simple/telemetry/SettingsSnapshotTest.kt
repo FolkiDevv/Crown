@@ -155,7 +155,7 @@ class SettingsSnapshotTest {
         assertEquals("""{"set":true}""", dns("https://u,s,er:pw@dns.example"))
         // %40 is an '@' too; a backslash ends the authority like a path does.
         assertEquals("""{"set":true}""", dns("https://user%40org:1234,secret.pass"))
-        assertEquals("""{"host":"dns.example.org","scheme":"https"}""", dns("https://dns.example.org\path,secret.token"))
+        assertEquals("""{"host":"dns.example.org","scheme":"https"}""", dns("https://dns.example.org\\path,secret.token"))
     }
 
     @Test
