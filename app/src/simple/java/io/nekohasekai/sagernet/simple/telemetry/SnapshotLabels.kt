@@ -344,6 +344,8 @@ object SnapshotLabels {
         RegimeStore.KEY_REGIME to skip("the network regime, sent by `regime_change`"),
         RegimeStore.KEY_NETWORK_SINCE to skip(STATE),
         AutoRecheck.KEY_LAST_AT to skip(TIME),
+        // Upstream's restore writes it (BackupRestore's private REMEMBER_ID): the selected profile of a backup.
+        "remember_id" to skip("an id"),
     )
 
     /** Key families Crown code keeps per group (`SubscriptionState`). */

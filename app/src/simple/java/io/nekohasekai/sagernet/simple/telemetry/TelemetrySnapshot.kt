@@ -118,34 +118,45 @@ object TelemetrySnapshot {
         val globalRoute = rows[SETTING_ROUTE.key]?.let(SETTING_ROUTE::decode) ?: SETTING_ROUTE.default
         val routeId = listOf(groupRoute, globalRoute).firstOrNull { RouteManager.isUsable(it) }
         val route = routeId?.let { RouteManager.get(it) }
-        val managedRoutes = setOf(long(TrafficModes.KEY_MANAGED_SMART_ROUTE), long(TrafficModes.KEY_MANAGED_WHITELIST_ROUTE))
+        val source = route?.let {
+            routeSource(it, long(TrafficModes.KEY_MANAGED_SMART_ROUTE), long(TrafficModes.KEY_MANAGED_WHITELIST_ROUTE), byId)
+        }
         val catalog by lazy { RouteManager.catalog() }
 
         return SettingsSnapshot.Input(
             rows = rows,
             groups = ownGroups,
             route = route,
-            routeSource = route?.let { routeSource(it, managedRoutes, byId) },
+            routeSource = source?.first,
             builtinRuleSet = { name -> !RuleSets.isUrl(name) && catalog.urlOf(name) != null },
             selected = selected,
             advanced = advancedMode(),
+            routeName = source?.second,
         )
     }
 
     private val SETTING_ROUTE = io.nekohasekai.sagernet.database.SettingsRegistry.CURRENT_ROUTE_ID
 
-    private fun routeSource(profile: RouteProfile, managed: Set<Long>, groups: Map<Long, ProxyGroup>): String {
+    /**
+     * The source of [profile] and the name sent for it. A built-in route sends a fixed token, never its stored name: a
+     * managed id restored from a crafted backup can point at a user's route, which then shows only the token.
+     */
+    private fun routeSource(profile: RouteProfile, smartId: Long, whitelistId: Long, groups: Map<Long, ProxyGroup>): Pair<String, String?> {
         val domains = Telemetry.config.domains
         return when {
-            // A managed id restored from a backup must not make a profile of another origin "builtin".
-            profile.id in managed && !profile.is_raw && !profile.is_remote && profile.source_gid <= 0 -> "builtin"
-            profile.is_raw -> "raw"
+            // «Умный» is the remote «Bypass Russia» profile (TrafficModes.ensureSmartRoute).
+            profile.id == smartId && !profile.is_raw && profile.is_remote && profile.remote_url == TrafficModes.SMART_ROUTE_URL ->
+                "builtin" to "smart"
+            // «Белые списки» is a local profile (TrafficModes.ensureWhitelistRoute).
+            profile.id == whitelistId && !profile.is_raw && !profile.is_remote && profile.source_gid <= 0 -> "builtin" to "whitelist"
+            profile.is_raw -> "raw" to null
             profile.source_gid > 0 -> {
                 val group = groups[profile.source_gid]
-                if (group != null && group.isSubscription && OwnSubscriptions.isOwn(group.url, domains)) "own" else "foreign"
+                if (group != null && group.isSubscription && OwnSubscriptions.isOwn(group.url, domains)) "own" to profile.name
+                else "foreign" to null
             }
-            profile.is_remote -> if (OwnSubscriptions.isOwn(profile.remote_url, domains)) "own" else "remote"
-            else -> "user"
+            profile.is_remote -> if (OwnSubscriptions.isOwn(profile.remote_url, domains)) "own" to profile.name else "remote" to null
+            else -> "user" to null
         }
     }
 
@@ -153,11 +164,20 @@ object TelemetrySnapshot {
 
     /**
      * The advanced mode (SharedPreferences [SimpleUi.PREFS], written by the UI only) read from its file, so `:bg`, which
-     * has no fresh copy in memory, sees what the UI sees: false without a file, null when it cannot be read.
+     * has no fresh copy in memory, sees what the UI sees: false without a file, null when it cannot be read. While
+     * SharedPreferences rewrites the file, the last whole copy is its `.bak` (read first, as SharedPreferencesImpl does).
      */
     private fun advancedMode(): Boolean? = try {
         val file = File(SagerNet.application.applicationInfo.dataDir, "shared_prefs/${SimpleUi.PREFS}.xml")
-        if (!file.isFile) false else ADVANCED.find(file.readText())?.groupValues?.get(1)?.toBoolean() ?: false
+        val backup = File(file.path + ".bak")
+        val source = if (backup.isFile) backup else file
+        if (!source.isFile) {
+            false
+        } else {
+            val text = source.readText()
+            // Half written: unknown, not "off".
+            if ("</map>" !in text) null else ADVANCED.find(text)?.groupValues?.get(1)?.toBoolean() ?: false
+        }
     } catch (e: Exception) {
         null
     }

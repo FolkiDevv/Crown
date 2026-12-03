@@ -70,6 +70,8 @@ object SettingsSnapshot {
         @JvmField val selected: Selected?,
         /** The advanced mode of the simple settings; null when unknown. */
         @JvmField val advanced: Boolean?,
+        /** The route name sent: a fixed token (`smart`, `whitelist`) of a built-in one, the name of an own one; else null. */
+        @JvmField val routeName: String? = null,
     )
 
     /** The snapshot content and its hash; null fields never happen: [build] never throws on odd stored values. */
@@ -102,7 +104,7 @@ object SettingsSnapshot {
         content.put("split_tunnel", splitTunnel(input.rows))
         content.put("groups", JSONArray().also { array -> input.groups.sortedBy { it.sub }.forEach { array.put(group(it)) } })
         val route = input.route
-        if (route != null && input.routeSource != null) content.put("route", route(route, input.routeSource, input.builtinRuleSet))
+        if (route != null && input.routeSource != null) content.put("route", route(route, input.routeSource, input.builtinRuleSet, input.routeName))
         when (val selected = input.selected) {
             is Selected.Own -> {
                 content.put("selected_kind", "own")
@@ -180,7 +182,7 @@ object SettingsSnapshot {
         val mask = rule.mask ?: return JSONObject().put("set", isSet(value))
         if (mask == SnapshotMask.SECRET) return JSONObject().put("set", isSet(value))
         // Defaults and built-in variants go as they are: they say nothing about the person.
-        if (value == default || value is String && value in rule.builtin) return json(value)
+        if (value == default || value is String && value in rule.builtin) return constant(value)
         return when (mask) {
             SnapshotMask.ADDRESS -> address(value as? String ?: "", list = false)
             SnapshotMask.DNS -> address(value as? String ?: "", list = true)
@@ -217,6 +219,14 @@ object SettingsSnapshot {
         else -> value.toString().takeIf { it.length <= MAX_TEXT } ?: JSONObject().put("set", true)
     }
 
+    /** A default or a built-in variant: a constant of the code, sent whole (no [MAX_TEXT] cut). */
+    private fun constant(value: Any?): Any = when (value) {
+        null -> JSONObject.NULL
+        is Collection<*> -> JSONArray(value.map { it?.toString() })
+        is Boolean, is Int, is Long -> value
+        else -> value.toString()
+    }
+
     /** The longest sent text and the most entries of a sent list. */
     const val MAX_TEXT = 64
     const val MAX_LIST = 32
@@ -227,8 +237,7 @@ object SettingsSnapshot {
 
     /**
      * Only the scheme and host of [text]: never the user, password, port, path, query or fragment; `{"set": true}`
-     * when no host can be told apart. A DNS [list] may name several servers separated by commas: a piece starts a new
-     * server only with a scheme, as an IP literal or as `localhost`, so a comma inside a URL never cuts it.
+     * when no host can be told apart. A DNS [list] may name several servers separated by commas ([dnsServers]).
      */
     @JvmStatic
     fun address(text: String, list: Boolean): Any {
@@ -240,21 +249,33 @@ object SettingsSnapshot {
         return if (shown.size == 1) shown[0] else JSONArray(shown)
     }
 
+    /**
+     * The servers of a DNS list. The core splits on every comma (DnsServers.splitDnsAddresses), and so does this for a
+     * piece that is a whole server by itself ([SERVER]: no user info, a numeric port). A piece that is not (a password
+     * or a query cut at its comma) is glued back; after a URL with a path, query, fragment or user info, also a bare
+     * host name, unless it is a plain IP address or `local`/`localhost`. So a comma inside a URL never shows a fragment
+     * of it as a host.
+     */
     private fun dnsServers(text: String): List<String> {
         val servers = ArrayList<String>()
         for (piece in text.split(',')) {
             val trimmed = piece.trim()
-            val starts = "://" in trimmed || trimmed == "localhost" || isIpLiteral(trimmed)
-            if (servers.isEmpty() || starts) servers.add(trimmed) else servers[servers.size - 1] += ",$piece"
+            val last = servers.lastOrNull()
+            val starts = last == null || SERVER.matches(trimmed) && (!mayHoldComma(last) || "://" in trimmed ||
+                PLAIN_IP.matches(trimmed) || trimmed.equals("local", true) || trimmed.equals("localhost", true))
+            if (starts) servers.add(trimmed) else servers[servers.size - 1] = "$last,$piece"
         }
         return servers.filter { it.isNotEmpty() }
     }
 
-    private fun isIpLiteral(text: String): Boolean =
-        Hosts.parseIpv4(text) != null || ':' in text && Hosts.parseIpv6(text.removePrefix("[").removeSuffix("]")) != null
+    private val SERVER = Regex("^([a-zA-Z][a-zA-Z0-9+.-]{0,15}://)?(\\[[0-9a-fA-F:.]+]|[A-Za-z0-9.-]+)(:\\d{1,5})?(/[^@]*)?$")
+    private val PLAIN_IP = Regex("^(\\d{1,3}(\\.\\d{1,3}){3}|\\[[0-9a-fA-F:.]+])(:\\d{1,5})?$")
+
+    private fun mayHoldComma(server: String) = server.substringAfter("://").any { it == '/' || it == '?' || it == '#' || it == '@' }
 
     private val SCHEME = Regex("^[a-z][a-z0-9+.-]{0,15}$")
     private val HOST = Regex("^[a-z0-9._%:-]{1,253}$")
+    private val PORT_PART = Regex("^(:\\d{1,5})?$")
 
     /** (scheme or null, host) of one address, or null when it has no recognisable host. */
     @JvmStatic
@@ -268,10 +289,20 @@ object SettingsSnapshot {
         }
         val end = rest.indexOfFirst { it == '/' || it == '?' || it == '#' || it == '\\' }
         var authority = if (end >= 0) rest.substring(0, end) else rest
+        // An '@' past the cut: a password with '/', '?' or '#' in it; what comes before is the user name, not a host.
+        if ('@' !in authority && rest.indexOf('@') > end && end >= 0) return null
         authority = authority.substring(authority.lastIndexOf('@') + 1)
         val host = when {
-            authority.startsWith("[") -> authority.substring(1, authority.indexOf(']').takeIf { it > 0 } ?: return null)
-            authority.count { it == ':' } == 1 -> authority.substringBefore(':')
+            authority.startsWith("[") -> {
+                val close = authority.indexOf(']').takeIf { it > 0 } ?: return null
+                if (!PORT_PART.matches(authority.substring(close + 1))) return null
+                authority.substring(1, close)
+            }
+            // "host:port"; "user:password" without its '@' (cut off above) has no numeric port.
+            authority.count { it == ':' } == 1 -> {
+                if (!PORT_PART.matches(":" + authority.substringAfter(':'))) return null
+                authority.substringBefore(':')
+            }
             else -> authority
         }.lowercase().removeSuffix(".")
         if (!HOST.matches(host)) return null
@@ -283,7 +314,9 @@ object SettingsSnapshot {
     /** Own JSON longer than this is not parsed (only `set` and `large` are shown). */
     const val MAX_JSON_CHARS = 64 * 1024
 
-    /** The user's own JSON: whether it is set, and its top-level keys (sorted, at most [MAX_JSON_KEYS]). */
+    private val JSON_KEY = Regex("^[a-z][a-z0-9_]{0,31}$")
+
+    /** The user's own JSON: whether it is set, and its snake_case top-level keys (sorted, at most [MAX_JSON_KEYS]). */
     @JvmStatic
     fun ownJson(text: String): JSONObject {
         val out = JSONObject().put("set", text.isNotBlank())
@@ -293,9 +326,14 @@ object SettingsSnapshot {
             JSONObject(text)
         } catch (e: Exception) {
             return out.put("valid", false)
+        } catch (e: StackOverflowError) {
+            return out.put("valid", false)
         }
-        val keys = parsed.keys().asSequence().map { it.take(MAX_KEY_CHARS) }.toSortedSet().take(MAX_JSON_KEYS)
-        return out.put("keys", JSONArray(keys))
+        // sing-box keys are snake_case words; anything else (free text a key can carry) is only counted.
+        val (named, other) = parsed.keys().asSequence().toList().partition { JSON_KEY.matches(it) }
+        out.put("keys", JSONArray(named.toSortedSet().take(MAX_JSON_KEYS)))
+        if (other.isNotEmpty()) out.put("keys_other", other.size)
+        return out
     }
 
     // ------------------------------------------------------------------------------------------------ sections
@@ -393,9 +431,9 @@ object SettingsSnapshot {
         else -> "server"
     }
 
-    /** The routing profile by [source]: counts and built-in rule-set names only; the name only of a built-in or own one. */
+    /** The routing profile by [source]: counts and built-in rule-set names only, and [name] when given. */
     @JvmStatic
-    fun route(profile: RouteProfile, source: String, builtinRuleSet: (String) -> Boolean): JSONObject {
+    fun route(profile: RouteProfile, source: String, builtinRuleSet: (String) -> Boolean, name: String? = null): JSONObject {
         val types = JSONObject()
         val matchers = JSONObject()
         val actions = JSONObject()
@@ -435,7 +473,7 @@ object SettingsSnapshot {
             .put("default_outbound", outboundName(profile.default_outbound_id))
             .put("custom_dns", profile.custom_dns)
             .put("auto_update", profile.auto_update)
-        if (source == "builtin" || source == "own") out.put("name", profile.name.take(200))
+        if (name != null) out.put("name", name.take(200))
         return out
     }
 

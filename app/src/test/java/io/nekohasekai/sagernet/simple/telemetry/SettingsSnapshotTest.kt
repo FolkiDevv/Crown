@@ -115,6 +115,41 @@ class SettingsSnapshotTest {
     }
 
     @Test
+    fun aPasswordWithASlashHashOrQuestionMarkNeverGivesTheUser() {
+        assertNull(SettingsSnapshot.addressParts("socks5://alice:pa#ss@192.0.2.4:1080"))
+        assertNull(SettingsSnapshot.addressParts("https://bob:p/w@dns.example/dns-query"))
+        assertNull(SettingsSnapshot.addressParts("https://tok?en@dns.example"))
+        assertNull(SettingsSnapshot.addressParts("alice:pa#ss@dns.example"))
+        assertNull(SettingsSnapshot.addressParts("https://alice:pa"))
+        assertNull(SettingsSnapshot.addressParts("https://[2001:db8::1]x"))
+        assertEquals("https" to "2001:db8::1", SettingsSnapshot.addressParts("https://u:p@[2001:db8::1]:8443/q"))
+        assertEquals("https" to "dns.example", SettingsSnapshot.addressParts("https://al%40ice:p%23ss@dns.example/q"))
+        assertEquals("https" to "dns.example", SettingsSnapshot.addressParts("https://al ice:pa ss@dns.example/q"))
+        assertEquals(null to "dns.example", SettingsSnapshot.addressParts("alice@dns.example"))
+        val built = build(input(mapOf(SettingsRegistry.REMOTE_DNS.key to "https://carol:se#cret@dns.example.org/dns-query")))
+        assertEquals("""{"set":true}""", SettingsSnapshot.canonical(built.content.getJSONObject("settings").get(SettingsRegistry.REMOTE_DNS.key)))
+        assertAbsent(built.canonical, "carol", "se#cret")
+    }
+
+    @Test
+    fun dnsListsSplitLikeTheCore() {
+        fun dns(text: String) = SettingsSnapshot.canonical(SettingsSnapshot.address(text, list = true))
+        assertEquals("""[{"host":"dns.google"},{"host":"one.one.one.one"}]""", dns("dns.google, one.one.one.one"))
+        assertEquals("""[{"host":"1.1.1.1"},{"host":"8.8.8.8"}]""", dns("1.1.1.1:53, 8.8.8.8:53"))
+        assertEquals("""[{"host":"1.1.1.1","scheme":"tls"},{"host":"8.8.8.8"}]""", dns("tls://1.1.1.1, 8.8.8.8:53"))
+        assertEquals("""[{"host":"1.1.1.1"},{"host":"local"}]""", dns("1.1.1.1, local"))
+        // A number after a URL path is part of it, not a host.
+        assertEquals("""{"host":"dns.example","scheme":"https"}""", dns("https://dns.example/q/1,42"))
+    }
+
+    @Test
+    fun aLongDefaultGoesWhole() {
+        val settings = build(input()).content.getJSONObject("settings")
+        assertEquals(SettingsRegistry.XRAY_GEOIP_URL.default, settings.getString(SettingsRegistry.XRAY_GEOIP_URL.key))
+        assertTrue(SettingsRegistry.XRAY_GEOIP_URL.default.length > SettingsSnapshot.MAX_TEXT)
+    }
+
+    @Test
     fun textWithColonsIsNotAHost() {
         assertNull(SettingsSnapshot.addressParts("socks:user:pass"))
         assertNull(SettingsSnapshot.addressParts("urn:secret:token"))
@@ -301,12 +336,17 @@ class SettingsSnapshotTest {
     @Test
     fun aHugeOwnJsonIsBounded() {
         val json = JSONObject()
-        for (i in 1..400) json.put("${i}_${"k".repeat(100)}", "203.0.113.$i")
+        for (i in 1..400) json.put("key_$i", "203.0.113.$i")
+        // Free text as a key is only counted.
+        json.put("198.51.100.7 MyHomeBox", 1).put("Servers", 2)
         val built = build(input(mapOf(SettingsRegistry.DNS_OBJECT.key to json.toString())))
         val shown = built.content.getJSONObject("settings").getJSONObject(SettingsRegistry.DNS_OBJECT.key)
         assertEquals(SettingsSnapshot.MAX_JSON_KEYS, shown.getJSONArray("keys").length())
-        assertTrue(shown.getJSONArray("keys").getString(0).length <= SettingsSnapshot.MAX_KEY_CHARS)
-        assertAbsent(built.canonical, "203.0.113")
+        assertEquals(2, shown.getInt("keys_other"))
+        assertAbsent(built.canonical, "203.0.113", "198.51.100.7", "MyHomeBox")
+        // Nested deeper than the parser can go: not valid, never a crash that stops every snapshot.
+        val deep = "{\"a\":" + "[".repeat(60_000) + "]".repeat(60_000) + "}"
+        assertEquals("""{"set":true,"valid":false}""", SettingsSnapshot.canonical(SettingsSnapshot.ownJson(deep)))
         // Larger than 64 KiB of text: not even parsed.
         val huge = "{\"servers\":\"" + "x".repeat(SettingsSnapshot.MAX_JSON_CHARS) + "\"}"
         assertEquals("""{"large":true,"set":true}""", SettingsSnapshot.canonical(SettingsSnapshot.ownJson(huge)))
