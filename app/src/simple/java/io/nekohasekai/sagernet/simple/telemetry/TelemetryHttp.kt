@@ -7,6 +7,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.newHttpClient
 import io.nekohasekai.sagernet.ktx.serviceConnected
 import io.nekohasekai.sagernet.simple.regime.BoundNetwork
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -77,7 +78,10 @@ object TelemetryHttp {
         .followRedirects(false)
         .followSslRedirects(false)
 
-    /** A route opened for one attempt; [close] it at the end. */
+    /**
+     * A route opened for one attempt; [close] it at the end. Its client has a connection pool of its own, emptied on
+     * [close] ([forAttempt]; DIRECT: BoundNetwork's client).
+     */
     class Route internal constructor(
         @JvmField val path: TelemetryPath,
         @JvmField val http: OkHttpClient,
@@ -117,13 +121,27 @@ object TelemetryHttp {
     fun open(path: TelemetryPath): Route? = when (path) {
         // The app's own "through the proxy" client: SOCKS on the mixed inbound (its auth included) while the service
         // runs, the tun without the mixed inbound (failing rather than going around it). Not net_insecure.
-        TelemetryPath.CORE -> Route(path, configure(newHttpClient(viaProxy = true, allowInsecure = false).newBuilder()).build())
+        TelemetryPath.CORE -> forAttempt(path, configure(newHttpClient(viaProxy = true, allowInsecure = false).newBuilder()).build())
+        // BoundNetwork's client already has a pool of its own, emptied by its close.
         TelemetryPath.DIRECT -> SagerNet.underlyingNetwork?.takeIf { TelemetryPath.DIRECT in plan() }?.let { network ->
             // The network's own DNS only, within the connect timeout (no fallback servers: no SimpleConfig here).
             val client = BoundNetwork.client(network, base, systemDnsWaitMs = CONNECT_MS, lookupBudgetMs = CONNECT_MS)
             Route(path, client.http, client::close)
         }
-        TelemetryPath.DEFAULT -> Route(path, base)
+        TelemetryPath.DEFAULT -> forAttempt(path, base)
+    }
+
+    /**
+     * A route on [client] with a connection pool of this attempt only, emptied when the route closes. The body is
+     * one-shot ([OneShotBody]), so OkHttp cannot re-send it on a fresh connection when a pooled one turns out dead, and
+     * it probes an idle connection only after 10 s idle: a connection kept from the previous attempt that the server
+     * or a proxy closed meanwhile (keep-alive 5-10 s) would fail the next attempt at once on a healthy server. Inside
+     * one attempt the requests follow each other at once and share the connection.
+     */
+    @JvmStatic
+    internal fun forAttempt(path: TelemetryPath, client: OkHttpClient): Route {
+        val http = client.newBuilder().connectionPool(ConnectionPool()).build()
+        return Route(path, http) { http.connectionPool.evictAll() }
     }
 
     /**
@@ -143,15 +161,21 @@ object TelemetryHttp {
         gzipped: Boolean = false,
     ): TelemetryProtocol.Answer {
         val payload = if (gzip && !gzipped) gzip(body) else body
-        val request = Request.Builder()
-            .url(Telemetry.backendUrl() + path)
-            .header("User-Agent", USER_AGENT)
-            .apply { if (gzip || gzipped) header("Content-Encoding", "gzip") }
-            .post(OneShotBody(payload))
-            .build()
         val client = if (callMs == CALL_MS) route.http else route.http.newBuilder()
             .callTimeout(callMs, TimeUnit.MILLISECONDS).readTimeout(callMs, TimeUnit.MILLISECONDS)
             .writeTimeout(callMs, TimeUnit.MILLISECONDS).build()
+        return execute(client, Telemetry.backendUrl() + path, payload, gzip || gzipped, maxBody)
+    }
+
+    /** One POST of [payload] to [url] over [client] (the part of [post] the JVM tests run against a local server). */
+    @JvmStatic
+    internal fun execute(client: OkHttpClient, url: String, payload: ByteArray, gzipped: Boolean, maxBody: Int): TelemetryProtocol.Answer {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .apply { if (gzipped) header("Content-Encoding", "gzip") }
+            .post(OneShotBody(payload))
+            .build()
         client.newCall(request).execute().use { response ->
             val text = readCapped(response.body.byteStream(), maxBody)
             return TelemetryProtocol.Answer(response.code, text, response.header("Retry-After"))
