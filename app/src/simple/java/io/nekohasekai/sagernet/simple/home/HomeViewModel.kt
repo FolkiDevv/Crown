@@ -143,7 +143,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
 
     /**
      * The delay shown while connected: after a check of the running connection passed, the server (the auto-selector's
-     * pick, if any) measured as the server list measures it ([WarmUrlTest]); null when that measurement failed.
+     * pick, if any) measured as the server list measures it ([WarmUrlTest]), or that check's own number for a server
+     * with a tunnel endpoint; null when the measurement failed.
      */
     private var liveLatency: Int? = null
 
@@ -556,7 +557,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
                             }
                         }
                         if (!isActive || serviceState != BaseService.State.Connected) break
-                        liveLatency = warm?.takeIf { it > 0 }
+                        // 0: a tunnel endpoint (WireGuard, OpenVPN, ...), shown as the check above measured it.
+                        liveLatency = if (warm == 0) result else warm?.takeIf { it > 0 }
                     }
 
                     // -2: failed through an OpenVPN/OpenConnect exit whose tunnel is up; says nothing either way

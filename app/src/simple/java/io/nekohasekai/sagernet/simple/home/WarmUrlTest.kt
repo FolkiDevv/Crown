@@ -6,8 +6,11 @@ import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorStatus
 import io.nekohasekai.sagernet.bg.proto.CoreConfigs
 import io.nekohasekai.sagernet.bg.test.TestProbe
 import io.nekohasekai.sagernet.bg.test.TestTags
+import io.nekohasekai.sagernet.database.ProfileManager
+import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.completeWith
 import io.nekohasekai.sagernet.outbound.config.PortLease
+import io.nekohasekai.sagernet.outbound.types.Chain
 import io.throneproj.mobile.Mobile
 import io.throneproj.mobile.URLTestHandler
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -26,11 +29,13 @@ import java.util.concurrent.atomic.AtomicReference
 object WarmUrlTest {
 
     /**
-     * The delay in ms of the server [runningProfileId] runs: itself, or the pick of the auto-selector it is. Throws
-     * when it cannot be measured (no pick yet, an auto-selector behind chain hops, a failed test).
+     * The delay in ms of the server [runningProfileId] runs: itself, or the pick of the auto-selector it is; null when
+     * it is not measured this way (see [holdsTunnel]). Throws when it cannot be measured (no pick yet, an
+     * auto-selector behind chain hops, a failed test).
      */
-    suspend fun run(runningProfileId: Long, url: String, timeoutMs: Int): Int {
+    suspend fun run(runningProfileId: Long, url: String, timeoutMs: Int): Int? {
         val profileId = target(runningProfileId)
+        if (holdsTunnel(profileId)) return null
         PortLease().use { ports ->
             val generated = CoreConfigs.buildTest(listOf(profileId), ports)
             if (!generated.ok) error(generated.error ?: "config generation failed")
@@ -63,6 +68,23 @@ object WarmUrlTest {
             if (failure.get() != null || result <= 0) error(failure.get() ?: "url test produced no result")
             return result
         }
+    }
+
+    /**
+     * Whether the path of [profileId] (itself, its chain hops, its group's landing and front proxy) has an endpoint:
+     * WireGuard, AmneziaWG, MASQUE, OpenVPN, OpenConnect. A probe box opens a second session of it with the same keys
+     * or sign-in, which every 30 s could take the peer over from the running tunnel or end its session.
+     */
+    private fun holdsTunnel(profileId: Long): Boolean {
+        val profile = ProfileManager.getProfile(profileId) ?: return false
+        val group = SagerDatabase.groupDao.getById(profile.groupId)
+        val path = buildList {
+            add(profile)
+            (profile.outbound as? Chain)?.list?.mapNotNullTo(this, ProfileManager::getProfile)
+            listOfNotNull(group?.landingProxyId, group?.frontProxyId).filter { it > 0L }
+                .mapNotNullTo(this, ProfileManager::getProfile)
+        }
+        return path.any { it.isEndpoint() }
     }
 
     /** The auto-selector's pick when [runningProfileId] is one, else the profile itself. */

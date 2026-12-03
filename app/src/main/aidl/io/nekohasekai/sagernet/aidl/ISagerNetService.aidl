@@ -38,6 +38,6 @@ interface ISagerNetService {
   int urlTestUnrecorded();
 
   // Crown (touch point 27): the delay the simple home screen shows, measured as the server list does (WarmUrlTest);
-  // never stored, kept out of the telemetry.
+  // never stored, kept out of the telemetry. 0: a server with a tunnel endpoint, not measured this way.
   int urlTestWarm();
 }
