@@ -280,9 +280,17 @@
     <string name="simple_advanced_all_summary">Входящие подключения, маршрутизация, подписки и всё остальное</string>
     <string name="simple_updates_header">Обновления</string>
     <string name="simple_update_check">Проверять обновления ежедневно</string>
-    <string name="simple_update_check_summary">Показывать уведомление, когда выходит новая версия</string>
+    <string name="simple_update_check_summary">Сообщать о новой версии в приложении и уведомлением</string>
     <string name="simple_update_beta">Предварительные версии</string>
     <string name="simple_update_beta_summary">Также предлагать тестовые версии при проверке обновлений</string>
+    <!-- Шторка обновления и карточка на главном экране (новая версия приложения) -->
+    <string name="simple_update_title">Доступна версия %1$s</string>
+    <string name="simple_update_pre">Предварительная версия</string>
+    <string name="simple_update_installed">Сейчас установлена %1$s</string>
+    <string name="simple_update_whats_new">Что нового</string>
+    <string name="simple_update_no_notes">Список изменений — на странице выпуска.</string>
+    <string name="simple_update_release_page">Страница выпуска</string>
+    <string name="simple_update_card_body">Посмотрите, что нового, и обновите приложение за минуту.</string>
     <string name="simple_server_whitelist">Сервер для белых списков</string>
     <string name="simple_server_working">Работают в этой сети: %1$d из %2$d</string>
     <string name="simple_wl_zone_title">Вы вне зоны белых списков</string>

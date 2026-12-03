@@ -7,9 +7,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.text.format.Formatter
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.R
 
 /** The update channel: "available" (daily check), download progress, install prompt and failures. */
@@ -19,6 +21,10 @@ object UpdateNotifications {
     private const val CHANNEL = "app-update"
     private const val ID_AVAILABLE = 0x75_01
     private const val ID_PROGRESS = 0x75_02
+    private const val EXTRA_VERSION_NAME = "io.nekohasekai.sagernet.update.VERSION_NAME"
+
+    /** A launch intent extra: the update notification was tapped (the simple interface shows the update). */
+    const val EXTRA_SHOW_UPDATE = "io.nekohasekai.sagernet.update.SHOW_UPDATE"
 
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -52,12 +58,29 @@ object UpdateNotifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
+    /**
+     * The app as a launcher opens it, asked to show the update ([EXTRA_SHOW_UPDATE]): the new interface offers it in
+     * its sheet. Any app can send this extra to the exported launcher activity; it only starts a check.
+     */
+    private fun showUpdateIntent(context: Context): PendingIntent {
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            ?.putExtra(EXTRA_SHOW_UPDATE, true)
+            ?: Intent(context, UpdateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(
+            context, 2, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
     fun available(context: Context, offer: UpdateChecker.Offer) {
         val builder = builder(context)
             .setSmallIcon(R.drawable.ic_baseline_update_24)
             .setContentTitle(context.getString(R.string.update_notification_available, offer.versionName))
             .setContentText(context.getString(R.string.update_notification_available_text))
+            .setContentIntent(showUpdateIntent(context))
             .setAutoCancel(true)
+            // Read back by cancelInstalled once this version (or a newer one) is installed.
+            .addExtras(Bundle().apply { putString(EXTRA_VERSION_NAME, offer.versionName) })
         if (offer.versionCode > 0) {
             builder.addAction(
                 0, context.getString(R.string.update_action_skip),
@@ -116,4 +139,16 @@ object UpdateNotifications {
     fun cancelProgress(context: Context) = NotificationManagerCompat.from(context).cancel(ID_PROGRESS)
 
     fun cancelAvailable(context: Context) = NotificationManagerCompat.from(context).cancel(ID_AVAILABLE)
+
+    /**
+     * Removes the "available" notification when it offers the installed version or an older one: the update was
+     * installed another way, or the notification was posted by an older build (without its version).
+     */
+    fun cancelInstalled(context: Context) {
+        val shown = runCatching { context.getSystemService(NotificationManager::class.java).activeNotifications }
+            .getOrNull() ?: return
+        val available = shown.firstOrNull { it.id == ID_AVAILABLE } ?: return
+        val offered = available.notification.extras.getString(EXTRA_VERSION_NAME)
+        if (offered == null || (Semver.compare(offered, BuildConfig.VERSION_NAME) ?: 1) <= 0) cancelAvailable(context)
+    }
 }

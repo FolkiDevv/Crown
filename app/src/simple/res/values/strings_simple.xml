@@ -292,9 +292,17 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_advanced_all_summary">Inbound, routing, subscriptions and everything else</string>
     <string name="simple_updates_header">Updates</string>
     <string name="simple_update_check">Check for updates daily</string>
-    <string name="simple_update_check_summary">Show a notification when a new version is available</string>
+    <string name="simple_update_check_summary">Tell about a new version in the app and with a notification</string>
     <string name="simple_update_beta">Pre-release versions</string>
     <string name="simple_update_beta_summary">Also offer test versions when checking for updates</string>
+    <!-- The update sheet and the home card (a new version of the app) -->
+    <string name="simple_update_title">Version %1$s is available</string>
+    <string name="simple_update_pre">Pre-release</string>
+    <string name="simple_update_installed">Installed: %1$s</string>
+    <string name="simple_update_whats_new">What\'s new</string>
+    <string name="simple_update_no_notes">The changes are listed on the release page.</string>
+    <string name="simple_update_release_page">Release page</string>
+    <string name="simple_update_card_body">See what\'s new and update the app in a minute.</string>
     <!-- Home server card with whitelists in effect (batch 6) -->
     <string name="simple_server_whitelist">Server for whitelists</string>
     <!-- %1$d: servers of Auto that answer in this network, %2$d: all of them -->

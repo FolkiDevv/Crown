@@ -3,7 +3,6 @@ package io.nekohasekai.sagernet.update
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import io.nekohasekai.sagernet.database.DataStore
 
 /** Not exported: PackageInstaller results and the notification actions (cancel download, skip version). */
 class UpdateReceiver : BroadcastReceiver() {
@@ -19,7 +18,7 @@ class UpdateReceiver : BroadcastReceiver() {
             UpdateInstaller.ACTION_STATUS -> UpdateManager.onInstallStatus(context, intent)
             ACTION_CANCEL -> UpdateManager.cancel()
             ACTION_SKIP -> {
-                DataStore.updateSkippedVersionCode = intent.getLongExtra(EXTRA_VERSION_CODE, 0)
+                UpdateManager.skip(intent.getLongExtra(EXTRA_VERSION_CODE, 0))
                 UpdateNotifications.cancelAvailable(context)
             }
         }
