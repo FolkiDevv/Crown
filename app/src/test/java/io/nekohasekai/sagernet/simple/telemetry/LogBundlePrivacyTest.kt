@@ -197,6 +197,16 @@ class LogBundlePrivacyTest {
             """{"dns":{"servers":[{"address":"tls://8.8.8.8"}]},"route":{"rules":[{"domain":["$routedHost"]}]},"outbounds":[{"type":"vless","server":"$customJsonHost","server_port":$customPort}]}""",
         ).toString()
         assertEquals(setOf(customJsonHost), ReportRedactor.serverNames("", full))
+        // Its endpoints are servers too (sing-box 1.11+ WireGuard).
+        val wgHost = "wg-endpoint-test.example"
+        val wgKey = "wGeNdPoInTpRiVaTeKeY0123456789abcdefABCDEF0="
+        val endpoint = JSONObject().put("type", "custom").put("subtype", "fullconfig").put(
+            "config",
+            """{"endpoints":[{"type":"wireguard","private_key":"$wgKey","peers":[{"address":"$wgHost","port":51820}]}],"outbounds":[{"type":"direct"}],"route":{"rules":[{"domain":["$routedHost"]}]}}""",
+        ).toString()
+        assertEquals(setOf(wgHost), ReportRedactor.serverNames("", endpoint))
+        assertTrue(51820 in ReportRedactor.serverPorts(endpoint))
+        assertTrue(wgKey in ReportRedactor.secretValues(endpoint))
         assertEquals(setOf(20000, 30000, 443), ReportRedactor.serverPorts("""{"type":"hysteria2","server_ports":"20000:30000","server_port":443}"""))
         assertTrue(customJsonHost in ReportRedactor.serverNames("", customConfig))
         assertTrue(customJsonPassword in ReportRedactor.secretValues(customConfig))

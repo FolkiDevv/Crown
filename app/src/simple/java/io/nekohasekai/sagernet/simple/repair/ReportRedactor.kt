@@ -623,16 +623,22 @@ class ReportRedactor(
 
         /**
          * A JSON document kept as a string value (a Custom profile's `config`), parsed; null for any other string. Of a
-         * full core config only its `outbounds`: its DNS, route rules and inbounds are no servers of the profile.
+         * full core config the sections that hold no server of the profile are left out (DNS servers, route rules,
+         * inbounds, log, experimental); everything else is walked: `outbounds`, `endpoints` (WireGuard, Tailscale)…
          */
         private fun embedded(value: String): Any? {
             val s = value.trim()
             return when {
-                s.startsWith("{") -> runCatching { JSONObject(s) }.getOrNull()?.let { it.optJSONArray("outbounds") ?: it }
+                s.startsWith("{") -> runCatching { JSONObject(s) }.getOrNull()?.also { config ->
+                    if (config.has("outbounds") || config.has("endpoints")) NOT_SERVERS.forEach(config::remove)
+                }
                 s.startsWith("[") -> runCatching { JSONArray(s) }.getOrNull()
                 else -> null
             }
         }
+
+        /** Sections of a sing-box or Xray full config that name no server of the profile. */
+        private val NOT_SERVERS = listOf("dns", "route", "routing", "inbounds", "log", "experimental", "ntp")
 
         private val HOST_PORT = Regex("""[\w.\-\]]:(\d{1,5})(?![\d:])""")
 
