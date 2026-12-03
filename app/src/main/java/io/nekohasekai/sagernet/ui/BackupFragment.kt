@@ -492,7 +492,7 @@ class BackupFragment : Fragment(R.layout.layout_backup) {
     private suspend fun stopService() {
         fun running() = DataStore.serviceState.canStop || DataStore.serviceState == BaseService.State.Stopping
         if (!running()) return
-        SagerNet.stopService()
+        SagerNet.stopService(io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.APP.key) // Crown (touch point 27)
         withTimeoutOrNull(5000L) {
             while (running()) delay(100L)
         }

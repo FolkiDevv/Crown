@@ -22,14 +22,28 @@ class ServerInfo(@JvmField val own: Boolean, name: String) {
     }
 }
 
-/** Why a session ended (`session_end.reason`); BaseService.stopRunner gets it with every stop. */
+/**
+ * Why a session ended (`session_end.reason`); BaseService.stopRunner gets it with every stop. [APP]: the app stopped it
+ * on its own (the running group or profile deleted, a backup restored, the service mode changed, a full restart), told
+ * apart from the user's Stop by [EXTRA] in the stop broadcast.
+ */
 enum class SessionEndReason(val key: String) {
     USER("user"),
+    APP("app"),
     REVOKED("revoked"),
     START_FAILED("start_failed"),
     NO_PROFILE("no_profile"),
     CONSENT_MISSING("consent_missing"),
     FAREWELL("farewell"),
+    ;
+
+    companion object {
+        /** The stop broadcast's extra (SagerNet.stopService): [APP]'s key, or none for the user's Stop. */
+        const val EXTRA = "crown_stop_reason"
+
+        @JvmStatic
+        fun ofStop(key: String?): SessionEndReason = if (key == APP.key) APP else USER
+    }
 }
 
 /** The kind of a failed start (`connect_attempt.error_kind`), from the branch of BaseService.startProxy that failed. */
@@ -81,13 +95,12 @@ object ConnectionEvents {
 
     /** `first_ok_ms` is null when no check succeeded this long after Connected. */
     const val FIRST_OK_WINDOW_MS = 60_000L
-    const val MAX_ERROR_TEXT = 300
     const val MAX_SWITCH_REASON = 100
     const val MAX_REGIME = 32
 
     /**
-     * One user (or autostart, or restore) start: [connectMs] and [firstOkMs] only when it connected; [errorText] only
-     * for an own server.
+     * One user (or autostart, or restore) start: [connectMs] and [firstOkMs] only when it connected; a failed one by
+     * its [error] kind only (the error text carries hosts, addresses and ports, so it is never sent).
      */
     @JvmStatic
     fun connectAttempt(
@@ -95,7 +108,6 @@ object ConnectionEvents {
         connectMs: Long?,
         firstOkMs: Long?,
         error: ConnectErrorKind?,
-        errorText: String?,
         auto: Boolean,
         server: ServerInfo,
         restore: Boolean,
@@ -110,8 +122,6 @@ object ConnectionEvents {
             json.put("first_ok_ms", firstOkMs?.coerceAtLeast(0) ?: JSONObject.NULL)
         } else {
             json.put("error_kind", (error ?: ConnectErrorKind.OTHER).key)
-            val text = TelemetryLinks.hostOnly(errorText?.trim().orEmpty())
-            if (server.own && text.isNotEmpty()) json.put("error_text", text.take(MAX_ERROR_TEXT))
         }
         return json
     }

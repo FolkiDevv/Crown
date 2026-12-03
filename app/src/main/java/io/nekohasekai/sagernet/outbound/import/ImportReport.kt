@@ -27,17 +27,13 @@ class ImportReport {
     private class Group(val severity: Severity, val field: String, val message: String) {
         var count = 0
         val examples = ArrayList<String>()
-
-        /** Crown (touch point 27): the item names of [examples] alone, without the values. */
-        val sources = ArrayList<String>()
     }
 
-    /** Crown (touch point 27): one issue group for the telemetry, the item names ([sources]) never with a value. */
-    class IssueGroup(val severity: String, val field: String, val message: String, val count: Int, val sources: List<String>)
+    /** Crown (touch point 27): one issue group for the telemetry, by kind and count only (no message, no example). */
+    class IssueGroup(val severity: String, val field: String, val count: Int)
 
     /** The issue groups in the order they came, errors and warnings alike. */
-    fun issueGroups(): List<IssueGroup> =
-        groups.map { IssueGroup(it.severity.name.lowercase(), it.field, it.message, it.count, it.sources.toList()) }
+    fun issueGroups(): List<IssueGroup> = groups.map { IssueGroup(it.severity.name.lowercase(), it.field, it.count) }
 
     private var importedCount = 0
     private var failedCount = 0
@@ -68,9 +64,6 @@ class ImportReport {
             }
             val group = groups[index]
             group.count++
-            if (report.source.isNotEmpty() && group.sources.size < EXAMPLES && report.source !in group.sources) {
-                group.sources.add(report.source)
-            }
             if (group.examples.size >= EXAMPLES) continue
             var example = report.source
             if (issue.value.isNotEmpty()) {

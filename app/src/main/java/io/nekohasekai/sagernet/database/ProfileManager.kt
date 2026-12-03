@@ -294,7 +294,7 @@ object ProfileManager {
         if (running > 0 && running in toDelete) {
             if (stopRunning) {
                 stopping = dao.getById(running)
-                SagerNet.stopService()
+                SagerNet.stopService(io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.APP.key) // Crown (touch point 27)
             } else {
                 toDelete.remove(running)
             }

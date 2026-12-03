@@ -264,7 +264,6 @@ object AutoSelectorRuntime {
                 return@launch post(app.getString(R.string.autosel_notice_select_failed, e.readableMessage))
             }
             post(if (memberId < 0) R.string.autosel_notice_automatic else R.string.autosel_notice_pinned)
-            if (memberId >= 0) ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.PIN) // Crown (touch point 27)
             run.kick.trySend(Unit)
         }
     }
@@ -285,7 +284,6 @@ object AutoSelectorRuntime {
                 return@launch post(app.getString(R.string.autosel_notice_recheck_failed, e.readableMessage))
             }
             post(R.string.autosel_notice_rechecking)
-            ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.RECHECK) // Crown (touch point 27)
             run.kick.trySend(Unit)
         }
     }
@@ -347,14 +345,13 @@ object AutoSelectorRuntime {
      * pool and the next ones run, unless the pool holds no others.
      */
     private fun onExhausted(run: Run) {
-        // Crown (touch point 27): the telemetry's auto_rebuild, also when no network keeps the pool
-        val counts = synchronized(lock) { run.sample }?.let { Triple(it.membersProbed, it.membersAlive, it.membersQualified) }
-        val network = SagerNet.underlyingNetwork != null
-        ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.EXHAUSTED, counts, network)
-        if (!network) {
+        if (SagerNet.underlyingNetwork == null) {
             Logs.w("[Auto selector] Every profile is failing, but this device has no network connection — keeping the current pool.")
             return
         }
+        // Crown (touch point 27): the telemetry's auto_rebuild of an exhausted pool
+        val counts = synchronized(lock) { run.sample }?.let { Triple(it.membersProbed, it.membersAlive, it.membersQualified) }
+        ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.EXHAUSTED, counts, true)
         if (run.build.upstream) {
             scope.launch(Dispatchers.IO) {
                 val demoted = AutoSelectorProfiles.writes.withLock { AutoSelectorProfiles.demoteLastBuilt(run.build.selectorId) }

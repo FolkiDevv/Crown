@@ -37,7 +37,7 @@ class ConnectionEventsTest {
     fun failedStartOnForeignServerHasKindOnly() {
         val json = ConnectionEvents.connectAttempt(
             connected = false, connectMs = 1200, firstOkMs = null, error = ConnectErrorKind.CORE,
-            errorText = foreignError, auto = false, server = foreign, restore = false,
+            auto = false, server = foreign, restore = false,
         )
         assertNoForeign(json)
         assertEquals("failed", json.getString("outcome"))
@@ -48,22 +48,18 @@ class ConnectionEventsTest {
     }
 
     @Test
-    fun failedStartOnOwnServerCarriesTextUpTo300() {
-        val json = ConnectionEvents.connectAttempt(
-            false, 10, null, ConnectErrorKind.RULE_SET, "rule-set download failed: " + "y".repeat(400), false, own, false,
-        )
-        assertEquals("rule_set", json.getString("error_kind"))
-        assertEquals("Own NL-1", json.getJSONObject("server").getString("name"))
-        assertEquals(300, json.getString("error_text").length)
+    fun failedStartOnOwnServerHasKindOnly() {
+        // The error text carries hosts, addresses and ports even for an own server: never sent.
+        val json = ConnectionEvents.connectAttempt(false, 10, null, ConnectErrorKind.RULE_SET, false, own, false)
+        assertJson("""{"outcome":"failed","mode":"manual","server":{"name":"Own NL-1"},"restore":false,"error_kind":"rule_set"}""", json)
     }
 
     @Test
-    fun ownErrorTextKeepsOnlyTheHostOfALink() {
-        val json = ConnectionEvents.connectAttempt(
-            false, 10, null, ConnectErrorKind.RULE_SET,
-            "download https://u:pw@rules.example.org/private/token-1234.srs?key=abc failed", false, own, false,
+    fun linksKeepOnlySchemeAndHost() {
+        assertEquals(
+            "download https://rules.example.org failed",
+            TelemetryLinks.hostOnly("download https://u:pw@rules.example.org/private/token-1234.srs?key=abc failed"),
         )
-        assertEquals("download https://rules.example.org failed", json.getString("error_text"))
         assertEquals("tls://1.1.1.1:853", TelemetryLinks.hostOnly("tls://1.1.1.1:853/x"))
         assertEquals("8.8.8.8 local", TelemetryLinks.hostOnly("8.8.8.8 local"))
     }
@@ -83,7 +79,7 @@ class ConnectionEventsTest {
 
     @Test
     fun connectedAttemptHasTimesAndNullFirstOk() {
-        val json = ConnectionEvents.connectAttempt(true, 900, null, null, null, true, own, true)
+        val json = ConnectionEvents.connectAttempt(true, 900, null, null, true, own, true)
         assertEquals("connected", json.getString("outcome"))
         assertEquals("auto", json.getString("mode"))
         assertTrue(json.getBoolean("restore"))
@@ -91,7 +87,7 @@ class ConnectionEventsTest {
         assertTrue(json.has("first_ok_ms"))
         assertTrue(json.isNull("first_ok_ms"))
         assertFalse(json.has("error_kind"))
-        val ok = ConnectionEvents.connectAttempt(true, 900, 4200, null, null, false, foreign, false)
+        val ok = ConnectionEvents.connectAttempt(true, 900, 4200, null, false, foreign, false)
         assertEquals(4200, ok.getLong("first_ok_ms"))
         assertNoForeign(ok)
     }
@@ -110,9 +106,13 @@ class ConnectionEventsTest {
         assertJson("""{"duration_s":3600,"reason":"revoked","restarts":2}""", json)
         assertFalse(ConnectionEvents.sessionEnd(5, SessionEndReason.CONSENT_MISSING, null).has("restarts"))
         assertEquals(
-            listOf("user", "revoked", "start_failed", "no_profile", "consent_missing", "farewell"),
+            listOf("user", "app", "revoked", "start_failed", "no_profile", "consent_missing", "farewell"),
             SessionEndReason.entries.map { it.key },
         )
+        // Only the app's own stop is taken from the stop broadcast; anything else there is the user's Stop.
+        assertEquals(SessionEndReason.APP, SessionEndReason.ofStop("app"))
+        assertEquals(SessionEndReason.USER, SessionEndReason.ofStop(null))
+        assertEquals(SessionEndReason.USER, SessionEndReason.ofStop("farewell"))
     }
 
     @Test

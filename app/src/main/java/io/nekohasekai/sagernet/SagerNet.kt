@@ -260,8 +260,11 @@ class SagerNet : Application(),
         fun refreshNotification() =
             application.sendBroadcast(Intent(Action.REFRESH_NOTIFICATION).setPackage(application.packageName))
 
-        fun stopService() =
-            application.sendBroadcast(Intent(Action.CLOSE).setPackage(application.packageName))
+        // Crown (touch point 27): [reason] is SessionEndReason.APP.key for a stop the app makes on its own (telemetry)
+        fun stopService(reason: String? = null) = application.sendBroadcast(
+            Intent(Action.CLOSE).setPackage(application.packageName)
+                .apply { if (reason != null) putExtra(io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.EXTRA, reason) }
+        )
 
         var underlyingNetwork: Network? = null
 

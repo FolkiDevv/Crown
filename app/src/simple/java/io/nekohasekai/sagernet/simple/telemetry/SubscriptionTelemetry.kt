@@ -10,7 +10,6 @@ import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.`import`.ImportReport
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /** The outcome of an own subscription's update (`subscription_update.outcome`). */
@@ -25,28 +24,16 @@ enum class SubscriptionOutcome(val key: String) {
 
 /**
  * `subscription_update` (spec «События «Починки», подписок и импорта», openapi `SubscriptionUpdateEvent`): the type
- * fields, pure. The subscription by its hash only; parse groups with the names of the items, never their values.
+ * fields, pure. The subscription by its hash only; an error by its kind and parse issues by kind and count only: the
+ * texts carry hosts, addresses, ports, values and server names, so none is sent.
  */
 object SubscriptionUpdateEvent {
 
     const val TYPE = "subscription_update"
-    const val MAX_TEXT = 300
-
-    private val URL = Regex("""[A-Za-z][A-Za-z0-9+.-]*://\S+""")
-
-    /** [text] without the subscription [url] nor any other link: a subscription link holds its secret. */
-    @JvmStatic
-    fun scrub(text: String?, url: String?): String? {
-        var out = text ?: return null
-        if (!url.isNullOrBlank()) out = out.replace(url, "<url>")
-        return URL.replace(out, "<url>")
-    }
-
     const val MAX_GROUPS = 50
-    const val MAX_EXAMPLES = 3
 
-    /** One parse issue group as ImportReport collapses them. */
-    class Group(val severity: String, val field: String, val message: String, val count: Int, val examples: List<String>)
+    /** One parse issue group as ImportReport collapses them: its kind (severity and field) and how many items. */
+    class Group(val severity: String, val field: String, val count: Int)
 
     @JvmStatic
     fun fields(
@@ -57,8 +44,6 @@ object SubscriptionUpdateEvent {
         received: Int?,
         admitted: Int?,
         errorKind: String?,
-        errorText: String?,
-        locale: String,
         groups: List<Group>,
     ): JSONObject {
         val json = JSONObject().put("sub", sub).put("trigger", trigger).put("outcome", outcome.key)
@@ -66,16 +51,13 @@ object SubscriptionUpdateEvent {
         if (received != null) json.put("received", received)
         if (admitted != null) json.put("admitted", admitted)
         if (errorKind != null) json.put("error_kind", errorKind)
-        errorText?.trim()?.takeIf { it.isNotEmpty() }?.let { json.put("error_text", it.take(MAX_TEXT)) }
         if (groups.isNotEmpty()) {
-            json.put("locale", locale.take(16))
             val array = JSONArray()
             for (group in groups.take(MAX_GROUPS)) {
-                val item = JSONObject().put("severity", group.severity.take(16)).put("field", group.field.take(64))
-                    .put("message", group.message.take(MAX_TEXT)).put("count", group.count)
-                val examples = group.examples.filter { it.isNotBlank() }.take(MAX_EXAMPLES).map { it.take(ServerInfo.MAX_NAME) }
-                if (examples.isNotEmpty()) item.put("examples", JSONArray(examples))
-                array.put(item)
+                array.put(
+                    JSONObject().put("severity", group.severity.take(16)).put("field", group.field.take(64))
+                        .put("count", group.count)
+                )
             }
             json.put("parse_groups", array)
         }
@@ -132,7 +114,6 @@ object SubscriptionTelemetry {
         var received: Int? = null
         var admitted: Int? = null
         var errorKind: String? = null
-        var errorText: String? = null
         var groups: List<SubscriptionUpdateEvent.Group> = emptyList()
     }
 
@@ -174,7 +155,6 @@ object SubscriptionTelemetry {
         } else {
             run.outcome = SubscriptionOutcome.FETCH_FAILED
             run.errorKind = kindOf(error, false)
-            run.errorText = error
         }
     }
 
@@ -240,8 +220,6 @@ object SubscriptionTelemetry {
                     received = run.received,
                     admitted = run.admitted,
                     errorKind = run.errorKind,
-                    errorText = SubscriptionUpdateEvent.scrub(run.errorText, group.url),
-                    locale = Locale.getDefault().toLanguageTag(),
                     groups = run.groups,
                 )
                 TelemetryQueue.recordNow(TelemetryQueue.event(SubscriptionUpdateEvent.TYPE, fields))
@@ -252,7 +230,7 @@ object SubscriptionTelemetry {
     }
 
     private fun groupsOf(report: ImportReport?): List<SubscriptionUpdateEvent.Group> =
-        report?.issueGroups().orEmpty().map { SubscriptionUpdateEvent.Group(it.severity, it.field, it.message, it.count, it.sources) }
+        report?.issueGroups().orEmpty().map { SubscriptionUpdateEvent.Group(it.severity, it.field, it.count) }
 
     private fun kindOf(error: String?, webPage: Boolean): String {
         val marker = app.getString(R.string.subs_http_error, "\u0001", "\u0002")

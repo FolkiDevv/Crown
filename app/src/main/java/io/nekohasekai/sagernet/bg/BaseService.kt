@@ -85,7 +85,7 @@ class BaseService {
             when (intent.action) {
                 Intent.ACTION_SHUTDOWN -> service.persistStats()
                 Action.RELOAD -> service.reload()
-                Action.CLOSE -> service.stopRunner()
+                Action.CLOSE -> service.stopRunner(reason = io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.ofStop(intent.getStringExtra(io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.EXTRA))) // Crown (touch point 27)
                 Action.SWITCH_NEXT -> service.switchRelative(1)
                 Action.SWITCH_PREVIOUS -> service.switchRelative(-1)
                 Action.SWITCH_PROFILE -> service.switchProfile(intent.getLongExtra(Action.EXTRA_PROFILE_ID, 0L))
@@ -696,7 +696,6 @@ class BaseService {
                         failRunner(
                             "${getString(R.string.service_failed)} ${error.readableMessage}",
                             kind = io.nekohasekai.sagernet.simple.telemetry.ConnectErrorKind.RESTART_FAILED,
-                            detail = error.readableMessage,
                         )
                     }
                 }
@@ -713,13 +712,12 @@ class BaseService {
             dnsSettings: Boolean = false,
             geoSettings: Boolean = false,
             ruleSets: Boolean = false,
-            // Crown (touch point 27): the kind and the error text of the failed start, for connect_attempt
+            // Crown (touch point 27): the kind of the failed start, for connect_attempt (never its text)
             kind: io.nekohasekai.sagernet.simple.telemetry.ConnectErrorKind =
                 io.nekohasekai.sagernet.simple.telemetry.ConnectErrorKind.OTHER,
-            detail: String? = null,
         ) {
             io.nekohasekai.sagernet.simple.ServiceRestore.onStartFailed(this as Context, message)
-            io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry.onStartFailed(kind, detail ?: message)
+            io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry.onStartFailed(kind)
             if (data.state != State.Stopping) {
                 DataStore.serviceError = message
                 DataStore.serviceErrorDns = dnsSettings
@@ -910,22 +908,20 @@ class BaseService {
 
                     lateInit()
                 } catch (_: CancellationException) { // if the job was cancelled, it is canceller's responsibility to call stopRunner
-                } catch (exc: UnknownHostException) {
-                    failRunner(getString(R.string.invalid_server), kind = ConnectErrorKind.INVALID_SERVER, detail = exc.readableMessage)
+                } catch (_: UnknownHostException) {
+                    failRunner(getString(R.string.invalid_server), kind = ConnectErrorKind.INVALID_SERVER)
                 } catch (exc: LocalDnsFailedException) {
                     failRunner(
                         if (exc.servers.isEmpty()) getString(R.string.local_dns_failed_system)
                         else getString(R.string.local_dns_failed, exc.servers),
                         dnsSettings = true,
                         kind = ConnectErrorKind.LOCAL_DNS,
-                        detail = "", // the kind says it all; the text lists the user's DNS servers
                     )
                 } catch (exc: RuleSetDownloadFailedException) {
                     failRunner(
                         getString(R.string.rule_set_deferred_failed, DeferredRuleSets.describe(exc.readableMessage)),
                         ruleSets = true,
                         kind = ConnectErrorKind.RULE_SET,
-                        detail = exc.readableMessage,
                     )
                 } catch (exc: XrayGeoAssets.DownloadException) {
                     failRunner(
@@ -933,7 +929,6 @@ class BaseService {
                         else exc.readableMessage,
                         geoSettings = true,
                         kind = ConnectErrorKind.GEO_DOWNLOAD,
-                        detail = exc.readableMessage,
                     )
                 } catch (exc: Throwable) {
                     // gomobile surfaces Go errors as go.Universe$proxyerror: message only, no stack worth logging
@@ -945,12 +940,11 @@ class BaseService {
                     }
                     val geoFailure = XrayGeoAssets.describeFailure(exc.readableMessage, profile.displayName())
                     if (geoFailure != null) {
-                        failRunner(geoFailure, geoSettings = true, kind = ConnectErrorKind.GEO_OTHER, detail = exc.readableMessage)
+                        failRunner(geoFailure, geoSettings = true, kind = ConnectErrorKind.GEO_OTHER)
                     } else {
                         failRunner(
                             "${getString(R.string.service_failed)} ${exc.readableMessage}",
                             kind = if (core) ConnectErrorKind.CORE else ConnectErrorKind.OTHER,
-                            detail = exc.readableMessage,
                         )
                     }
                 } finally {

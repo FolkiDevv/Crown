@@ -6,10 +6,8 @@ import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorCore
 import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorProfiles
 import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorStatus
-import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.SagerDatabase
-import io.nekohasekai.sagernet.simple.ConnectionClock
 import io.nekohasekai.sagernet.simple.SimpleHooks
 import org.json.JSONObject
 import java.util.concurrent.ScheduledExecutorService
@@ -62,6 +60,7 @@ object ConnectionTelemetry {
 
     /** A connection from its first Connected until a stop that is not an in-place restart. */
     private class Session(val attempt: Attempt, val connectedAt: Long) {
+        val eventId = TelemetryEvent.newId()
         var restarts = 0
         var reported = false
         var timeout: ScheduledFuture<*>? = null
@@ -78,6 +77,7 @@ object ConnectionTelemetry {
     fun onStarting(profileId: Long, restore: Boolean) {
         val now = SystemClock.elapsedRealtime()
         post {
+            flushPending()
             if (session != null) return@post
             attempt = Attempt(profileId, now, restore)
         }
@@ -93,6 +93,8 @@ object ConnectionTelemetry {
             attempt = null
             val opened = Session(started, now)
             session = opened
+            flushPending()
+            savePending(opened)
             opened.timeout = thread.schedule({
                 try {
                     reportConnected(opened, null)
@@ -119,7 +121,7 @@ object ConnectionTelemetry {
      * session with [SessionEndReason.START_FAILED] (the stop that follows says so).
      */
     @JvmStatic
-    fun onStartFailed(kind: ConnectErrorKind, text: String?) {
+    fun onStartFailed(kind: ConnectErrorKind) {
         val now = SystemClock.elapsedRealtime()
         post {
             if (session != null) return@post
@@ -129,7 +131,7 @@ object ConnectionTelemetry {
             record(
                 ConnectionEvents.CONNECT_ATTEMPT,
                 ConnectionEvents.connectAttempt(
-                    connected = false, connectMs = now - failed.startedAt, firstOkMs = null, error = kind, errorText = text,
+                    connected = false, connectMs = now - failed.startedAt, firstOkMs = null, error = kind,
                     auto = server.second, server = server.first, restore = failed.restore,
                 ),
             )
@@ -141,19 +143,13 @@ object ConnectionTelemetry {
     fun onStopRequested(reason: SessionEndReason) = post { stopReason = reason }
 
     /**
-     * SimpleHooks.onServiceStopped, before it forgets the connection's start: [restart] keeps the session (one more
-     * internal restart), anything else ends it. A restore refused for the missing VPN consent ends the session the dead
-     * process left (its start is still in the settings).
+     * SimpleHooks.onServiceStopped: [restart] keeps the session (one more internal restart), anything else ends it. A
+     * session this process did not see (a `:bg` that died; its stored start is stale) has no `session_end`.
      */
     @JvmStatic
     fun onStopped(restart: Boolean) {
         if (!active) return
         val now = SystemClock.elapsedRealtime()
-        val since = if (restart) 0L else try {
-            DataStore.configurationStore.getLong(SimpleHooks.KEY_CONNECTED_SINCE) ?: 0L
-        } catch (e: Throwable) {
-            0L
-        }
         post {
             val open = session
             if (restart) {
@@ -168,26 +164,59 @@ object ConnectionTelemetry {
                 open.timeout?.cancel(false)
                 if (!open.reported) reportConnected(open, null)
                 record(ConnectionEvents.SESSION_END, ConnectionEvents.sessionEnd((now - open.connectedAt) / 1000, reason, open.restarts))
-            } else if (reason == SessionEndReason.CONSENT_MISSING && ConnectionClock.isValid(since, now)) {
-                record(ConnectionEvents.SESSION_END, ConnectionEvents.sessionEnd((now - since) / 1000, reason, null))
             }
         }
     }
 
+    private fun connected(open: Session, okAt: Long?): JSONObject {
+        val server = serverOf(open.attempt.profileId)
+        return ConnectionEvents.connectAttempt(
+            connected = true,
+            connectMs = open.connectedAt - open.attempt.startedAt,
+            firstOkMs = ConnectionEvents.firstOk(open.connectedAt, okAt),
+            error = null, auto = server.second, server = server.first, restore = open.attempt.restore,
+        )
+    }
+
+    /** The event id of [open]'s connect_attempt: the one saved as pending, so a copy queued after a death is the same. */
     private fun reportConnected(open: Session, okAt: Long?) {
         if (open.reported) return
         open.reported = true
         open.timeout?.cancel(false)
-        val server = serverOf(open.attempt.profileId)
-        record(
-            ConnectionEvents.CONNECT_ATTEMPT,
-            ConnectionEvents.connectAttempt(
-                connected = true,
-                connectMs = open.connectedAt - open.attempt.startedAt,
-                firstOkMs = ConnectionEvents.firstOk(open.connectedAt, okAt),
-                error = null, errorText = null, auto = server.second, server = server.first, restore = open.attempt.restore,
-            ),
-        )
+        val fields = connected(open, okAt)
+        TelemetryQueue.recordNow(TelemetryQueue.event(ConnectionEvents.CONNECT_ATTEMPT, fields, open.eventId))
+        TelemetryQueue.withStore { it.put(KEY_PENDING, null) }
+    }
+
+    /**
+     * The state key of a connect_attempt waiting for its first good check (up to a minute): if this `:bg` dies first,
+     * the next one queues it as saved (server as known at Connected, `first_ok_ms` null). The same event id either
+     * way: the queue keeps one of the two.
+     */
+    private const val KEY_PENDING = "conn_pending_attempt"
+
+    private var pendingChecked = false
+
+    private fun savePending(open: Session) {
+        val event = TelemetryQueue.event(ConnectionEvents.CONNECT_ATTEMPT, connected(open, null), open.eventId).queued()
+        val saved = JSONObject().put("id", event.id).put("vc", event.vc).put("t", event.t).put("mono", event.mono)
+            .put("boot", event.boot).put("body", event.body).toString()
+        TelemetryQueue.withStore { it.put(KEY_PENDING, saved) }
+    }
+
+    /** Once per process, before its own attempt: queues the one a dead `:bg` left pending. */
+    private fun flushPending() {
+        if (pendingChecked) return
+        pendingChecked = true
+        TelemetryQueue.withStore { store ->
+            val saved = store.get(KEY_PENDING) ?: return@withStore
+            store.put(KEY_PENDING, null)
+            val j = JSONObject(saved)
+            store.insert(
+                QueuedEvent(j.getString("id"), j.getLong("vc"), j.getLong("t"), j.getLong("mono"), j.getInt("boot"), j.getString("body")),
+                TelemetryQueue.now(),
+            )
+        }
     }
 
     /**
@@ -236,8 +265,10 @@ object ConnectionTelemetry {
                 if (open != null && !open.reported) reportConnected(open, SystemClock.elapsedRealtime())
             }
             if (previous == null) return@post
+            // One event per switch of the TCP member (the UDP one follows on its own); a switch to a member that does not
+            // work either (every member dead: the core goes on switching between them) is none.
             if (previous.selectedTag.isNotEmpty() && sample.selectedTag.isNotEmpty() &&
-                previous.selectedTag != sample.selectedTag
+                previous.selectedTag != sample.selectedTag && members[sample.selectedTag]?.isUsable == true
             ) {
                 val from = ids[previous.selectedTag]?.let(TelemetryServers::of) ?: ServerInfo.FOREIGN
                 val to = ids[sample.selectedTag]?.let(TelemetryServers::of) ?: ServerInfo.FOREIGN
