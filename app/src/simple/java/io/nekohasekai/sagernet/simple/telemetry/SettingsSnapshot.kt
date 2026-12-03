@@ -243,7 +243,7 @@ object SettingsSnapshot {
     fun address(text: String, list: Boolean): Any {
         val parts = if (list) dnsServers(text) else listOf(text.trim()).filter { it.isNotEmpty() }
         if (parts.isEmpty()) return JSONObject().put("set", false)
-        val shown = parts.take(MAX_SERVERS).map { part -> addressParts(part)?.let { (scheme, host) ->
+        val shown = parts.take(MAX_SERVERS).map { part -> TelemetryAddress.parts(part)?.let { (scheme, host) ->
             JSONObject().apply { if (scheme != null) put("scheme", scheme); put("host", host) }
         } ?: JSONObject().put("set", true) }
         return if (shown.size == 1) shown[0] else JSONArray(shown)
@@ -276,49 +276,6 @@ object SettingsSnapshot {
     private val PLAIN_IP = Regex("^(\\d{1,3}(\\.\\d{1,3}){3}|\\[[0-9a-fA-F:.]+])(:\\d{1,5})?$")
 
     private fun mayHoldComma(server: String) = server.substringAfter("://").any { it == '/' || it == '?' || it == '#' }
-
-    private val SCHEME = Regex("^[a-z][a-z0-9+.-]{0,15}$")
-    private val PORT_PART = Regex("^(:\\d{1,5})?$")
-
-    /**
-     * (scheme or null, host) of one address, or null (shown as `{"set": true}`) unless it is unambiguous: the raw text
-     * has no '@' (also not as `%40`), no whitespace or control character, and its host is a plain DNS name (ASCII,
-     * a trailing dot dropped) or an IP literal (no zone id). Credentials in any position, even where a URL parser would
-     * read a user name as the host, therefore never reach the snapshot.
-     */
-    @JvmStatic
-    fun addressParts(text: String): Pair<String?, String>? {
-        var rest = text.trim()
-        // Non-ASCII too (before lowercase(): U+212A lowercases to an ASCII 'k').
-        if (rest.isEmpty() || rest.any { it == '@' || it.isWhitespace() || it.isISOControl() || it.code > 127 } ||
-            rest.contains("%40", ignoreCase = true)
-        ) return null
-        var scheme: String? = null
-        val mark = rest.indexOf("://")
-        if (mark >= 0) {
-            scheme = rest.substring(0, mark).lowercase().takeIf { SCHEME.matches(it) } ?: return null
-            rest = rest.substring(mark + 3)
-        }
-        val end = rest.indexOfFirst { it == '/' || it == '?' || it == '#' || it == '\\' }
-        val authority = if (end >= 0) rest.substring(0, end) else rest
-        val host = when {
-            authority.startsWith("[") -> {
-                val close = authority.indexOf(']').takeIf { it > 0 } ?: return null
-                if (!PORT_PART.matches(authority.substring(close + 1))) return null
-                authority.substring(1, close)
-            }
-            authority.count { it == ':' } == 1 -> {
-                if (!PORT_PART.matches(":" + authority.substringAfter(':'))) return null
-                authority.substringBefore(':')
-            }
-            else -> authority
-        }.lowercase().removeSuffix(".")
-        val plain = if (':' in host) Hosts.parseIpv6(host) != null else DNS_NAME.matches(host)
-        return if (plain) scheme to host else null
-    }
-
-    /** A plain DNS name (also a dotted IPv4): ASCII labels of letters, digits and inner hyphens. */
-    private val DNS_NAME = Regex("^(?=.{1,253}\$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")
 
     /** Own JSON longer than this is not parsed (only `set` and `large` are shown). */
     const val MAX_JSON_CHARS = 64 * 1024

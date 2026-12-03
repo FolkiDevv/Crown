@@ -114,50 +114,29 @@ class SettingsSnapshotTest {
         assertAbsent(built.canonical, "secret_token", "dnsuser", "ass@", "secret_folder", "alice")
     }
 
-    /** Scheme and host only for an unambiguous address: no '@' (nor %40), no whitespace, a plain DNS name or IP literal. */
+    /**
+     * The address rule itself is TelemetryAddress's (TelemetryAddressTest); here: every address key of the snapshot goes
+     * through it, DNS lists and single addresses alike, and no trace of the credentials is left anywhere.
+     */
     @Test
-    fun anAddressWithAnyAtOrAnOddHostIsOnlySet() {
-        fun parts(text: String) = SettingsSnapshot.addressParts(text)
-        // The after-check's leak: a password of digits and '/' read by a URL parser as host:port/path.
-        assertNull(parts("https://Zq7alice:1234/Zq7a/Zq7b@dns-secret.example.test/q"))
-        assertNull(parts("https://Zq7alice:/Zq7a/Zq7b@dns-secret.example.test/q"))
-        // A user name alone, with or without a slash-laden token.
-        assertNull(parts("alice@dns.example"))
-        assertNull(parts("https://tok/en/x@dns.example"))
-        // '@' in the path, the query, the fragment: the whole value is only set.
-        assertNull(parts("https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/geoip.dat"))
-        assertNull(parts("https://dns.example/q?u=a@b"))
-        assertNull(parts("https://dns.example/q#a@b"))
-        // Percent-encoded '@' (%40) counts as '@'; other percent-encoding in a path is fine.
-        assertNull(parts("https://al%40ice:pw.dns.example/q"))
-        assertNull(parts("https://dns.example/q%40x"))
-        assertEquals("https" to "dns.example", parts("https://dns.example/a%20b"))
-        // Whitespace or control characters inside.
-        assertNull(parts("https://al ice:pw/dns.example"))
-        assertNull(parts("https://dns.example/q\tx"))
-        // Hosts: IPv6 literal (bracketed or bare) yes, with a zone id no; a trailing dot dropped; IDN (non-ASCII) no.
-        assertEquals("tls" to "2001:db8::1", parts("tls://[2001:db8::1]:853"))
-        assertEquals(null to "2001:db8::1", parts("2001:db8::1"))
-        assertNull(parts("https://[fe80::1%25wlan0]/q"))
-        assertNull(parts("fe80::1%wlan0"))
-        assertEquals("https" to "dns.example", parts("https://dns.example./dns-query"))
-        assertNull(parts("https://пример.рф/dns-query"))
-        assertNull(parts("https://\u212Aey.example/dns-query"))
-        assertEquals("https" to "xn--e1afmkfd.xn--p1ai", parts("https://xn--e1afmkfd.xn--p1ai/dns-query"))
-        // Earlier forms.
-        assertNull(parts("socks5://alice:pa#ss@192.0.2.4:1080"))
-        assertNull(parts("https://bob:p/w@dns.example/dns-query"))
-        assertNull(parts("https://tok?en@dns.example"))
-        assertNull(parts("https://alice:pa"))
-        assertNull(parts("https://[2001:db8::1]x"))
-        assertNull(parts("https://u:p@[2001:db8::1]:8443/q"))
-        assertNull(parts("https://user:p@ss/x@dns.example/dns-query"))
-        assertNull(parts("https://me@mail.com:1234/abc@dns.example"))
-        assertNull(parts("dns_under.example"))
-        assertEquals("https" to "dns.example", parts("https://dns.example:8443/dns-query?x=1#f"))
-        val built = build(input(mapOf(SettingsRegistry.REMOTE_DNS.key to "https://carol:se#cret@dns.example.org/dns-query")))
-        assertEquals("""{"set":true}""", SettingsSnapshot.canonical(built.content.getJSONObject("settings").get(SettingsRegistry.REMOTE_DNS.key)))
-        assertAbsent(built.canonical, "carol", "se#cret")
+    fun anAddressKeyWithAnyAtOrAnOddHostIsOnlySet() {
+        val built = build(input(mapOf(
+            // The after-check's leak: a password of digits and '/' that a URL parser reads as host:port/path.
+            SettingsRegistry.REMOTE_DNS.key to "https://Zq7alice:1234/Zq7a/Zq7b@dns-secret.example.test/q",
+            SettingsRegistry.DIRECT_DNS.key to "https://tok/en/x@dns.example, 1.1.1.1",
+            SettingsRegistry.TEST_URL.key to "https://me@mail.com:1234/abc@probe.example",
+            SettingsRegistry.XRAY_GEOIP_URL.key to "https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/geoip.dat",
+            SettingsRegistry.XRAY_GEOSITE_URL.key to "https://\u212Aey.example/geosite.dat",
+        )))
+        val settings = built.content.getJSONObject("settings")
+        for (key in listOf(SettingsRegistry.REMOTE_DNS, SettingsRegistry.DIRECT_DNS, SettingsRegistry.TEST_URL,
+            SettingsRegistry.XRAY_GEOIP_URL, SettingsRegistry.XRAY_GEOSITE_URL)) {
+            assertEquals(key.key, """{"set":true}""", SettingsSnapshot.canonical(settings.get(key.key)))
+        }
+        assertAbsent(built.canonical, "Zq7alice", "Zq7a", "dns-secret", "tok/en", "mail.com", "rules-dat@")
+        val clean = build(input(mapOf(SettingsRegistry.REMOTE_DNS.key to "https://dns.example:8443/dns-query?x=1#f")))
+        assertEquals("""{"host":"dns.example","scheme":"https"}""",
+            SettingsSnapshot.canonical(clean.content.getJSONObject("settings").get(SettingsRegistry.REMOTE_DNS.key)))
     }
 
     @Test
@@ -185,11 +164,12 @@ class SettingsSnapshotTest {
 
     @Test
     fun textWithColonsIsNotAHost() {
-        assertNull(SettingsSnapshot.addressParts("socks:user:pass"))
-        assertNull(SettingsSnapshot.addressParts("urn:secret:token"))
-        assertNull(SettingsSnapshot.addressParts("host.example:8443:extra"))
-        assertEquals(null to "2001:db8::1", SettingsSnapshot.addressParts("2001:db8::1"))
-        assertEquals(null to "1.1.1.1", SettingsSnapshot.addressParts("1.1.1.1:53"))
+        // Forms of the snapshot's earlier tests that TelemetryAddressTest does not have.
+        assertNull(TelemetryAddress.parts("socks:user:pass"))
+        assertNull(TelemetryAddress.parts("urn:secret:token"))
+        assertNull(TelemetryAddress.parts("host.example:8443:extra"))
+        assertNull(TelemetryAddress.parts("https://"))
+        assertEquals(null to "1.1.1.1", TelemetryAddress.parts("1.1.1.1:53"))
     }
 
     @Test
@@ -420,6 +400,5 @@ class SettingsSnapshotTest {
         val fields = built.fields()
         assertEquals(built.hash, fields.getString("hash"))
         assertNotNull(fields.getJSONObject("settings"))
-        assertNull(SettingsSnapshot.addressParts("https://"))
     }
 }
