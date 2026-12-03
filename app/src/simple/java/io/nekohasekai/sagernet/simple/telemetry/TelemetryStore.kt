@@ -125,6 +125,12 @@ class TelemetryStore(private val sql: TelemetrySql) {
         for (statement in SCHEMA) sql.execute(statement)
     }
 
+    /** Reads every column this store uses; throws when the file holds another schema under our version. */
+    fun check() {
+        sql.query("SELECT `seq`, `id`, `vc`, `t`, `mono`, `boot`, `body`, `size` FROM `queue` LIMIT 0") { }
+        sql.query("SELECT `key`, `value` FROM `state` LIMIT 0") { }
+    }
+
     // ------------------------------------------------------------------------------------------------ queue
 
     /**

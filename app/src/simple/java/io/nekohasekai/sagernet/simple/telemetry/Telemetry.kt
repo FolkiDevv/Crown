@@ -66,15 +66,18 @@ object Telemetry {
         }
     }
 
-    /** At least one own subscription is stored. Blocking: off the main thread; false when the database fails. */
+    /**
+     * At least one own subscription is stored: true or false, or null when the database could not be read (never take
+     * that for "none": a farewell would follow). False without telemetry. Blocking: off the main thread.
+     */
     @JvmStatic
-    fun hasOwnSubscription(): Boolean {
+    fun hasOwnSubscription(): Boolean? {
         if (!config.configured) return false
         return try {
             SagerDatabase.groupDao.allGroups().any(::isOwnSubscription)
-        } catch (e: Exception) {
-            Logs.w(e)
-            false
+        } catch (e: Throwable) {
+            android.util.Log.w(TelemetryQueue.TAG, "own subscriptions not read", e)
+            null
         }
     }
 

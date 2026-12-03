@@ -1,6 +1,12 @@
 package io.nekohasekai.sagernet.simple.telemetry
 
-import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteAccessPermException
+import android.database.sqlite.SQLiteCantOpenDatabaseException
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteFullException
+import android.database.sqlite.SQLiteOutOfMemoryException
+import android.database.sqlite.SQLiteReadOnlyDatabaseException
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
@@ -120,7 +126,8 @@ object TelemetryQueue {
      */
     @JvmStatic
     fun recordFile(event: TelemetryEvent): Boolean {
-        if (!Telemetry.configured) return false
+        // UI, :bg and :watch only (not :phoenix, which only restarts the app).
+        if (!Telemetry.configured || process == null) return false
         return try {
             files().write(event.id, event.fileText())
         } catch (e: Throwable) {
@@ -137,9 +144,12 @@ object TelemetryQueue {
      */
     @JvmStatic
     fun onProcessStart() {
-        if (!writer) return
+        // The only check on the main thread: a build without telemetry starts no thread at all. Parsing the build values
+        // and everything else runs on the telemetry thread (cold start).
+        if (BuildConfig.TELEMETRY_URL.isEmpty()) return
         try {
             executor.execute {
+                if (!writer) return@execute
                 TelemetrySwitch.reconcileNow("start")
                 moveFiles()
                 withStore { it.trimAge(now()) }
@@ -176,15 +186,30 @@ object TelemetryQueue {
             val current = open() ?: return null
             try {
                 return block(current)
-            } catch (e: SQLiteDatabaseCorruptException) {
-                Log.w(TAG, "telemetry.db corrupt", e)
-                if (attempt == 0) recreate() else return null
             } catch (e: Throwable) {
-                Log.w(TAG, "telemetry write failed", e)
-                return null
+                if (attempt == 0 && damaged(e)) {
+                    Log.w(TAG, "telemetry.db damaged", e)
+                    recreate()
+                } else {
+                    Log.w(TAG, "telemetry write failed", e)
+                    return null
+                }
             }
         }
         return null
+    }
+
+    /**
+     * The file itself is bad (spec: re-created silently): corrupt pages, a short or unreadable file, a schema that is
+     * not ours. Not a busy lock, a full disk, a read-only or unreachable file, or memory: deleting would not help, and a
+     * lock is the other process at work.
+     */
+    private fun damaged(error: Throwable): Boolean {
+        // The open helper may wrap what a callback threw.
+        val e = generateSequence(error) { it.cause }.take(5).firstOrNull { it is SQLiteException } ?: return false
+        return e !is SQLiteDatabaseLockedException && e !is SQLiteFullException &&
+            e !is SQLiteCantOpenDatabaseException && e !is SQLiteReadOnlyDatabaseException &&
+            e !is SQLiteAccessPermException && e !is SQLiteOutOfMemoryException
     }
 
     private fun open(): TelemetryStore? = synchronized(lock) {
@@ -194,18 +219,21 @@ object TelemetryQueue {
             val opened = newHelper()
             try {
                 val db = opened.writableDatabase
+                // A file of our version but not our tables (another schema under the name) fails here, not later.
+                TelemetryStore(SupportSql(db)).check()
                 helper = opened
                 failedAt = 0L
                 return TelemetryStore(SupportSql(db)).also { store = it }
-            } catch (e: SQLiteDatabaseCorruptException) {
-                // Android re-creates a file damaged at its header itself (assumptions.md 3); this is deeper damage.
-                Log.w(TAG, "telemetry.db corrupt on open", e)
-                runCatching { opened.close() }
-                if (attempt == 0) deleteFiles()
             } catch (e: Throwable) {
-                Log.w(TAG, "telemetry.db not opened", e)
                 runCatching { opened.close() }
-                break
+                // Android re-creates a file damaged at its header itself (assumptions.md 3); this is the rest.
+                if (attempt == 0 && damaged(e)) {
+                    Log.w(TAG, "telemetry.db damaged on open", e)
+                    deleteFiles()
+                } else {
+                    Log.w(TAG, "telemetry.db not opened", e)
+                    break
+                }
             }
         }
         failedAt = SystemClock.elapsedRealtime()

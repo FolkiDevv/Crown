@@ -121,7 +121,8 @@ class TelemetrySwitchTest {
             assertTrue(write, "TelemetrySwitch.groupsChanged(" in body(repo, write))
         }
         val restore = source("src/main/java/io/nekohasekai/sagernet/database/backup/BackupRestore.kt")
-        assertTrue("TelemetrySwitch.groupsChanged(" in body(restore, "fun restore(backup: Loaded"))
+        // Synchronously: the restart after a restore may end the process before queued work runs.
+        assertTrue("TelemetrySwitch.reconcileNow(" in body(restore, "fun restore(backup: Loaded"))
         assertTrue("TelemetryQueue.onProcessStart()" in source("src/main/java/io/nekohasekai/sagernet/SagerNet.kt"))
     }
 

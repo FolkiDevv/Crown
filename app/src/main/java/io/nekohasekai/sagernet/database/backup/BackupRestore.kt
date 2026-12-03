@@ -87,7 +87,8 @@ object BackupRestore {
                 val staged = stage(backup.database, choice, warnings)
                 commit(staged, choice, backup.contents.isAndroid, warnings)
                 // Crown (touch point 25): the restored groups decide the "telemetry on" flag (ADR 0004: never the queue).
-                if (choice.profiles) TelemetrySwitch.groupsChanged("backup restored")
+                // Here and now (a background thread): the restart that follows may kill the process before queued work.
+                if (choice.profiles) TelemetrySwitch.reconcileNow("backup restored")
                 if (choice.profiles || choice.settings) SubscriptionScheduler.schedule()
                 if (choice.settings) RemoteRouteUpdater.schedule()
                 if (choice.ipLists) {

@@ -82,10 +82,10 @@ open class TelemetryProbeReceiver : BroadcastReceiver() {
         val dropped = store.dropped()
         val pairs = store.pairs()?.let { org.json.JSONArray(it).length() } ?: 0
         val first = store.oldest(1).firstOrNull()?.seq
-        "process=${TelemetryQueue.process} enabled=${store.enabled()} pairs=$pairs rows=$rows bytes=$bytes " +
+        "process=${TelemetryQueue.process} pid=${android.os.Process.myPid()} name=${io.nekohasekai.sagernet.SagerNet.application.process} enabled=${store.enabled()} pairs=$pairs rows=$rows bytes=$bytes " +
             "firstSeq=$first dropped(age=${dropped.age} overflow=${dropped.overflow} rejected=${dropped.rejected}) " +
             "files=${TelemetryQueue.files().count()}"
-    } ?: "queue unavailable; files=${TelemetryQueue.files().count()}"
+    } ?: "pid=${android.os.Process.myPid()} queue unavailable; files=${TelemetryQueue.files().count()}"
 }
 
 /** [TelemetryProbeReceiver] in the `:bg` process. */

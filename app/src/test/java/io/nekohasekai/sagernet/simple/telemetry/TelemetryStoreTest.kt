@@ -46,6 +46,17 @@ class TelemetryStoreTest {
     private fun bodyOf(bytes: Int) = "x".repeat(bytes)
 
     @Test
+    fun aForeignSchemaFailsTheCheck() {
+        store.check()
+        JdbcSql(File(dir, "foreign.db")).use { foreign ->
+            foreign.execute("CREATE TABLE `queue` (`x` INTEGER)")
+            foreign.execute("CREATE TABLE `state` (`key` TEXT, `value` TEXT)")
+            val failed = runCatching { TelemetryStore(foreign).check() }.isFailure
+            assertTrue(failed)
+        }
+    }
+
+    @Test
     fun nothingIsQueuedWhileTelemetryIsOff() {
         assertEquals(TelemetryStore.Insert.OFF, store.insert(event("a"), now))
         assertEquals(0L, store.size().first)
