@@ -929,7 +929,7 @@ components:
           type: boolean
         fix_change:
           type: object
-          description: Сервер — ссылкой `ServerRef`; DNS «было/стало» — как есть.
+          description: Сервер — ссылкой `ServerRef`; DNS «было/стало» — как есть, но ссылка только схемой и хостом (без пользователя, пути и запроса).
         elapsed_ms:
           type: integer
         values:
