@@ -1,0 +1,92 @@
+package io.nekohasekai.sagernet.simple.telemetry
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import org.json.JSONObject
+
+/**
+ * DEBUG BUILDS ONLY (source set `src/simple/debug`, never in a release APK): drives the telemetry queue from adb before
+ * real events exist (batches C3-C5). Exported but guarded by `android.permission.DUMP`, which the adb shell holds and
+ * no app can get. [TelemetryProbeReceiver] runs in the UI process, [TelemetryProbeBgReceiver] in `:bg`:
+ *
+ * ```
+ * adb shell am broadcast -n dev.folki.crown.debug/io.nekohasekai.sagernet.simple.telemetry.TelemetryProbeReceiver \
+ *     --es op enqueue --ei size 1024 --ei count 100 [--el age_ms 691200000]
+ * ```
+ * ops: `enqueue` (synthetic `debug_probe` events of about `size` bytes, optionally `age_ms` old), `file` (`count` event
+ * files, as a crashing process writes them), `move` (move the files into the queue now), `reconcile` (the flag),
+ * `trim` (the age limit now), `stats` (counters only). The answer is the broadcast's result data and a
+ * `CrownTelemetry` logcat line.
+ */
+open class TelemetryProbeReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        TelemetryQueue.executor.execute {
+            val answer = try {
+                run(intent)
+            } catch (e: Throwable) {
+                "error: $e"
+            }
+            Log.i(TelemetryQueue.TAG, "probe[${TelemetryQueue.process}] ${intent.getStringExtra("op")}: $answer")
+            pending.resultData = answer
+            pending.finish()
+        }
+    }
+
+    private fun run(intent: Intent): String {
+        if (!Telemetry.configured) return "no telemetry in this build"
+        val count = intent.getIntExtra("count", 1).coerceIn(1, 2000) // one call stays well inside the broadcast timeout
+        return when (val op = intent.getStringExtra("op") ?: "stats") {
+            "enqueue" -> {
+                val size = intent.getIntExtra("size", 256).coerceIn(0, 1024 * 1024)
+                val age = intent.getLongExtra("age_ms", 0L)
+                val results = HashMap<String, Int>()
+                repeat(count) {
+                    val result = TelemetryQueue.recordNow(probe(size, age))?.name ?: "UNAVAILABLE"
+                    results[result] = (results[result] ?: 0) + 1
+                }
+                "$results; ${stats()}"
+            }
+
+            "file" -> {
+                val written = (1..count).count { TelemetryQueue.recordFile(probe(intent.getIntExtra("size", 256), 0L)) }
+                "files written $written; ${stats()}"
+            }
+
+            "move" -> "files moved ${TelemetryQueue.moveFiles()}; ${stats()}"
+            "reconcile" -> "transition ${TelemetrySwitch.reconcileNow("probe")}; ${stats()}"
+            "trim" -> "aged out ${TelemetryQueue.withStore { it.trimAge(TelemetryQueue.now()) }}; ${stats()}"
+            "stats" -> stats()
+            else -> "unknown op $op"
+        }
+    }
+
+    private fun probe(size: Int, ageMs: Long): TelemetryEvent {
+        val base = TelemetryQueue.event("debug_probe")
+        val event = TelemetryEvent(
+            base.id, base.type, base.process, base.t - ageMs, base.mono - ageMs, base.boot, base.vc, JSONObject(),
+        )
+        val pad = (size - event.queued().size - 10).coerceAtLeast(0)
+        if (pad == 0) return event
+        return TelemetryEvent(
+            event.id, event.type, event.process, event.t, event.mono, event.boot, event.vc,
+            JSONObject().put("pad", "x".repeat(pad)),
+        )
+    }
+
+    private fun stats(): String = TelemetryQueue.withStore { store ->
+        val (rows, bytes) = store.size()
+        val dropped = store.dropped()
+        val pairs = store.pairs()?.let { org.json.JSONArray(it).length() } ?: 0
+        val first = store.oldest(1).firstOrNull()?.seq
+        "process=${TelemetryQueue.process} enabled=${store.enabled()} pairs=$pairs rows=$rows bytes=$bytes " +
+            "firstSeq=$first dropped(age=${dropped.age} overflow=${dropped.overflow} rejected=${dropped.rejected}) " +
+            "files=${TelemetryQueue.files().count()}"
+    } ?: "queue unavailable; files=${TelemetryQueue.files().count()}"
+}
+
+/** [TelemetryProbeReceiver] in the `:bg` process. */
+class TelemetryProbeBgReceiver : TelemetryProbeReceiver()
