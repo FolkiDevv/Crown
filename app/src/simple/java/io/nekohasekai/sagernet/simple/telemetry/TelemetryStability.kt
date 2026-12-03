@@ -271,7 +271,6 @@ object TelemetryStability {
     }
 
     @RequiresApi(30)
-    @RequiresApi(30)
     private fun exitRecord(info: ApplicationExitInfo) = ExitRecord(
         processName = info.processName,
         pid = info.pid,
