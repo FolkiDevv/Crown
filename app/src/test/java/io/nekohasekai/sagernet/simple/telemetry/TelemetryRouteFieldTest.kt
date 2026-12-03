@@ -71,8 +71,9 @@ class TelemetryRouteFieldTest {
         assertTrue(GZIPInputStream(moved.gzip.inputStream()).use { it.readBytes() }.contentEquals(moved.bytes))
         // Same events, same header otherwise.
         val before = JSONObject(String(built.bytes, Charsets.UTF_8))
-        assertEquals(before.keySet(), sent.keySet())
-        for (key in before.keySet()) if (key != "route") assertTrue(key, JSONObject().put("v", before.get(key)).similar(JSONObject().put("v", sent.get(key))))
+        val keys = before.keys().asSequence().toSet()
+        assertEquals(keys, sent.keys().asSequence().toSet())
+        for (key in keys) if (key != "route") assertEquals(key, before.get(key).toString(), sent.get(key).toString())
         // And back: the route follows the path each time.
         assertEquals("core", unzip(moved.on(TelemetryPath.CORE).gzip).getString("route"))
     }
