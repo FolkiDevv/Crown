@@ -278,13 +278,20 @@ object SettingsSnapshot {
     private fun mayHoldComma(server: String) = server.substringAfter("://").any { it == '/' || it == '?' || it == '#' }
 
     private val SCHEME = Regex("^[a-z][a-z0-9+.-]{0,15}$")
-    private val HOST = Regex("^[a-z0-9._%:-]{1,253}$")
     private val PORT_PART = Regex("^(:\\d{1,5})?$")
 
-    /** (scheme or null, host) of one address, or null when it has no recognisable host. */
+    /**
+     * (scheme or null, host) of one address, or null (shown as `{"set": true}`) unless it is unambiguous: the raw text
+     * has no '@' (also not as `%40`), no whitespace or control character, and its host is a plain DNS name (ASCII,
+     * a trailing dot dropped) or an IP literal (no zone id). Credentials in any position, even where a URL parser would
+     * read a user name as the host, therefore never reach the snapshot.
+     */
     @JvmStatic
     fun addressParts(text: String): Pair<String?, String>? {
         var rest = text.trim()
+        if (rest.isEmpty() || rest.any { it == '@' || it.isWhitespace() || it.isISOControl() } ||
+            rest.contains("%40", ignoreCase = true)
+        ) return null
         var scheme: String? = null
         val mark = rest.indexOf("://")
         if (mark >= 0) {
@@ -292,34 +299,25 @@ object SettingsSnapshot {
             rest = rest.substring(mark + 3)
         }
         val end = rest.indexOfFirst { it == '/' || it == '?' || it == '#' || it == '\\' }
-        var authority = if (end >= 0) rest.substring(0, end) else rest
-        // An '@' past the cut belongs to user info (a password with '/', '?' or '#', maybe with '@' too) when the cut
-        // authority already has one, the cut is not a '/', or no '/' comes before it; deeper in a path (jsDelivr's
-        // repo@version) it does not.
-        val at = if (end >= 0) rest.indexOf('@', end) else -1
-        if (at >= 0) {
-            val slash = rest.indexOf('/', end + 1)
-            if ('@' in authority || rest[end] != '/' || slash < 0 || at < slash) return null
-        }
-        authority = authority.substring(authority.lastIndexOf('@') + 1)
+        val authority = if (end >= 0) rest.substring(0, end) else rest
         val host = when {
             authority.startsWith("[") -> {
                 val close = authority.indexOf(']').takeIf { it > 0 } ?: return null
                 if (!PORT_PART.matches(authority.substring(close + 1))) return null
                 authority.substring(1, close)
             }
-            // "host:port"; "user:password" without its '@' (cut off above) has no numeric port.
             authority.count { it == ':' } == 1 -> {
                 if (!PORT_PART.matches(":" + authority.substringAfter(':'))) return null
                 authority.substringBefore(':')
             }
             else -> authority
         }.lowercase().removeSuffix(".")
-        if (!HOST.matches(host)) return null
-        // A colon only in an IPv6 literal: "user:pass" or "host:port:x" is not a host.
-        if (':' in host && Hosts.parseIpv6(host.substringBefore('%')) == null) return null
-        return scheme to host
+        val plain = if (':' in host) Hosts.parseIpv6(host) != null else DNS_NAME.matches(host)
+        return if (plain) scheme to host else null
     }
+
+    /** A plain DNS name (also a dotted IPv4): ASCII labels of letters, digits and inner hyphens. */
+    private val DNS_NAME = Regex("^(?=.{1,253}\$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")
 
     /** Own JSON longer than this is not parsed (only `set` and `large` are shown). */
     const val MAX_JSON_CHARS = 64 * 1024

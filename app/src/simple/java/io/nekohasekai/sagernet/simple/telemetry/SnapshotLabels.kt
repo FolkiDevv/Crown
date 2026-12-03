@@ -346,6 +346,7 @@ object SnapshotLabels {
         AutoRecheck.KEY_LAST_AT to skip(TIME),
         // Upstream's restore writes it (BackupRestore's private REMEMBER_ID): the selected profile of a backup.
         "remember_id" to skip("an id"),
+        SubscriptionTelemetry.KEY_REPAIR_REFRESH to skip(TIME),
     )
 
     /** Key families Crown code keeps per group (`SubscriptionState`). */

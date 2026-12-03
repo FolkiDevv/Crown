@@ -107,34 +107,53 @@ class SettingsSnapshotTest {
         val settings = built.content.getJSONObject("settings")
         assertEquals("""{"host":"dns.example.org","scheme":"https"}""",
             SettingsSnapshot.canonical(settings.get(SettingsRegistry.REMOTE_DNS.key)))
-        assertEquals("""{"host":"dns2.example.org","scheme":"https"}""",
-            SettingsSnapshot.canonical(settings.get(SettingsRegistry.DIRECT_DNS.key)))
+        // User info anywhere: only set.
+        assertEquals("""{"set":true}""", SettingsSnapshot.canonical(settings.get(SettingsRegistry.DIRECT_DNS.key)))
         assertEquals("""{"host":"probe.example.com","scheme":"https"}""",
             SettingsSnapshot.canonical(settings.get(SettingsRegistry.TEST_URL.key)))
         assertAbsent(built.canonical, "secret_token", "dnsuser", "ass@", "secret_folder", "alice")
     }
 
+    /** Scheme and host only for an unambiguous address: no '@' (nor %40), no whitespace, a plain DNS name or IP literal. */
     @Test
-    fun aPasswordWithASlashHashOrQuestionMarkNeverGivesTheUser() {
-        assertNull(SettingsSnapshot.addressParts("socks5://alice:pa#ss@192.0.2.4:1080"))
-        assertNull(SettingsSnapshot.addressParts("https://bob:p/w@dns.example/dns-query"))
-        assertNull(SettingsSnapshot.addressParts("https://tok?en@dns.example"))
-        assertNull(SettingsSnapshot.addressParts("alice:pa#ss@dns.example"))
-        assertNull(SettingsSnapshot.addressParts("https://alice:pa"))
-        assertNull(SettingsSnapshot.addressParts("https://[2001:db8::1]x"))
-        assertEquals("https" to "2001:db8::1", SettingsSnapshot.addressParts("https://u:p@[2001:db8::1]:8443/q"))
-        assertEquals("https" to "dns.example", SettingsSnapshot.addressParts("https://al%40ice:p%23ss@dns.example/q"))
-        assertEquals("https" to "dns.example", SettingsSnapshot.addressParts("https://al ice:pa ss@dns.example/q"))
-        assertEquals(null to "dns.example", SettingsSnapshot.addressParts("alice@dns.example"))
-        // A password with '@' and '/', '?' or '#'; a user name with '@'.
-        assertNull(SettingsSnapshot.addressParts("https://user:p@ss/x@dns.example/dns-query"))
-        assertNull(SettingsSnapshot.addressParts("https://user:p@ss?x@dns.example"))
-        assertNull(SettingsSnapshot.addressParts("https://user:p@ss#x@dns.example"))
-        assertNull(SettingsSnapshot.addressParts("https://me@mail.com:1234/abc@dns.example"))
-        assertNull(SettingsSnapshot.addressParts("https://tok?en/x@dns.example"))
-        // An '@' deeper in a path is not user info.
-        assertEquals("https" to "cdn.jsdelivr.net",
-            SettingsSnapshot.addressParts("https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/geoip.dat"))
+    fun anAddressWithAnyAtOrAnOddHostIsOnlySet() {
+        fun parts(text: String) = SettingsSnapshot.addressParts(text)
+        // The after-check's leak: a password of digits and '/' read by a URL parser as host:port/path.
+        assertNull(parts("https://Zq7alice:1234/Zq7a/Zq7b@dns-secret.example.test/q"))
+        assertNull(parts("https://Zq7alice:/Zq7a/Zq7b@dns-secret.example.test/q"))
+        // A user name alone, with or without a slash-laden token.
+        assertNull(parts("alice@dns.example"))
+        assertNull(parts("https://tok/en/x@dns.example"))
+        // '@' in the path, the query, the fragment: the whole value is only set.
+        assertNull(parts("https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/geoip.dat"))
+        assertNull(parts("https://dns.example/q?u=a@b"))
+        assertNull(parts("https://dns.example/q#a@b"))
+        // Percent-encoded '@' (%40) counts as '@'; other percent-encoding in a path is fine.
+        assertNull(parts("https://al%40ice:pw.dns.example/q"))
+        assertNull(parts("https://dns.example/q%40x"))
+        assertEquals("https" to "dns.example", parts("https://dns.example/a%20b"))
+        // Whitespace or control characters inside.
+        assertNull(parts("https://al ice:pw/dns.example"))
+        assertNull(parts("https://dns.example/q\tx"))
+        // Hosts: IPv6 literal (bracketed or bare) yes, with a zone id no; a trailing dot dropped; IDN (non-ASCII) no.
+        assertEquals("tls" to "2001:db8::1", parts("tls://[2001:db8::1]:853"))
+        assertEquals(null to "2001:db8::1", parts("2001:db8::1"))
+        assertNull(parts("https://[fe80::1%25wlan0]/q"))
+        assertNull(parts("fe80::1%wlan0"))
+        assertEquals("https" to "dns.example", parts("https://dns.example./dns-query"))
+        assertNull(parts("https://пример.рф/dns-query"))
+        assertEquals("https" to "xn--e1afmkfd.xn--p1ai", parts("https://xn--e1afmkfd.xn--p1ai/dns-query"))
+        // Earlier forms.
+        assertNull(parts("socks5://alice:pa#ss@192.0.2.4:1080"))
+        assertNull(parts("https://bob:p/w@dns.example/dns-query"))
+        assertNull(parts("https://tok?en@dns.example"))
+        assertNull(parts("https://alice:pa"))
+        assertNull(parts("https://[2001:db8::1]x"))
+        assertNull(parts("https://u:p@[2001:db8::1]:8443/q"))
+        assertNull(parts("https://user:p@ss/x@dns.example/dns-query"))
+        assertNull(parts("https://me@mail.com:1234/abc@dns.example"))
+        assertNull(parts("dns_under.example"))
+        assertEquals("https" to "dns.example", parts("https://dns.example:8443/dns-query?x=1#f"))
         val built = build(input(mapOf(SettingsRegistry.REMOTE_DNS.key to "https://carol:se#cret@dns.example.org/dns-query")))
         assertEquals("""{"set":true}""", SettingsSnapshot.canonical(built.content.getJSONObject("settings").get(SettingsRegistry.REMOTE_DNS.key)))
         assertAbsent(built.canonical, "carol", "se#cret")
@@ -151,9 +170,9 @@ class SettingsSnapshotTest {
         assertEquals("""{"host":"dns.example","scheme":"https"}""", dns("https://dns.example/q/1,42"))
         assertEquals("""[{"host":"1.1.1.1"},{"host":"2606:4700:4700::1111"}]""", dns("1.1.1.1, 2606:4700:4700::1111"))
         // Commas inside user info never let a piece of it start a server.
-        assertEquals("""{"host":"dns.example","scheme":"https"}""", dns("https://user:pa,ss,wo,rd@dns.example"))
-        assertEquals("""{"host":"dns.example","scheme":"https"}""", dns("https://user:12,34,56@dns.example"))
-        assertEquals("""{"host":"dns.example","scheme":"https"}""", dns("https://u,s,er:pw@dns.example"))
+        assertEquals("""{"set":true}""", dns("https://user:pa,ss,wo,rd@dns.example"))
+        assertEquals("""{"set":true}""", dns("https://user:12,34,56@dns.example"))
+        assertEquals("""{"set":true}""", dns("https://u,s,er:pw@dns.example"))
     }
 
     @Test
@@ -213,7 +232,7 @@ class SettingsSnapshotTest {
     @Test
     fun aCustomDnsGivesOnlySchemeAndHost() {
         val built = build(input(mapOf(
-            SettingsRegistry.REMOTE_DNS.key to "https://dnsuser:DnsUrlPassword@dns.example.org:8443/dns-query?x=1",
+            SettingsRegistry.REMOTE_DNS.key to "https://dns.example.org:8443/dns-query?x=1",
             SettingsRegistry.DIRECT_DNS.key to "tls://198.51.100.53:853, udp://[2001:db8::53]:5353",
         )))
         val settings = built.content.getJSONObject("settings")
