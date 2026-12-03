@@ -13,6 +13,8 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.outbound.config.AutoSelectorBuild
+import io.nekohasekai.sagernet.simple.telemetry.AutoRebuildTrigger
+import io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -199,6 +201,7 @@ object AutoSelectorRuntime {
         if (closed != null) {
             closed.monitor?.cancel()
             persistHealth(closed)
+            ConnectionTelemetry.onAutoClosed() // Crown (touch point 27)
         }
         publish()
     }
@@ -261,6 +264,7 @@ object AutoSelectorRuntime {
                 return@launch post(app.getString(R.string.autosel_notice_select_failed, e.readableMessage))
             }
             post(if (memberId < 0) R.string.autosel_notice_automatic else R.string.autosel_notice_pinned)
+            if (memberId >= 0) ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.PIN) // Crown (touch point 27)
             run.kick.trySend(Unit)
         }
     }
@@ -281,6 +285,7 @@ object AutoSelectorRuntime {
                 return@launch post(app.getString(R.string.autosel_notice_recheck_failed, e.readableMessage))
             }
             post(R.string.autosel_notice_rechecking)
+            ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.RECHECK) // Crown (touch point 27)
             run.kick.trySend(Unit)
         }
     }
@@ -331,6 +336,7 @@ object AutoSelectorRuntime {
             if (!restart || running == null) return@launch
             Logs.i("[Auto selector] The subscription replaced profiles it was running on — rebuilding.")
             post(R.string.autosel_notice_subscription)
+            ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.GROUP_CHANGED) // Crown (touch point 27)
             withContext(Dispatchers.Main) { if (current() === running) rebuild(running, null) }
         }
     }
@@ -341,7 +347,11 @@ object AutoSelectorRuntime {
      * pool and the next ones run, unless the pool holds no others.
      */
     private fun onExhausted(run: Run) {
-        if (SagerNet.underlyingNetwork == null) {
+        // Crown (touch point 27): the telemetry's auto_rebuild, also when no network keeps the pool
+        val counts = synchronized(lock) { run.sample }?.let { Triple(it.membersProbed, it.membersAlive, it.membersQualified) }
+        val network = SagerNet.underlyingNetwork != null
+        ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.EXHAUSTED, counts, network)
+        if (!network) {
             Logs.w("[Auto selector] Every profile is failing, but this device has no network connection — keeping the current pool.")
             return
         }
@@ -443,6 +453,7 @@ object AutoSelectorRuntime {
             // A pending restart (another profile, a rebuild) replaces this run anyway.
             if (!same || synchronized(lock) { pending != null }) return@withContext
             Logs.i("[Auto selector] Every profile is measured and the best ones changed — rebuilding with the full ranking.")
+            ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.FINISH_EARLY) // Crown (touch point 27)
             synchronized(lock) { rankedFor = profileId }
             service.stopRunner(true)
         }
@@ -559,6 +570,8 @@ object AutoSelectorRuntime {
         // screen coming on polls and publishes at once.
         if (run.service.data.notification?.screenOn?.value != false) publish()
         if (persist) persistHealth(run)
+        // Crown (touch point 27): the member it runs, its switches and the core's probes, for the telemetry
+        ConnectionTelemetry.onAutoSample(run.build.selectorId, run.build.members, sample)
         if (exhausted) onExhausted(run)
     }
 

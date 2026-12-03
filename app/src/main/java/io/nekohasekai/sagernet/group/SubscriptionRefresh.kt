@@ -20,6 +20,7 @@ import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.outbound.Outbound
 import io.nekohasekai.sagernet.outbound.`import`.ImportReport
 import io.nekohasekai.sagernet.outbound.`import`.ProfileImport
+import io.nekohasekai.sagernet.simple.telemetry.SubscriptionTelemetry
 import io.nekohasekai.sagernet.validation.vplural
 import io.nekohasekai.sagernet.validation.vtr
 import kotlinx.coroutines.delay
@@ -68,10 +69,13 @@ internal object SubscriptionRefresh {
      * report goes to the log, and with [Surface.Diff] / [Surface.Report] to a popup.
      */
     suspend fun refresh(gid: Long, surface: Surface, notifyErrors: Boolean) {
+        // Crown (touch point 27): subscription_update of an own subscription, whatever the outcome
+        SubscriptionTelemetry.begin(gid, surface.name, notifyErrors)
         try {
             update(gid, surface, notifyErrors)
         } finally {
             io.nekohasekai.sagernet.simple.SimpleHooks.onSubscriptionRefreshed(gid)
+            SubscriptionTelemetry.end(gid)
         }
     }
 
@@ -102,6 +106,7 @@ internal object SubscriptionRefresh {
         }
         // Likewise when the filters leave nothing: a provider renaming its servers must not empty the group.
         if (servers.isEmpty()) {
+            SubscriptionTelemetry.filteredAll(gid, parsed.size)
             if (info.valid) saveMetadata(group, info)
             val message = str(R.string.subs_filtered_all_aborted, group.name, parsed.size)
             Logs.w(message)
@@ -240,6 +245,8 @@ internal object SubscriptionRefresh {
             GroupRepo.postUpdate(gid)
         }
 
+        if (dbFailed) SubscriptionTelemetry.dbError(gid)
+        SubscriptionTelemetry.updated(gid, parsed.size, servers.size, report)
         Logs.i("<<<<<<<< " + str(R.string.subs_change_of_log, group.name) + "\n" + changeText)
         if (report.hasProblems()) logImportReport(report)
         val diffPopup = surface == Surface.Diff && DataStore.subShowChangePopup
@@ -284,6 +291,7 @@ internal object SubscriptionRefresh {
             // An answer for a URL the user has replaced meanwhile says nothing about the subscription.
             if (GroupRepo.get(gid)?.url?.trim() == url) {
                 io.nekohasekai.sagernet.simple.SimpleHooks.onSubscriptionFetched(gid, fetched.deviceLimit, servers = false, announce = false)
+                SubscriptionTelemetry.fetchFailed(gid, fetched.error, fetched.deviceLimit)
             }
             if (surface == Surface.Report) {
                 // The group is stored before the download: a failed one is fixed through its own TLS, HTTP and User Agent settings.
@@ -309,6 +317,7 @@ internal object SubscriptionRefresh {
         io.nekohasekai.sagernet.simple.SimpleHooks.onSubscriptionFetched(gid, fetched.deviceLimit, result.outbounds.isNotEmpty(), announced)
         // A panel refusing for its device limit sends placeholders at most: the servers of the last update stay.
         if (fetched.deviceLimit) {
+            SubscriptionTelemetry.deviceLimit(gid, result.outbounds.size)
             if (info.valid) saveMetadata(group, info)
             val message = io.nekohasekai.sagernet.simple.SimpleHooks.deviceLimitMessage(if (info.valid) info.announce else "")
             Logs.w("${group.name}: $message")
@@ -318,7 +327,9 @@ internal object SubscriptionRefresh {
         }
         if (result.outbounds.isEmpty()) {
             val probe = result.report()
-            if (looksLikeWebPage(fetched.body)) probe.addFatal(str(R.string.subs_web_page))
+            val webPage = looksLikeWebPage(fetched.body)
+            SubscriptionTelemetry.empty(gid, webPage, probe)
+            if (webPage) probe.addFatal(str(R.string.subs_web_page))
             // Panels answer a device or quota limit with an empty list and an announcement saying why.
             if (info.valid) {
                 if (info.announce.isNotEmpty()) probe.addFatal(str(R.string.subs_announcement_from, group.name, info.announce))
@@ -576,6 +587,7 @@ internal object SubscriptionRefresh {
     internal fun dbError(gid: Long) {
         val message = str(R.string.subs_db_error_corrupted)
         Logs.e(message)
+        SubscriptionTelemetry.dbError(gid)
         SubscriptionQueue.error(gid, message)
     }
 

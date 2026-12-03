@@ -18,6 +18,8 @@ import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.database.SortInput
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
+import io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
+import io.nekohasekai.sagernet.simple.telemetry.LatencySource
 import io.throneproj.mobile.Mobile
 import io.throneproj.mobile.SpeedTestResult
 import kotlinx.coroutines.CancellationException
@@ -326,6 +328,9 @@ internal class TestSession(
                 counted(ProxyEntity.isWorking(latency), ProxyEntity.isUnavailable(latency))
             }
             if (ProxyEntity.isUnavailable(latency)) Logs.w("[${nameOf(result.profileId)}] test error: ${result.error}")
+            // Crown (touch point 27): the delays of own servers for the hourly telemetry aggregate
+            val source = if (hook != null || !interactive) LatencySource.URL_TEST else LatencySource.MANUAL
+            if (!result.connectOnly) toTelemetry(source, result.profileId, latency, result)
             notifyClient {
                 it.onUrlResult(result.profileId, latency, if (result.connectOnly) "" else result.error, false)
             }
@@ -337,7 +342,20 @@ internal class TestSession(
         if (result.error.isNotEmpty()) Logs.w("UrlTest error: ${result.error}")
         val latency = latencyCode(result.latency, result.error, result.connectOnly)
         counted(ProxyEntity.isWorking(latency), ProxyEntity.isUnavailable(latency))
+        if (!result.connectOnly) toTelemetry(LatencySource.CURRENT_CONNECTION, result.profileId, latency, result)
         notifyClient { it.onUrlResult(result.profileId, latency, if (result.connectOnly) "" else result.error, false) }
+    }
+
+    /**
+     * Crown: a measured delay or failure of [profileId] (stored code [latency]) for the telemetry, unless the session
+     * is «Починка»'s ([TestSpec.telemetry]); ConnectionTelemetry keeps only own servers.
+     */
+    private fun toTelemetry(source: LatencySource, profileId: Long, latency: Int, result: ProbeResult) {
+        if (!spec.telemetry) return
+        when {
+            ProxyEntity.isWorking(latency) -> ConnectionTelemetry.onLatency(source, profileId, result.latency, null)
+            ProxyEntity.isUnavailable(latency) -> ConnectionTelemetry.onLatency(source, profileId, null, result.error)
+        }
     }
 
     /** applyIpResult (TestRunner.cpp:144-157). */

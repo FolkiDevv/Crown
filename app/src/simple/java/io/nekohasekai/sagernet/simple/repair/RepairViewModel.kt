@@ -15,6 +15,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.Logs
+import io.nekohasekai.sagernet.simple.telemetry.RepairRunEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -160,18 +161,25 @@ class RepairViewModel(application: Application) : AndroidViewModel(application) 
             )
             val checks = DeviceRepairChecks(getApplication(), environment, journal, gate)
             val engine = RepairEngine(checks, journal)
+            // The results so far, for the telemetry of a stopped run.
+            var last: RepairProgress? = null
             try {
-                val progress = engine.run { progress -> publish { it.copy(progress = progress) } }
+                val progress = engine.run { progress ->
+                    last = progress
+                    publish { it.copy(progress = progress) }
+                }
                 val verdict = RepairVerdict.of(progress.results)
                 // Every check, the skipped ones too (those never reach the device checks, which log the rest).
                 Logs.i("simple repair: results ${summary(progress.results)}")
                 Logs.i("simple repair: finished, verdict ${describe(verdict)}")
+                RepairRunEvent.record(progress.results, verdict, stopped = false)
                 publish { it.copy(running = false, stopping = false, progress = progress, verdict = verdict) }
             } catch (e: CancellationException) {
                 journal.unrestored.takeIf { it.isNotEmpty() }?.let {
                     Logs.w("simple repair: ${it.size} change(s) could not be put back; tried again before the next run")
                 }
                 Logs.i("simple repair: stopped by the user")
+                last?.let { RepairRunEvent.record(it.results, null, stopped = true) }
                 publish { it.copy(running = false, stopping = false, stopped = true) }
                 throw e
             } finally {

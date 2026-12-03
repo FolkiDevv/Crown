@@ -260,13 +260,15 @@ object TelemetryQueue {
             }
 
             override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
-                // Migrations of later versions go here; the queue must survive an app update (packets per version).
+                // The queue must survive an app update (packets per version): each version only adds (C4: `latency`).
+                TelemetryStore(SupportSql(db)).upgrade(oldVersion)
             }
 
             override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
                 // An older app over a newer file: it cannot know the newer schema, and losing unsent events is allowed.
                 db.execSQL("DROP TABLE IF EXISTS `queue`")
                 db.execSQL("DROP TABLE IF EXISTS `state`")
+                db.execSQL(LatencyStore.DROP)
                 onCreate(db)
             }
 

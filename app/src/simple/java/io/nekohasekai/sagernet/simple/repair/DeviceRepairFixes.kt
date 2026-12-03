@@ -14,6 +14,7 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.simple.SimpleHooks
 import io.nekohasekai.sagernet.simple.config.SimpleConfig
 import kotlinx.coroutines.CoroutineScope
+import io.nekohasekai.sagernet.simple.telemetry.SubscriptionTelemetry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
@@ -246,11 +247,17 @@ class DeviceRepairFixes(
             // Bound to a bind of SUBMIT_MS. The claim and a stop/limit are one compare-and-set: a late bind after them
             // submits nothing; a submission claimed before them is part of the run (the update is not rolled back).
             submit = { gid ->
+                // The telemetry's subscription_update of these updates says «repair» (cleared after the barrier).
+                SubscriptionTelemetry.markRepair(true)
                 RepairReloads.detached(SUBMIT_MS, gate) { claim -> CoreServiceClient.call { if (claim()) it.refreshGroup(gid, false) } }
             },
             // A no-op queued behind them in the same FIFO queue: returns once every update before it has run.
             barrier = {
-                RepairReloads.detached(BARRIER_MS, gate) { CoreServiceClient.call { it.resolveProfiles(LongArray(0)) } }
+                try {
+                    RepairReloads.detached(BARRIER_MS, gate) { CoreServiceClient.call { it.resolveProfiles(LongArray(0)) } }
+                } finally {
+                    SubscriptionTelemetry.markRepair(false)
+                }
                 // The lists of this process learn about the writes of `:bg`.
                 for (gid in groups) {
                     GroupRepo.postUpdate(gid)

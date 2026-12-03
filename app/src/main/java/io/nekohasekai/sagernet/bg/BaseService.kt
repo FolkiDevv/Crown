@@ -27,6 +27,7 @@ import io.nekohasekai.sagernet.database.ProfileOrder
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.simple.data.DataGate
+import io.nekohasekai.sagernet.simple.telemetry.ConnectErrorKind
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
@@ -246,14 +247,17 @@ class BaseService {
 
         override fun urlTest(): Int {
             val proxy = data?.proxy?.takeIf { it.isInitialized() } ?: error("core not started")
+            val telemetry = io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
+            val source = io.nekohasekai.sagernet.simple.telemetry.LatencySource.CURRENT_CONNECTION
             try {
                 return runBlocking {
                     urlTestCurrent(
                         proxy.box, proxy.core, DataStore.testUrl, DataStore.urlTestTimeoutMs,
                         exitsThroughVpn(proxy.profile),
                     )
-                }
+                }.also { telemetry.onLatency(source, proxy.profile.id, it, null) } // Crown (touch point 27)
             } catch (e: Exception) {
+                telemetry.onLatency(source, proxy.profile.id, null, e.readableMessage)
                 error(Protocols.genFriendlyMsg(e.readableMessage))
             }
         }
@@ -322,7 +326,10 @@ class BaseService {
 
         fun reload() {
             if (DataStore.selectedProxy == 0L) {
-                stopRunner(false, (this as Context).getString(R.string.profile_empty))
+                stopRunner(
+                    false, (this as Context).getString(R.string.profile_empty),
+                    io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.NO_PROFILE,
+                )
                 return
             }
             val s = data.state
@@ -468,11 +475,18 @@ class BaseService {
          * A restart keeps the service, its notification and the receiver: the new core starts in place, so a switch
          * from the notification or a widget never needs another foreground-service start from the background.
          */
-        fun stopRunner(restart: Boolean = false, msg: String? = null) {
+        fun stopRunner(
+            restart: Boolean = false,
+            msg: String? = null,
+            // Crown (touch point 27): why the connection ends, for the telemetry event session_end
+            reason: io.nekohasekai.sagernet.simple.telemetry.SessionEndReason =
+                io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.USER,
+        ) {
             // A restart's running core keeps serving while the next one is built: its sockets still need protect().
             if (!restart) {
                 // Crown (touch point 12): a stop of any kind ends the connection the system would restore.
                 io.nekohasekai.sagernet.simple.ServiceRestore.onStopRequested()
+                io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry.onStopRequested(reason)
                 DataStore.baseService = null
                 DataStore.vpnService = null
             }
@@ -674,7 +688,11 @@ class BaseService {
                 } catch (error: Throwable) {
                     recordCleanupFailure("service-finish", error)
                     if (startInPlace) {
-                        failRunner("${getString(R.string.service_failed)} ${error.readableMessage}")
+                        failRunner(
+                            "${getString(R.string.service_failed)} ${error.readableMessage}",
+                            kind = io.nekohasekai.sagernet.simple.telemetry.ConnectErrorKind.RESTART_FAILED,
+                            detail = error.readableMessage,
+                        )
                     }
                 }
             }
@@ -685,15 +703,25 @@ class BaseService {
          * offers the DNS settings with it when [dnsSettings], the Xray geo asset settings when [geoSettings], a start
          * without the rule-sets when [ruleSets].
          */
-        fun failRunner(message: String, dnsSettings: Boolean = false, geoSettings: Boolean = false, ruleSets: Boolean = false) {
+        fun failRunner(
+            message: String,
+            dnsSettings: Boolean = false,
+            geoSettings: Boolean = false,
+            ruleSets: Boolean = false,
+            // Crown (touch point 27): the kind and the error text of the failed start, for connect_attempt
+            kind: io.nekohasekai.sagernet.simple.telemetry.ConnectErrorKind =
+                io.nekohasekai.sagernet.simple.telemetry.ConnectErrorKind.OTHER,
+            detail: String? = null,
+        ) {
             io.nekohasekai.sagernet.simple.ServiceRestore.onStartFailed(this as Context, message)
+            io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry.onStartFailed(kind, detail ?: message)
             if (data.state != State.Stopping) {
                 DataStore.serviceError = message
                 DataStore.serviceErrorDns = dnsSettings
                 DataStore.serviceErrorGeo = geoSettings
                 DataStore.serviceErrorRuleSets = ruleSets
             }
-            stopRunner(false, message)
+            stopRunner(false, message, io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.START_FAILED)
         }
 
         fun persistStats() {
@@ -799,10 +827,14 @@ class BaseService {
             if (profile == null) { // gracefully shutdown: https://stackoverflow.com/q/47337857/2245107
                 if (data.notification == null) data.notification = createNotification("")
                 onNoProfile()
-                stopRunner(false, getString(R.string.profile_empty))
+                stopRunner(false, getString(R.string.profile_empty), io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.NO_PROFILE)
                 return
             }
             PlatformNotifications.cancelAlwaysOnNoProfile(this)
+            // Crown (touch point 27): a start begins; only one outside a running session is a connect_attempt
+            io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry.onStarting(
+                profile.id, io.nekohasekai.sagernet.simple.ServiceRestore.restoring,
+            )
 
             val proxy = prepared ?: ProxyInstance(profile, this).also {
                 it.deferRuleSets = deferRuleSets ?: DeferredRuleSets.consume()
@@ -873,37 +905,47 @@ class BaseService {
 
                     lateInit()
                 } catch (_: CancellationException) { // if the job was cancelled, it is canceller's responsibility to call stopRunner
-                } catch (_: UnknownHostException) {
-                    failRunner(getString(R.string.invalid_server))
+                } catch (exc: UnknownHostException) {
+                    failRunner(getString(R.string.invalid_server), kind = ConnectErrorKind.INVALID_SERVER, detail = exc.readableMessage)
                 } catch (exc: LocalDnsFailedException) {
                     failRunner(
                         if (exc.servers.isEmpty()) getString(R.string.local_dns_failed_system)
                         else getString(R.string.local_dns_failed, exc.servers),
                         dnsSettings = true,
+                        kind = ConnectErrorKind.LOCAL_DNS,
                     )
                 } catch (exc: RuleSetDownloadFailedException) {
                     failRunner(
                         getString(R.string.rule_set_deferred_failed, DeferredRuleSets.describe(exc.readableMessage)),
                         ruleSets = true,
+                        kind = ConnectErrorKind.RULE_SET,
+                        detail = exc.readableMessage,
                     )
                 } catch (exc: XrayGeoAssets.DownloadException) {
                     failRunner(
                         if (exc.fetchable) getString(R.string.xray_geo_start_download_failed, exc.readableMessage)
                         else exc.readableMessage,
                         geoSettings = true,
+                        kind = ConnectErrorKind.GEO_DOWNLOAD,
+                        detail = exc.readableMessage,
                     )
                 } catch (exc: Throwable) {
                     // gomobile surfaces Go errors as go.Universe$proxyerror: message only, no stack worth logging
-                    if (exc.javaClass.name.endsWith("proxyerror")) {
+                    val core = exc.javaClass.name.endsWith("proxyerror")
+                    if (core) {
                         Logs.w(exc.readableMessage)
                     } else {
                         Logs.w(exc)
                     }
                     val geoFailure = XrayGeoAssets.describeFailure(exc.readableMessage, profile.displayName())
                     if (geoFailure != null) {
-                        failRunner(geoFailure, geoSettings = true)
+                        failRunner(geoFailure, geoSettings = true, kind = ConnectErrorKind.GEO_OTHER, detail = exc.readableMessage)
                     } else {
-                        failRunner("${getString(R.string.service_failed)} ${exc.readableMessage}")
+                        failRunner(
+                            "${getString(R.string.service_failed)} ${exc.readableMessage}",
+                            kind = if (core) ConnectErrorKind.CORE else ConnectErrorKind.OTHER,
+                            detail = exc.readableMessage,
+                        )
                     }
                 } finally {
                     data.connectingJob = null

@@ -170,6 +170,8 @@ data class ServersSummary(
     val chosenId: Long = 0L,
     /** The current server answered (for «Авто»: any of its servers did). */
     val currentAnswers: Boolean = false,
+    /** Each tested server's delay, null = no answer; the telemetry's `repair_run` lists the own ones. */
+    val delays: Map<Long, Int?> = emptyMap(),
 )
 
 /**

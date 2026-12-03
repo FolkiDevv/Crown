@@ -12,6 +12,7 @@ import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
 import io.nekohasekai.sagernet.simple.subs.FetchMark
 import io.nekohasekai.sagernet.simple.subs.SubscriptionAlerts
 import io.nekohasekai.sagernet.simple.subs.SubscriptionState
+import io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
 import io.nekohasekai.sagernet.simple.telemetry.ProcessSummary
 import io.nekohasekai.sagernet.simple.telemetry.TelemetryStability
 
@@ -47,6 +48,8 @@ object SimpleHooks {
         ServiceRestore.onConnected(app)
         TelemetryStability.onVpnState(ProcessSummary.VPN_CONNECTED)
         NetworkRegimeWatcher.serviceStarted()
+        ConnectionTelemetry.onConnected()
+        ConnectionTelemetry.closeDueLater()
     }
 
     /**
@@ -55,6 +58,9 @@ object SimpleHooks {
      */
     @JvmStatic
     fun onServiceStopped(restart: Boolean) = guarded {
+        // Before the start of the connection is forgotten below: a refused restore ends the session it left.
+        ConnectionTelemetry.onStopped(restart)
+        if (!restart) ConnectionTelemetry.closeDueLater()
         restarting = restart
         TelemetryStability.onVpnState(if (restart) ProcessSummary.VPN_RESTARTING else ProcessSummary.VPN_STOPPED)
         if (!restart) DataStore.configurationStore.remove(KEY_CONNECTED_SINCE)

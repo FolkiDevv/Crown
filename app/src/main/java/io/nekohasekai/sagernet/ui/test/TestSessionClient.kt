@@ -90,8 +90,11 @@ object TestSessionClient {
         return true
     }
 
-    /** Tests [profileIds] (a selection or one profile); pass their [groupId] to offer "Sort" afterwards. */
-    fun startProfiles(kind: Int, profileIds: List<Long>, groupId: Long = 0L): Boolean {
+    /**
+     * Tests [profileIds] (a selection or one profile); pass their [groupId] to offer "Sort" afterwards. Crown (touch
+     * point 27): [telemetry] false keeps the delays out of the telemetry aggregate («Починка»).
+     */
+    fun startProfiles(kind: Int, profileIds: List<Long>, groupId: Long = 0L, telemetry: Boolean = true): Boolean {
         val m = begin(kind, "", groupId, false) ?: return false
         prepare(m) {
             val ids = profileIds.distinct()
@@ -100,7 +103,7 @@ object TestSessionClient {
             } else {
                 app.getString(R.string.test_panel_scope_selected, ids.size)
             }
-            TestSpec(kind, ids.toLongArray(), scopeLabel = label)
+            TestSpec(kind, ids.toLongArray(), scopeLabel = label, telemetry = telemetry)
         }
         return true
     }

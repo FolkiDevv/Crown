@@ -72,7 +72,8 @@ class TelemetryStore(private val sql: TelemetrySql) {
     }
 
     companion object {
-        const val VERSION = 1
+        /** 1: queue and state (C2); 2: table `latency` of the hourly delay aggregate (C4, [LatencyStore]). */
+        const val VERSION = 2
 
         /** 7 days (design D5): inside the backend's 30-day `seen` window. */
         const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
@@ -123,12 +124,22 @@ class TelemetryStore(private val sql: TelemetrySql) {
 
     fun create() {
         for (statement in SCHEMA) sql.execute(statement)
+        latency.create()
     }
+
+    /** The migration of a file of version [from] (the open helper's onUpgrade): each version only adds. */
+    fun upgrade(from: Int) {
+        if (from < 2) latency.create()
+    }
+
+    /** The hourly delay aggregate in this file (C4). */
+    val latency: LatencyStore get() = LatencyStore(sql)
 
     /** Reads every column this store uses; throws when the file holds another schema under our version. */
     fun check() {
         sql.query("SELECT `seq`, `id`, `vc`, `t`, `mono`, `boot`, `body`, `size` FROM `queue` LIMIT 0") { }
         sql.query("SELECT `key`, `value` FROM `state` LIMIT 0") { }
+        sql.query("SELECT `window`, `server`, `source`, `ms`, `error` FROM `latency` LIMIT 0") { }
     }
 
     /** Our schema and `PRAGMA quick_check` says "ok"; throws or returns false for a damaged file. */

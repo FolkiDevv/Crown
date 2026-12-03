@@ -19,6 +19,7 @@ import io.nekohasekai.sagernet.simple.modes.ServiceChange
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
 import io.nekohasekai.sagernet.simple.modes.TrafficModeApplier
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
+import io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -338,12 +339,15 @@ object NetworkRegimeWatcher {
                 Logs.i("simple regime: $tag: no internet, the traffic mode stays as it is")
                 return
             }
+            // The regime the traffic mode followed so far, for the telemetry's regime_change.
+            val previous = runCatching { RegimeStore.read()?.regime?.key }.getOrNull() ?: "none"
             val (verdict, change) = TrafficModeApplier.applyRegime(app, RegimeRecord(regime, ticket.network)) { m, rev ->
                 gate.verdict(ticket, currentNetwork(owner), m, rev)
             }
             when (verdict) {
                 ProbeGate.Verdict.ACCEPTED -> {
                     Logs.i("simple regime: $tag: ${regime.key} applied (service change: ${change.name.lowercase()})")
+                    ConnectionTelemetry.onRegimeChanged(previous, regime.key)
                     updateWarning(owner, ticket.network)
                     WhitelistZoneState.changed(app, ticket.network, fromWatcher = true)
                 }
