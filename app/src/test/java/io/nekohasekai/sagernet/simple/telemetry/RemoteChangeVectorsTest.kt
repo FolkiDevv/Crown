@@ -203,6 +203,9 @@ class RemoteChangeVectorsTest {
         )
         // Review r3 R3-2: a comma inside the user info is not a list separator (no part of the credential shown).
         assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://user:p,ss@dns.example/q"))
+        // Review r3 N3-1: nor is a comma inside a DoH path (the rest of the path is not shown).
+        assertEquals("https://dns.example", RemoteChangeText.dnsShown("https://dns.example/q,abc123token"))
+        assertEquals("1.1.1.1, [2001:db8::1], local", RemoteChangeText.dnsShown("1.1.1.1, [2001:db8::1],local"))
         assertTrue(RemoteChangeText.dnsShown(List(40) { "https://host$it.example/q" }.joinToString(",")).length <= 160)
     }
 }

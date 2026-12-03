@@ -134,7 +134,7 @@ object RemoteChangeText {
         return list.joinToString(", ") { dnsOne(it) }.take(160)
     }
 
-    private val PLAIN_ADDRESS = Regex("""[A-Za-z0-9.-]{1,253}|\[?[0-9A-Fa-f:.]{2,45}]?""")
+    private val PLAIN_ADDRESS = Regex("""[0-9]{1,3}(\.[0-9]{1,3}){3}|\[?[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*]?""")
 
     private fun dnsOne(value: String): String {
         val sep = value.indexOf("://")
