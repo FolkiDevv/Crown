@@ -78,13 +78,13 @@ Release plan также падает, если `versionCode` новой сбор
 
 ### Телеметрия
 
-Телеметрия (`openspec/changes/add-proactive-telemetry`) встраивается в сборку значениями, которые и так извлекаемы из APK, поэтому это переменные репозитория (Settings → Secrets and variables → Actions → Variables), а не секреты. Workflow Release передаёт их шагу сборки переменными окружения с теми же именами; при локальной сборке их задают так же или свойствами Gradle. Секрет здесь один — токен загрузки, он в окружении `telemetry`.
+Телеметрия (`openspec/changes/add-proactive-telemetry`) встраивается в сборку значениями, которые и так извлекаемы из APK, поэтому это не секреты, а переменные окружения `release` (Settings → Environments → release → Environment variables); job `telemetry-upload` получает адрес из выхода job `release`. Workflow Release передаёт их шагу сборки переменными окружения с теми же именами; при локальной сборке их задают так же или свойствами Gradle. Секрет здесь один — токен загрузки, он в окружении `telemetry`.
 
 | Имя | Где | Свойство Gradle | Значение |
 |---|---|---|---|
-| `CROWN_TELEMETRY_URL` | переменная | `crown.telemetry.url` | адрес Backend телеметрии: `https://host` или `https://host:port`, без пути. Адрес не с `https://` — сборка падает |
-| `CROWN_TELEMETRY_DOMAINS` | переменная | `crown.telemetry.domains` | домены Своей подписки через запятую (поддомены входят), например `sub.example.com,example.net` |
-| `CROWN_TELEMETRY_KEYS` | переменная | `crown.telemetry.keys` | до двух открытых ключей Ed25519 через запятую, каждый `kid:<32 байта в base64url>` |
+| `CROWN_TELEMETRY_URL` | переменная `release` | `crown.telemetry.url` | адрес Backend телеметрии: `https://host` или `https://host:port`, без пути. Адрес не с `https://` — сборка падает |
+| `CROWN_TELEMETRY_DOMAINS` | переменная `release` | `crown.telemetry.domains` | домены Своей подписки через запятую (поддомены входят), например `sub.example.com,example.net` |
+| `CROWN_TELEMETRY_KEYS` | переменная `release` | `crown.telemetry.keys` | до двух открытых ключей Ed25519 через запятую, каждый `kid:<32 байта в base64url>` |
 | `TELEMETRY_UPLOAD_TOKEN` | секрет окружения `telemetry` | — | токен загрузки из CI (`Authorization: Bearer`), тот же, что у backend; строка без пробелов. В приложение не попадает |
 
 **Сборка без телеметрии** — пустой `CROWN_TELEMETRY_URL` (переменная не задана или пуста): приложение ведёт себя как без телеметрии, домены и ключи не используются. Так собираются CI pull request'ов (`ci.yml` их не передаёт) и локальные сборки без этих переменных.

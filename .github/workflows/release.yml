@@ -9,7 +9,7 @@ name: Release
 # (openspec add-proactive-telemetry, design.md D12); that upload never blocks the release.
 # Secrets live in two environments that only main may use (CROWN.md, "Секреты выпуска"): release (SIGNING_*, given to
 # the Gradle step only) and telemetry (TELEMETRY_UPLOAD_TOKEN, given to the upload step of its own job only). The
-# telemetry build values are public (they ship in the APK), so they are repository variables.
+# telemetry build values are public (they ship in the APK), so they are variables of the release environment.
 on:
   push:
     branches:
@@ -36,6 +36,9 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       mapping: ${{ steps.mapping.outputs.path }}
       published: ${{ steps.publish.outputs.published }}
+      # The telemetry build values are variables of the release environment; the upload job (environment telemetry)
+      # gets the address from here.
+      telemetry-url: ${{ vars.CROWN_TELEMETRY_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -190,13 +193,13 @@ jobs:
       - name: Upload plan
         id: telemetry
         env:
-          HAS_URL: ${{ vars.CROWN_TELEMETRY_URL != '' }}
+          HAS_URL: ${{ needs.release.outputs.telemetry-url != '' }}
           HAS_TOKEN: ${{ secrets.TELEMETRY_UPLOAD_TOKEN != '' }}
         run: |
           set -euo pipefail
           UPLOAD=false
           if [ "$HAS_URL" != true ]; then
-            echo "::warning::No CROWN_TELEMETRY_URL variable: this build has no telemetry, its mapping and symbols are not uploaded"
+            echo "::warning::No CROWN_TELEMETRY_URL variable in the release environment: this build has no telemetry, its mapping and symbols are not uploaded"
           elif [ "$HAS_TOKEN" != true ]; then
             echo "::warning::No TELEMETRY_UPLOAD_TOKEN secret in the telemetry environment: the mapping and symbols of this release are not uploaded"
           else
@@ -230,7 +233,7 @@ jobs:
         env:
           GO_OUTCOME: ${{ steps.go.outcome }}
           MAPPING: ${{ needs.release.outputs.mapping }}
-          CROWN_TELEMETRY_URL: ${{ vars.CROWN_TELEMETRY_URL }}
+          CROWN_TELEMETRY_URL: ${{ needs.release.outputs.telemetry-url }}
           TELEMETRY_UPLOAD_TOKEN: ${{ secrets.TELEMETRY_UPLOAD_TOKEN }}
         run: |
           if [ "$GO_OUTCOME" = success ] && go build -C tools/gosymindex -buildvcs=false -o "$RUNNER_TEMP/gosymindex" .; then
