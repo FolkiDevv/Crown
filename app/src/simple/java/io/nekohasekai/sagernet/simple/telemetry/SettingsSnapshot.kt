@@ -85,10 +85,10 @@ object SettingsSnapshot {
      * a foreign subscription never gets here, nor an own one without a shortUuid (no `sub` to file it under).
      */
     @JvmStatic
-    fun <T> ownGroups(items: List<T>, domains: List<String>, urlOf: (T) -> String, describe: (T, String) -> Group): List<Group> =
+    fun <T> ownGroups(items: List<T>, domainHashes: List<String>, urlOf: (T) -> String, describe: (T, String) -> Group): List<Group> =
         items.mapNotNull { item ->
             val url = urlOf(item)
-            if (url.isEmpty() || !OwnSubscriptions.isOwn(url, domains)) return@mapNotNull null
+            if (url.isEmpty() || !OwnSubscriptions.isOwn(url, domainHashes)) return@mapNotNull null
             val short = OwnSubscriptions.shortUuid(url) ?: return@mapNotNull null
             describe(item, OwnSubscriptions.subHash(short))
         }.distinctBy { it.sub }

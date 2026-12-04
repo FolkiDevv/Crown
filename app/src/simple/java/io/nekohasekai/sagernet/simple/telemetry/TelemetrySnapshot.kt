@@ -81,11 +81,11 @@ object TelemetrySnapshot {
         val rows = DataStore.configurationStore.all()
         val groups = SagerDatabase.groupDao.allGroups()
         val byId = groups.associateBy { it.id }
-        val domains = Telemetry.config.domains
-        fun own(group: ProxyGroup?) = group != null && group.isSubscription && OwnSubscriptions.isOwn(group.url, domains)
+        val domainHashes = Telemetry.config.domainHashes
+        fun own(group: ProxyGroup?) = group != null && group.isSubscription && OwnSubscriptions.isOwn(group.url, domainHashes)
         fun long(key: String) = rows[key]?.trim()?.toLongOrNull() ?: 0L
 
-        val ownGroups = SettingsSnapshot.ownGroups(groups, domains, { it.url }) { group, sub ->
+        val ownGroups = SettingsSnapshot.ownGroups(groups, domainHashes, { it.url }) { group, sub ->
             SettingsSnapshot.Group(
                 sub = sub,
                 archive = group.archive,
@@ -140,7 +140,7 @@ object TelemetrySnapshot {
      * managed id restored from a crafted backup can point at a user's route, which then shows only the token.
      */
     private fun routeSource(profile: RouteProfile, smartId: Long, whitelistId: Long, groups: Map<Long, ProxyGroup>): Pair<String, String?> {
-        val domains = Telemetry.config.domains
+        val domainHashes = Telemetry.config.domainHashes
         return when {
             // «Умный» is the remote «Bypass Russia» profile (TrafficModes.ensureSmartRoute).
             profile.id == smartId && !profile.is_raw && profile.is_remote && profile.remote_url == TrafficModes.SMART_ROUTE_URL ->
@@ -150,10 +150,10 @@ object TelemetrySnapshot {
             profile.is_raw -> "raw" to null
             profile.source_gid > 0 -> {
                 val group = groups[profile.source_gid]
-                if (group != null && group.isSubscription && OwnSubscriptions.isOwn(group.url, domains)) "own" to profile.name
+                if (group != null && group.isSubscription && OwnSubscriptions.isOwn(group.url, domainHashes)) "own" to profile.name
                 else "foreign" to null
             }
-            profile.is_remote -> if (OwnSubscriptions.isOwn(profile.remote_url, domains)) "own" to profile.name else "remote" to null
+            profile.is_remote -> if (OwnSubscriptions.isOwn(profile.remote_url, domainHashes)) "own" to profile.name else "remote" to null
             else -> "user" to null
         }
     }

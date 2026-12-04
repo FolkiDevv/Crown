@@ -21,8 +21,8 @@ class TelemetrySwitchTest {
 
     private class Group(var url: String, var hwid: String = "")
 
-    private val domains = listOf("example.org", "10.0.2.2")
-    private val own1 = "https://sub.example.org/AbCd1234"
+    private val domains = listOf("example.org", "10.0.2.2").map(OwnSubscriptions::domainHash)
+    private val own1 = "https://example.org/AbCd1234"
     private val own2 = "http://10.0.2.2:24150/EfGh5678"
     private val foreign = "https://other.net/Zz99"
 

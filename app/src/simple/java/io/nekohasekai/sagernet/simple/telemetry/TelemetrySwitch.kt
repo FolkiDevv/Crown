@@ -67,17 +67,17 @@ object TelemetrySwitch {
     class OwnState(@JvmField val own: Boolean, @JvmField val pairs: String?) {
         companion object {
             fun of(groups: List<ProxyGroup>): OwnState =
-                of(groups, Telemetry.config.domains, { it.url }, Telemetry::effectiveHwid)
+                of(groups, Telemetry.config.domainHashes, { it.url }, Telemetry::effectiveHwid)
 
             /**
              * [items] are the stored groups (archived ones count), [urlOf] their subscription URL ("" for an ordinary
-             * group). Own when one URL's host is in [domains], whether or not it has a shortUuid for a pair.
+             * group). Own when one URL's host is behind [domainHashes], whether or not it has a shortUuid for a pair.
              */
             @JvmStatic
-            fun <T> of(items: List<T>, domains: List<String>, urlOf: (T) -> String, hwidOf: (T) -> String): OwnState {
-                val own = items.filter { urlOf(it).isNotEmpty() && OwnSubscriptions.isOwn(urlOf(it), domains) }
+            fun <T> of(items: List<T>, domainHashes: List<String>, urlOf: (T) -> String, hwidOf: (T) -> String): OwnState {
+                val own = items.filter { urlOf(it).isNotEmpty() && OwnSubscriptions.isOwn(urlOf(it), domainHashes) }
                 if (own.isEmpty()) return OwnState(false, null)
-                return OwnState(true, pairsJson(OwnSubscriptions.identities(own, domains, urlOf, hwidOf)))
+                return OwnState(true, pairsJson(OwnSubscriptions.identities(own, domainHashes, urlOf, hwidOf)))
             }
         }
     }

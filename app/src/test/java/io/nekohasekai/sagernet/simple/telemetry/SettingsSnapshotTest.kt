@@ -20,7 +20,7 @@ import org.junit.Test
  */
 class SettingsSnapshotTest {
 
-    private val domains = listOf("sub.crown.test")
+    private val domains = listOf(OwnSubscriptions.domainHash("sub.crown.test"))
 
     private class StoredGroup(val url: String, val options: String)
 
