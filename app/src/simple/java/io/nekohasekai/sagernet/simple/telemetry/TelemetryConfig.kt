@@ -16,25 +16,30 @@ class TelemetryConfig private constructor(
     @JvmField val url: String,
     /** The backend host as OkHttp gives it: lowercase, an IPv6 literal without brackets. */
     @JvmField val host: String,
-    /** Own subscription domains, lowercase; an entry matches itself and its subdomains (IP literals: only itself). */
-    @JvmField val domains: List<String>,
+    /** Hashes of the own subscription hosts ([OwnSubscriptions.domainHash]); a host matches only its own hash. */
+    @JvmField val domainHashes: List<String>,
     @JvmField val keys: List<TelemetryKey>,
 ) {
     val configured: Boolean get() = url.isNotEmpty()
 
     companion object {
 
+        private val HASH = Regex("[0-9a-f]{64}")
+
         @JvmField
         val NONE = TelemetryConfig("", "", emptyList(), emptyList())
 
-        /** Never throws: an address that does not parse disables telemetry, a key that does not parse is skipped. */
+        /**
+         * Never throws: an address that does not parse disables telemetry, a host hash or key that does not parse is
+         * skipped.
+         */
         @JvmStatic
         fun parse(url: String, domains: String, keys: String): TelemetryConfig {
             val parsed = url.trim().takeIf { it.startsWith("https://", ignoreCase = true) }?.toHttpUrlOrNull()
                 ?: return NONE
             val host = parsed.host
             if (host.isEmpty()) return NONE
-            val domainList = domains.split(',').mapNotNull { OwnSubscriptions.normalizeDomain(it) }.distinct()
+            val hashList = domains.split(',').map { it.trim().lowercase() }.filter { HASH.matches(it) }.distinct()
             val keyList = keys.split(',').mapNotNull { entry ->
                 val colon = entry.indexOf(':')
                 if (colon <= 0) return@mapNotNull null
@@ -44,7 +49,7 @@ class TelemetryConfig private constructor(
             }
             val base = "https://" + parsed.host.let { if (':' in it) "[$it]" else it } +
                 if (parsed.port == 443) "" else ":${parsed.port}"
-            return TelemetryConfig(base, host, domainList, keyList)
+            return TelemetryConfig(base, host, hashList, keyList)
         }
     }
 }

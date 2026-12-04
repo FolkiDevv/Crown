@@ -1,12 +1,16 @@
 package crown.telemetry
 
+import java.net.InetAddress
 import java.net.URI
 import java.net.URISyntaxException
+import java.net.UnknownHostException
+import java.security.MessageDigest
 import java.util.Base64
 
 /**
  * The telemetry build values (openspec add-proactive-telemetry, design D2), checked and normalized: the backend
- * address `https://host[:port]`, the own subscription domains and up to two Ed25519 public keys `kid:base64url`.
+ * address `https://host[:port]`, the hashes of the own subscription hosts and up to two Ed25519 public keys
+ * `kid:base64url`.
  * An empty [url] means no telemetry, and then the other two are empty as well.
  *
  * Plain Kotlin without Gradle types: buildSrc turns the [IllegalArgumentException] of [parse] into a failed build,
@@ -23,6 +27,9 @@ class TelemetryBuildValues(val url: String, val domains: String, val keys: Strin
         const val MAX_KEYS = 2
         const val KEY_BYTES = 32
 
+        /** A host is stored as `sha256("crown-domain:" + host)`: the build values and the APK never name it. */
+        const val DOMAIN_HASH_PREFIX = "crown-domain:"
+
         @JvmField
         val NONE = TelemetryBuildValues("", "", "")
 
@@ -31,6 +38,9 @@ class TelemetryBuildValues(val url: String, val domains: String, val keys: Strin
         private val IPV4 = Regex("((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])")
         private val IPV6 = Regex("[0-9a-f:.]*:[0-9a-f:.]*")
         private val KID = Regex("[A-Za-z0-9._-]{1,64}")
+
+        /** 64 hex digits: never a host name, whose labels are at most 63 characters. */
+        private val HASH = Regex("[0-9a-f]{64}")
 
         /**
          * The values as given (null or blank = not set). Without an address the domains and keys are dropped: the
@@ -68,27 +78,94 @@ class TelemetryBuildValues(val url: String, val domains: String, val keys: Strin
         }
 
         /**
-         * Comma separated host names (a leading `*.` or `.` is dropped: subdomains always count) or IP literals,
-         * lowercase, without duplicates. At least one is required with an address: without it no subscription is own.
+         * Comma separated own subscription hosts, each either its hash (`sha256("crown-domain:" + host)` in hex, see
+         * [domainHash]) or the host itself (a host name or IP literal), which is hashed here. Only the exact host
+         * counts, never its subdomains, so a wildcard fails. Gives the lowercase hashes without duplicates; at least
+         * one is required with an address: without it no subscription is own.
          */
         @JvmStatic
         fun normalizeDomains(raw: String): String {
             val out = LinkedHashSet<String>()
             for ((index, item) in raw.split(',').withIndex()) {
-                var domain = item.trim().lowercase()
-                if (domain.isEmpty()) continue
-                domain = domain.removePrefix("*.").removePrefix(".").removeSuffix(".")
-                if (domain.startsWith("[") && domain.endsWith("]")) domain = domain.substring(1, domain.length - 1)
-                val valid = when {
-                    domain.contains(':') -> IPV6.matches(domain)
-                    IPV4.matches(domain) -> true
-                    else -> domain.length <= 253 && HOSTNAME.matches(domain)
+                val entry = item.trim().lowercase()
+                if (entry.isEmpty()) continue
+                if (HASH.matches(entry)) {
+                    out.add(entry)
+                    continue
                 }
-                require(valid) { "$DOMAINS_NAME: entry ${index + 1} is not a host name or IP address (use punycode for IDN)" }
-                out.add(domain)
+                val host = normalizeHost(entry)
+                require(host != null) {
+                    "$DOMAINS_NAME: entry ${index + 1} is not a SHA-256 hash, a host name or an IP address " +
+                        "(use punycode for IDN; no wildcards: only the exact host counts)"
+                }
+                out.add(domainHash(host))
             }
             require(out.isNotEmpty()) { "$DOMAINS_NAME is empty while $URL_NAME is set" }
             return out.joinToString(",")
+        }
+
+        /**
+         * The host as the app's OkHttp gives it for a URL (lowercase, no trailing dot, an IPv6 literal in its
+         * canonical form without brackets); null for anything else.
+         */
+        @JvmStatic
+        fun normalizeHost(entry: String): String? {
+            var host = entry.trim().lowercase().removeSuffix(".")
+            if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length - 1)
+            return when {
+                host.contains(':') -> if (IPV6.matches(host)) canonicalIpv6(host) else null
+                IPV4.matches(host) -> host
+                host.length <= 253 && HOSTNAME.matches(host) -> host
+                else -> null
+            }
+        }
+
+        /** `sha256("crown-domain:" + host)` in 64 lowercase hex digits; [host] as [normalizeHost] gives it. */
+        @JvmStatic
+        fun domainHash(host: String): String =
+            MessageDigest.getInstance("SHA-256").digest((DOMAIN_HASH_PREFIX + host).toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+
+        /**
+         * OkHttp's canonical host of an IPv6 literal (`HttpUrl` host): an IPv4-mapped address becomes dotted IPv4,
+         * any other RFC 5952 (lowercase, no leading zeros, the longest run of two or more zero groups as `::`). A
+         * bracketed literal is parsed without a DNS lookup.
+         */
+        private fun canonicalIpv6(literal: String): String? {
+            val address = try {
+                InetAddress.getByName("[$literal]")
+            } catch (e: UnknownHostException) {
+                return null
+            }
+            val bytes = address.address
+            if (bytes.size == 4) return address.hostAddress
+            var runOffset = -1
+            var runLength = 0
+            var i = 0
+            while (i < bytes.size) {
+                val start = i
+                while (i < 16 && bytes[i].toInt() == 0 && bytes[i + 1].toInt() == 0) i += 2
+                val length = i - start
+                if (length > runLength && length >= 4) {
+                    runOffset = start
+                    runLength = length
+                }
+                i += 2
+            }
+            val out = StringBuilder()
+            i = 0
+            while (i < bytes.size) {
+                if (i == runOffset) {
+                    out.append(':')
+                    i += runLength
+                    if (i == 16) out.append(':')
+                } else {
+                    if (i > 0) out.append(':')
+                    out.append(Integer.toHexString(((bytes[i].toInt() and 0xff) shl 8) or (bytes[i + 1].toInt() and 0xff)))
+                    i += 2
+                }
+            }
+            return out.toString()
         }
 
         /** Up to [MAX_KEYS] comma separated `kid:base64url` keys of [KEY_BYTES] bytes each, distinct kids; may be empty. */

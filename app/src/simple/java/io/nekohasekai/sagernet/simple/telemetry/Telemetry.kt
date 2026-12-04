@@ -38,9 +38,9 @@ object Telemetry {
     @JvmStatic
     fun keys(): List<TelemetryKey> = config.keys
 
-    /** The subscription URL [url] belongs to an own subscription (its host in the build's domains). */
+    /** The subscription URL [url] belongs to an own subscription (its host is one of the build's hosts). */
     @JvmStatic
-    fun isOwnSubscriptionUrl(url: String): Boolean = config.configured && OwnSubscriptions.isOwn(url, config.domains)
+    fun isOwnSubscriptionUrl(url: String): Boolean = config.configured && OwnSubscriptions.isOwn(url, config.domainHashes)
 
     @JvmStatic
     fun isOwnSubscription(group: ProxyGroup): Boolean = group.isSubscription && isOwnSubscriptionUrl(group.url)
@@ -59,7 +59,7 @@ object Telemetry {
     fun identities(): List<TelemetryIdentity> {
         if (!config.configured) return emptyList()
         return try {
-            OwnSubscriptions.identities(SagerDatabase.groupDao.allGroups(), config.domains, { it.url }, ::effectiveHwid)
+            OwnSubscriptions.identities(SagerDatabase.groupDao.allGroups(), config.domainHashes, { it.url }, ::effectiveHwid)
         } catch (e: Exception) {
             Logs.w(e)
             emptyList()
@@ -89,13 +89,13 @@ object Telemetry {
     @JvmStatic
     fun subscriptionHopHeaders(url: String, identity: RequestIdentity): ((HttpUrl) -> List<Pair<String, String>>)? {
         if (!config.configured) return null
-        val domains = config.domains
+        val domainHashes = config.domainHashes
         val hwid = try {
-            OwnSubscriptions.forcedHwid(url, identity, domains)
+            OwnSubscriptions.forcedHwid(url, identity, domainHashes)
         } catch (e: Exception) {
             Logs.w(e)
             null
         } ?: return null
-        return { hop -> OwnSubscriptions.hopHeaders(hop.host, hwid, domains) }
+        return { hop -> OwnSubscriptions.hopHeaders(hop.host, hwid, domainHashes) }
     }
 }

@@ -68,8 +68,24 @@ class TelemetryBuildValuesTest {
         assertTrue(failure("https://t.example.org", domains = " , ").contains("CROWN_TELEMETRY_DOMAINS"))
         assertTrue(failure("https://t.example.org", domains = "exa mple.org").contains("entry 1"))
         assertTrue(failure("https://t.example.org", domains = "example.org,пример.рф").contains("entry 2"))
-        val values = TelemetryBuildValues.parse("https://t.example.org", " Example.org ,*.sub.example.net,.x.io,example.org,[::1],10.0.2.2", null)
-        assertEquals("example.org,sub.example.net,x.io,::1,10.0.2.2", values.domains)
+        // No wildcards: only the exact host counts, and a leading dot no longer means "with subdomains".
+        assertTrue(failure("https://t.example.org", domains = "*.example.org").contains("entry 1"))
+        assertTrue(failure("https://t.example.org", domains = "example.org,.x.io").contains("entry 2"))
+        // Not 64 hex digits, and no host name either (a label is at most 63 characters).
+        assertTrue(failure("https://t.example.org", domains = "a".repeat(64) + "0").contains("entry 1"))
+        assertTrue(failure("https://t.example.org", domains = "g".repeat(64)).contains("entry 1"))
+        assertFalse(failure("https://t.example.org", domains = "secret-host.example.org,bad host").contains("secret-host"))
+    }
+
+    @Test
+    fun domainsBecomeHashesOfTheExactHosts() {
+        fun hash(host: String) = TelemetryBuildValues.domainHash(host)
+        val values = TelemetryBuildValues.parse("https://t.example.org", " Example.org ,sub.example.net.,example.org,[0:0::1],10.0.2.2", null)
+        assertEquals(listOf("example.org", "sub.example.net", "::1", "10.0.2.2").map(::hash).joinToString(","), values.domains)
+        // A hash passes as it is (lowercased), and a host and its hash are one entry.
+        val given = hash("sub.example.org")
+        assertEquals(given, TelemetryBuildValues.parse("https://t.example.org", " ${given.uppercase()} ", null).domains)
+        assertEquals(given, TelemetryBuildValues.parse("https://t.example.org", "$given,sub.example.org", null).domains)
     }
 
     @Test
