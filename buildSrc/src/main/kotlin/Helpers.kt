@@ -50,8 +50,9 @@ fun Project.updateSignerPin(): String {
 
 /**
  * Crown telemetry (openspec add-proactive-telemetry, design D2): the backend address `-Pcrown.telemetry.url` /
- * `CROWN_TELEMETRY_URL`, the own subscription domains `crown.telemetry.domains` / `CROWN_TELEMETRY_DOMAINS` and up to
- * two public keys `crown.telemetry.keys` / `CROWN_TELEMETRY_KEYS`. No address = no telemetry; an address other than
+ * `CROWN_TELEMETRY_URL`, the own subscription hosts `crown.telemetry.domains` / `CROWN_TELEMETRY_DOMAINS` (hashes, or
+ * plain hosts the build hashes: BuildConfig only ever gets hashes) and up to two public keys `crown.telemetry.keys` /
+ * `CROWN_TELEMETRY_KEYS`. No address = no telemetry; an address other than
  * `https://host[:port]`, an address without domains, or a bad key fails the build ([TelemetryBuildValues]).
  */
 fun Project.telemetryBuildValues(): TelemetryBuildValues {
