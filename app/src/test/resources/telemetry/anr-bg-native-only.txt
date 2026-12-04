@@ -1,0 +1,19 @@
+----- pid 28891 at 2026-12-03 11:16:00.245001200+0300 -----
+Cmd line: dev.folki.crown.debug:bg
+ABI: 'x86_64'
+Ppid: 473
+
+".crown.debug:bg" sysTid=28891
+    #00 pc 00000000026e30e1  /data/app/~~XXXX==/dev.folki.crown.debug-XXXX==/lib/x86_64/libthrone.so (BuildId: 55fca3a954a41052f749509004ff004184c3b34f)
+
+"Profile Saver" sysTid=28928
+    #00 pc 0000000000059978  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+24) (BuildId: aa76614279c09bc4bbbbbec6ba4a811e)
+    #01 pc 0000000000482557  /apex/com.android.art/lib64/libart.so (art::ConditionVariable::TimedWait(art::Thread*, long, int)+151) (BuildId: ee39087e94b33f52a6702ae4ffb86dc0)
+    #02 pc 0000000000672ebc  /apex/com.android.art/lib64/libart.so (art::ProfileSaver::RunProfileSaverThread(void*)+3020) (BuildId: ee39087e94b33f52a6702ae4ffb86dc0)
+    #03 pc 000000000008c7af  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*) (.__uniq.67847048707805468364044055584648682506)+63) (BuildId: aa76614279c09bc4bbbbbec6ba4a811e)
+    #04 pc 000000000008670d  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+45) (BuildId: aa76614279c09bc4bbbbbec6ba4a811e)
+
+".crown.debug:bg" sysTid=29016
+    #00 pc 00000000026e30e3  /data/app/~~XXXX==/dev.folki.crown.debug-XXXX==/lib/x86_64/libthrone.so (BuildId: 55fca3a954a41052f749509004ff004184c3b34f)
+
+----- end 28891 -----

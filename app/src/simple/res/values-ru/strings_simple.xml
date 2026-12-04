@@ -280,9 +280,17 @@
     <string name="simple_advanced_all_summary">Входящие подключения, маршрутизация, подписки и всё остальное</string>
     <string name="simple_updates_header">Обновления</string>
     <string name="simple_update_check">Проверять обновления ежедневно</string>
-    <string name="simple_update_check_summary">Показывать уведомление, когда выходит новая версия</string>
+    <string name="simple_update_check_summary">Сообщать о новой версии в приложении и уведомлением</string>
     <string name="simple_update_beta">Предварительные версии</string>
     <string name="simple_update_beta_summary">Также предлагать тестовые версии при проверке обновлений</string>
+    <!-- Шторка обновления и карточка на главном экране (новая версия приложения) -->
+    <string name="simple_update_title">Доступна версия %1$s</string>
+    <string name="simple_update_pre">Предварительная версия</string>
+    <string name="simple_update_installed">Сейчас установлена %1$s</string>
+    <string name="simple_update_whats_new">Что нового</string>
+    <string name="simple_update_no_notes">Список изменений — на странице выпуска.</string>
+    <string name="simple_update_release_page">Страница выпуска</string>
+    <string name="simple_update_card_body">Посмотрите, что нового, и обновите приложение за минуту.</string>
     <string name="simple_server_whitelist">Сервер для белых списков</string>
     <string name="simple_server_working">Работают в этой сети: %1$d из %2$d</string>
     <string name="simple_wl_zone_title">Вы вне зоны белых списков</string>
@@ -406,6 +414,7 @@
     <string name="simple_repair_skip_android">Не проверено: недоступно в этой версии Android</string>
     <string name="simple_repair_skip_no_time">Не проверено: не удалось узнать точное время</string>
     <string name="simple_repair_skip_busy">Не проверено: идёт другая проверка</string>
+    <string name="simple_repair_skip_headless">Не проверено: в запуске администратора нет проверки соединения</string>
     <string name="simple_repair_skip_timeout">Не проверено: проверка заняла слишком много времени</string>
     <string name="simple_repair_skip_error">Не проверено: проверка не удалась</string>
     <string name="simple_repair_skip_stopped">Не проверено: остановлено</string>
@@ -565,6 +574,18 @@
     <string name="simple_crash_prompt_text">В прошлый раз Crown неожиданно закрылся. Отправить журнал разработчикам, чтобы они исправили ошибку?</string>
     <string name="simple_crash_prompt_service_text">Отправить журнал разработчикам, чтобы они исправили ошибку?</string>
     <string name="simple_crash_send">Отправить журнал</string>
+    <!-- Пакет журнала в поддержку (телеметрия C8): только при Своей подписке в сборке с адресом backend. -->
+    <string name="simple_support_send">Отправить в поддержку</string>
+    <string name="simple_support_sending">Отправляем в поддержку…</string>
+    <string name="simple_support_started">Отправляем журнал в поддержку…</string>
+    <string name="simple_support_sent">Журнал отправлен, номер %1$s</string>
+    <string name="simple_support_later">Отправим, когда появится связь</string>
+    <string name="simple_support_refused">Сервер не принял журнал</string>
+    <string name="simple_support_failed">Не удалось собрать журнал</string>
+    <string name="simple_telemetry_log_pending">Журнал ждёт отправки</string>
+    <string name="simple_telemetry_log_pending_summary">Собран %1$s. Уйдёт со следующей отправкой.</string>
+    <string name="simple_telemetry_log_last">Последний отправленный журнал</string>
+    <string name="simple_telemetry_log_last_summary">Номер %1$s, %2$s</string>
     <string name="simple_crash_dismiss">Не отправлять</string>
 
     <!-- Экран и уведомление об ошибке данных (stop-wiping-database-on-open-error) -->
@@ -591,4 +612,73 @@
     <string name="simple_data_rebuilt_dismiss">Понятно</string>
     <string name="simple_data_notice_title">Crown не смог открыть свои данные</string>
     <string name="simple_data_notice_text">VPN не запущен. Откройте Crown, чтобы узнать, что случилось.</string>
+
+    <!-- Статус телеметрии (openspec add-proactive-telemetry, «Статус телеметрии в простом интерфейсе») -->
+    <string name="simple_telemetry_title">Телеметрия</string>
+    <string name="simple_telemetry_back">Назад</string>
+    <string name="simple_telemetry_summary">Доставлено в %1$s · ждут %2$d</string>
+    <string name="simple_telemetry_summary_never">Ещё не доставлялось · ждут %1$d</string>
+    <string name="simple_telemetry_explain">Подписку выдал ваш администратор, поэтому Crown отправляет ему сведения о сбоях подключения и падениях. Адреса серверов других подписок и ваш трафик не отправляются.</string>
+    <string name="simple_telemetry_last_delivery">Последняя доставка</string>
+    <string name="simple_telemetry_never">Ещё не было</string>
+    <string name="simple_telemetry_waiting">Ждут отправки</string>
+    <string name="simple_telemetry_last_attempt">Последняя попытка не удалась</string>
+    <string name="simple_telemetry_failed_no_network">%1$s: нет сети</string>
+    <string name="simple_telemetry_failed_unreachable">%1$s: сервер недоступен</string>
+    <string name="simple_telemetry_failed_rejected">%1$s: сервер отклонил данные</string>
+    <string name="simple_telemetry_failed_waiting">%1$s: сервер попросил подождать</string>
+    <string name="simple_telemetry_farewell">Идёт прощальная отправка</string>
+    <string name="simple_telemetry_farewell_summary">Подписка удалена. Ждущие события отправляются, затем удаляются с устройства.</string>
+    <string name="simple_remote_channel">Изменения администратора</string>
+    <string name="simple_remote_channel_description">Настройки, изменённые администратором вашей подписки</string>
+    <string name="simple_remote_title">Настройки изменены администратором</string>
+    <string name="simple_remote_history">Изменения администратора</string>
+    <string name="simple_remote_history_summary">Что администратор изменил на этом устройстве</string>
+    <string name="simple_remote_history_empty">Изменений пока не было</string>
+    <string name="simple_remote_author">Администратор</string>
+    <string name="simple_remote_change_from_to">%1$s: %2$s → %3$s</string>
+    <string name="simple_remote_key_traffic_mode">Режим трафика</string>
+    <string name="simple_remote_key_remote_dns">Удалённый DNS</string>
+    <string name="simple_remote_key_direct_dns">Прямой DNS</string>
+    <string name="simple_remote_key_mtu">MTU</string>
+    <string name="simple_remote_key_vpn_ipv6">IPv6 в VPN</string>
+    <string name="simple_remote_key_split_tunnel">Раздельное туннелирование</string>
+    <string name="simple_remote_key_sub_auto_update">Автообновление подписок</string>
+    <string name="simple_remote_on">вкл.</string>
+    <string name="simple_remote_off">выкл.</string>
+    <string name="simple_remote_split_off">выкл.</string>
+    <plurals name="simple_remote_split_bypass">
+        <item quantity="one">мимо VPN: %d приложение</item>
+        <item quantity="few">мимо VPN: %d приложения</item>
+        <item quantity="many">мимо VPN: %d приложений</item>
+        <item quantity="other">мимо VPN: %d приложения</item>
+    </plurals>
+    <plurals name="simple_remote_split_only">
+        <item quantity="one">только через VPN: %d приложение</item>
+        <item quantity="few">только через VPN: %d приложения</item>
+        <item quantity="many">только через VPN: %d приложений</item>
+        <item quantity="other">только через VPN: %d приложения</item>
+    </plurals>
+    <string name="simple_remote_split_replaced">(список изменён)</string>
+    <string name="simple_remote_interval_on">каждые %1$d мин</string>
+    <string name="simple_remote_interval_off">выкл.</string>
+    <string name="simple_remote_action_update_subscription">Обновление подписки</string>
+    <string name="simple_remote_action_reconnect">Переподключение</string>
+    <string name="simple_remote_action_select_server">Сервер: %1$s</string>
+    <string name="simple_remote_action_select_auto">Сервер: автовыбор</string>
+    <string name="simple_remote_action_run_repair">Починка</string>
+    <string name="simple_remote_action_send_log">Администратор запросил журнал</string>
+    <string name="simple_remote_result_service_off">VPN выключен: применится при следующем подключении</string>
+    <string name="simple_remote_result_unavailable">не выполнено</string>
+    <string name="simple_remote_status_applied">Применено</string>
+    <string name="simple_remote_status_partially_skipped">Применено частично</string>
+    <string name="simple_remote_status_pending">Применяется</string>
+    <plurals name="simple_remote_dropped">
+        <item quantity="one">Не установлено, пропущено: %d приложение</item>
+        <item quantity="few">Не установлены, пропущено: %d приложения</item>
+        <item quantity="many">Не установлены, пропущено: %d приложений</item>
+        <item quantity="other">Не установлены, пропущено: %d приложения</item>
+    </plurals>
+    <string name="simple_remote_split_no_apps">Список приложений не изменён: для «Только выбранные приложения» не осталось ни одного установленного приложения</string>
+    <string name="simple_remote_no_apps">Режим «Только выбранные приложения» не включён: не выбрано ни одного приложения</string>
 </resources>

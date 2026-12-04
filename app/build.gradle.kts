@@ -52,6 +52,15 @@ android {
         res.srcDir("src/simple/res")
         assets.srcDir("src/simple/assets")
     }
+    // Crown: the unit tests check the telemetry build values with the code the build itself runs (add-proactive-telemetry D2).
+    sourceSets.named("test") {
+        java.srcDir("../buildSrc/src/main/kotlin/telemetry")
+    }
+    // Crown (touch point 25): the telemetry queue probe exists only in debug builds (add-proactive-telemetry C2).
+    sourceSets.named("debug") {
+        java.srcDir("src/simple/debug/java")
+        manifest.srcFile("src/simple/debug/AndroidManifest.xml")
+    }
 }
 
 tasks.matching { it.name == "preBuild" }.configureEach {
@@ -84,9 +93,13 @@ dependencies {
     implementation("org.yaml:snakeyaml:1.30")
     implementation("com.github.daniel-stoneuk:material-about-library:3.2.0-rc01")
     implementation("com.jakewharton:process-phoenix:3.0.0")
+    // Crown (touch point 30): Ed25519 of the remote changes (add-proactive-telemetry D7); the platform has it only from API 33.
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.80")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
+    // Crown (touch point 25): the telemetry queue's SQL runs on a real SQLite in the unit tests.
+    testImplementation("org.xerial:sqlite-jdbc:3.49.1.0")
 
     implementation("com.simplecityapps:recyclerview-fastscroll:2.0.1") {
         exclude(group = "androidx.recyclerview")

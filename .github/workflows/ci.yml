@@ -24,6 +24,24 @@ jobs:
         uses: ./.github/actions/android-build
         with:
           tasks: app:testOssDebugUnitTest app:assembleOssDebug
+  # The symbol index tool release.yml runs for the telemetry backend; the Go of the core (.github/actions/throne-core).
+  gosymindex:
+    name: gosymindex tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Test
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l tools/gosymindex)" || { gofmt -l tools/gosymindex; echo "::error::gofmt"; exit 1; }
+          go vet -C tools/gosymindex ./...
+          go test -C tools/gosymindex ./...
   # What merging into main publishes (release.yml). Into main only develop and hotfix/* are merged, and the plan must
   # be publishable; into develop the plan only warns.
   release-plan:

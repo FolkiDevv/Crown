@@ -1819,7 +1819,7 @@
     <string name="update_channel_stable">Channel: stable releases</string>
     <string name="update_channel_beta">Channel: stable and pre-releases</string>
     <string name="update_checking">Checking for updates…</string>
-    <string name="update_up_to_date">Throne is up to date</string>
+    <string name="update_up_to_date">You have the latest version</string>
     <string name="update_check_failed">Could not check for updates</string>
     <string name="update_current_version">Current version: %s</string>
     <string name="update_new_version">New version: %s</string>
@@ -1837,7 +1837,7 @@
     <string name="update_action_close">Close</string>
     <string name="update_action_skip">Skip this version</string>
     <string name="update_downloading">Downloading the update</string>
-    <string name="update_downloading_x">Downloading Throne %s</string>
+    <string name="update_downloading_x">Downloading version %s</string>
     <string name="update_progress">%1$s / %2$s</string>
     <string name="update_verifying">Verifying the update…</string>
     <string name="update_installing">Installing the update…</string>
@@ -1853,9 +1853,9 @@
     <string name="update_install_cancelled">The installation was cancelled.</string>
     <string name="update_install_failed">The installation failed: %s</string>
     <string name="update_permission_title">Allow installing updates</string>
-    <string name="update_permission_message">To update itself, Throne needs the permission to install apps. Enable it for Throne on the next screen, then come back.</string>
+    <string name="update_permission_message">To update itself, the app needs the permission to install apps. Enable it for this app on the next screen, then come back.</string>
     <string name="update_notification_channel">App updates</string>
-    <string name="update_notification_available">Throne %s is available</string>
+    <string name="update_notification_available">Version %s is available</string>
     <string name="update_notification_available_text">Tap to see the update</string>
     <string name="update_notification_ready">The update is ready</string>
     <string name="update_notification_tap_install">Tap to install</string>

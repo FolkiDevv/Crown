@@ -98,6 +98,9 @@ enum class SkipReason {
     /** The check took longer than its time limit. */
     TIMED_OUT,
 
+    /** A run without the screen (remote, add-proactive-telemetry C7) has no URL test of the running connection. */
+    HEADLESS,
+
     /** The check itself failed unexpectedly. */
     ERROR,
 
@@ -170,6 +173,8 @@ data class ServersSummary(
     val chosenId: Long = 0L,
     /** The current server answered (for «Авто»: any of its servers did). */
     val currentAnswers: Boolean = false,
+    /** Each tested server's delay, null = no answer; the telemetry's `repair_run` lists the own ones. */
+    val delays: Map<Long, Int?> = emptyMap(),
 )
 
 /**
@@ -185,6 +190,8 @@ data class StepResult(
     val undoneFix: FixKind? = null,
     /** The setting [fix] (or [undoneFix]) changed, before and after; for the report. */
     val fixChange: FixChange? = null,
+    /** Fixes tried for this check that did not help and were put back (add-proactive-telemetry C7: reported in repair_run). */
+    val rolledBack: List<FixKind> = emptyList(),
     val values: Map<String, Long> = emptyMap(),
     val servers: ServersSummary? = null,
     /** Free text for the report only (an error message); never shown as the explanation. */

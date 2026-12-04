@@ -141,6 +141,8 @@ object DataGate {
      * must not stay for later work. A start of a service in it is refused first (refuseStart); then it ends.
      */
     fun endProcessSoon() {
+        // Telemetry: data_unavailable as a file (this process never gets the exception), and the coming self-kill marked.
+        io.nekohasekai.sagernet.simple.telemetry.TelemetryStability.onDataUnavailable(SagerDatabase.openFailure)
         Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, 5_000)
     }
 
@@ -153,6 +155,8 @@ object DataGate {
     fun onUncaught(throwable: Throwable): Boolean {
         if (DataFiles.causes(throwable).none { it is DatabaseUnavailableException }) return false
         Log.e(TAG, "The database could not be opened", throwable)
+        // Telemetry: a file, no database; queued by the next start that opens it.
+        io.nekohasekai.sagernet.simple.telemetry.TelemetryStability.onDataUnavailable(throwable)
         val app = SagerNet.application
         if (isMainProcess && !screenShown) {
             ProcessPhoenix.triggerRebirth(app, DataProblemActivity.errorIntent(app))
@@ -173,6 +177,7 @@ object DataGate {
     fun refuseStart(service: Service): Boolean {
         if (SagerDatabase.isAvailable()) return false
         Log.e(TAG, "Service start refused: the database could not be opened", SagerDatabase.openFailure)
+        io.nekohasekai.sagernet.simple.telemetry.TelemetryStability.onDataUnavailable(SagerDatabase.openFailure)
         try {
             // started with startForegroundService: it must go to the foreground before it may stop
             val notice = notice(service)

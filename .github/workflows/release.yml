@@ -4,6 +4,9 @@ name: Release
 # the newest published preview of that version; RELEASE=stable publishes v<VERSION_NAME> (skipped when it already
 # exists). A manual run on main does the same; on another branch it only uploads the APKs as a workflow artifact.
 # Pushes to develop and feature branches publish nothing; ci.yml checks the plan on pull requests into main.
+# Every build keeps its R8 mapping (Crown-<ver>-mapping.txt.gz): a release asset and a 90-day artifact on main, in the
+# APK artifact elsewhere. A release on main also uploads the mapping and the libthrone.so symbol indexes to the
+# telemetry backend (openspec add-proactive-telemetry, design.md D12); that upload never blocks the release.
 on:
   push:
     branches:
@@ -52,9 +55,16 @@ jobs:
           fi
           echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
           echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+      # Telemetry build values (CROWN.md, "Секреты сборки"): an empty CROWN_TELEMETRY_URL builds an app without telemetry.
+      # A run that publishes nothing (a manual run off main) gets no address: its mapping is not uploaded, so its
+      # events could not be read on the backend anyway.
       - name: Build
         if: steps.plan.outputs.skip != 'true'
         uses: ./.github/actions/android-build
+        env:
+          CROWN_TELEMETRY_URL: ${{ steps.plan.outputs.publish == 'true' && secrets.CROWN_TELEMETRY_URL || '' }}
+          CROWN_TELEMETRY_DOMAINS: ${{ secrets.CROWN_TELEMETRY_DOMAINS }}
+          CROWN_TELEMETRY_KEYS: ${{ secrets.CROWN_TELEMETRY_KEYS }}
         with:
           tasks: app:assembleOssRelease
           channel: ${{ steps.plan.outputs.channel }}
@@ -65,6 +75,31 @@ jobs:
         env:
           CHANNEL: ${{ steps.plan.outputs.channel }}
         run: python3 buildScript/release_assets.py app/build/outputs/apk/oss/release dist "$CHANNEL"
+      # R8 renumbers the lines of the release dex; only this file maps them back (CROWN.md, "Стек падения выпуска").
+      - name: R8 mapping
+        id: mapping
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          MAPPING=app/build/outputs/mapping/ossRelease/mapping.txt
+          if [ ! -s "$MAPPING" ]; then
+            echo "::error::$MAPPING is missing: R8 wrote no mapping for this build"
+            exit 1
+          fi
+          ARTIFACT=$(sed -n 's/^ARTIFACT_NAME=//p' fork.properties | tr -d '\r[:space:]')
+          OUT="dist/${ARTIFACT}-${TAG#v}-mapping.txt.gz"
+          gzip -9n < "$MAPPING" > "$OUT"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+      - name: Upload mapping artifact
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.publish == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Crown-${{ steps.plan.outputs.tag }}-mapping
+          path: ${{ steps.mapping.outputs.path }}
+          if-no-files-found: error
+          retention-days: 90
       - name: Upload artifact
         if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.publish != 'true'
         uses: actions/upload-artifact@v7
@@ -112,6 +147,54 @@ jobs:
               fi
             } > "$NOTES"
             gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" --title "$TAG" --notes-file "$NOTES"
+          fi
+      # After Publish, and only when it worked: a mapping uploaded for a build that then failed to publish would hold its
+      # versionCode on the backend (another mapping for it is a 409). Only a release from main uploads: the mapping of a
+      # test build from another branch would take the versionCode of the next release (design.md R14).
+      - name: Telemetry upload plan
+        id: telemetry
+        if: steps.plan.outputs.skip != 'true'
+        env:
+          PUBLISH: ${{ steps.plan.outputs.publish }}
+          HAS_URL: ${{ secrets.CROWN_TELEMETRY_URL != '' }}
+          HAS_TOKEN: ${{ secrets.TELEMETRY_UPLOAD_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          UPLOAD=false
+          if [ "$PUBLISH" != true ]; then
+            echo "::notice::Not a release from main: the R8 mapping stays in the workflow artifact, nothing goes to the telemetry backend"
+          elif [ "$HAS_URL" != true ]; then
+            echo "::warning::No CROWN_TELEMETRY_URL secret: this build has no telemetry, its mapping and symbols are not uploaded"
+          elif [ "$HAS_TOKEN" != true ]; then
+            echo "::warning::No TELEMETRY_UPLOAD_TOKEN secret: the mapping and symbols of this release are not uploaded to the telemetry backend"
+          else
+            UPLOAD=true
+          fi
+          echo "upload=$UPLOAD" >> "$GITHUB_OUTPUT"
+      # The ThroneCore AAR cache skips the Go setup of the build, so this step installs Go itself: the Go of the core
+      # (.github/actions/throne-core), whose pclntab gosymindex reads.
+      - name: Setup Go for gosymindex
+        id: go
+        if: steps.telemetry.outputs.upload == 'true'
+        continue-on-error: true
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Upload mapping and symbols to the telemetry backend
+        if: steps.telemetry.outputs.upload == 'true'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          GO_OUTCOME: ${{ steps.go.outcome }}
+          MAPPING: ${{ steps.mapping.outputs.path }}
+          CROWN_TELEMETRY_URL: ${{ secrets.CROWN_TELEMETRY_URL }}
+          TELEMETRY_UPLOAD_TOKEN: ${{ secrets.TELEMETRY_UPLOAD_TOKEN }}
+        run: |
+          if [ "$GO_OUTCOME" = success ] && go build -C tools/gosymindex -buildvcs=false -o "$RUNNER_TEMP/gosymindex" .; then
+            bash buildScript/telemetry_upload.sh dist "$MAPPING" "$RUNNER_TEMP/gosymindex"
+          else
+            echo "::warning::Telemetry upload: no Go or gosymindex did not build, no symbols and no mapping uploaded"
           fi
       - name: Update the preview link
         if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.publish == 'true' && steps.plan.outputs.channel == 'preview'

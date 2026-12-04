@@ -126,6 +126,12 @@ import io.nekohasekai.sagernet.simple.settings.ClassicScreen
 import io.nekohasekai.sagernet.simple.settings.ClassicVisit
 import io.nekohasekai.sagernet.simple.settings.SettingsScreen
 import io.nekohasekai.sagernet.simple.settings.SettingsViewModel
+import io.nekohasekai.sagernet.simple.settings.RemoteHistoryRequest
+import io.nekohasekai.sagernet.simple.settings.RemoteHistoryScreen
+import io.nekohasekai.sagernet.simple.settings.TelemetryStatusScreen
+import io.nekohasekai.sagernet.simple.telemetry.RemoteChangeNotification
+import io.nekohasekai.sagernet.simple.telemetry.RemoteChangeSignal
+import io.nekohasekai.sagernet.simple.settings.rememberTelemetryStatus
 import io.nekohasekai.sagernet.simple.subs.AnnouncementSheet
 import io.nekohasekai.sagernet.simple.subs.NoticeActions
 import io.nekohasekai.sagernet.simple.subs.NoticeCard
@@ -141,7 +147,11 @@ import io.nekohasekai.sagernet.ui.VpnAuthActivity
 import io.nekohasekai.sagernet.ui.VpnRequestActivity
 import io.nekohasekai.sagernet.ui.profile.ProfileSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.profileSettingsIntent
+import io.nekohasekai.sagernet.simple.update.UpdateCard
+import io.nekohasekai.sagernet.simple.update.UpdatePrompt
 import io.nekohasekai.sagernet.update.UpdateActivity
+import io.nekohasekai.sagernet.update.UpdateManager
+import io.nekohasekai.sagernet.update.UpdateNotifications
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import io.nekohasekai.sagernet.utils.BatteryOptimizations
 import io.nekohasekai.sagernet.utils.Theme
@@ -242,6 +252,7 @@ class SimpleActivity : AppCompatActivity() {
         SubscriptionAlerts.ensureChannels(applicationContext)
         if (savedInstanceState == null) requestedSection.value = sectionOf(intent)
         if (savedInstanceState == null) {
+            openRemoteHistory(intent)
             openAnnouncement(intent)
             openProvider(intent)
         }
@@ -273,6 +284,9 @@ class SimpleActivity : AppCompatActivity() {
                     CrashPromptDialog(crash, onSend = { answerCrash(true) }, onDismiss = { answerCrash(false) })
                 } else if (batteryPrompt.value) {
                     BatteryPromptDialog(onAllow = ::allowBackground, onLater = { batteryPrompt.value = false })
+                } else {
+                    // A new version (on entry, after a check, from the notification), after the questions above.
+                    UpdatePrompt()
                 }
             }
         }
@@ -335,6 +349,7 @@ class SimpleActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             // The end of a visit to a classic screen (EXTRA_SECTION) creates a new instance: not an entry.
             if (!askNotificationsOnce() && sectionOf(intent) == null) askBattery()
+            if (sectionOf(intent) == null && !showUpdate(intent)) UpdateManager.checkOnEntry()
             handleImportIntent(intent)
         } else {
             batteryPrompt.value = savedInstanceState.getBoolean(STATE_BATTERY_PROMPT)
@@ -373,9 +388,24 @@ class SimpleActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         sectionOf(intent)?.let { requestedSection.value = it }
+        openRemoteHistory(intent)
         openAnnouncement(intent)
         openProvider(intent)
+        showUpdate(intent)
         handleImportIntent(intent)
+    }
+
+    /**
+     * The update notification was tapped: the check runs in its dialog, and the release found opens in the sheet.
+     * Any app can send the extra to the launcher activity; it only starts a check.
+     */
+    private fun showUpdate(intent: Intent?): Boolean {
+        if (intent?.getBooleanExtra(UpdateNotifications.EXTRA_SHOW_UPDATE, false) != true) return false
+        intent.removeExtra(UpdateNotifications.EXTRA_SHOW_UPDATE)
+        if (!BuildConfig.IN_APP_UPDATER) return false
+        requestedSection.value = SimpleSection.HOME
+        UpdateActivity.start(this, handoff = true)
+        return true
     }
 
     /** A section to show, asked by [EXTRA_SECTION] (the end of a visit to a classic screen: settings). */
@@ -383,6 +413,23 @@ class SimpleActivity : AppCompatActivity() {
 
     private fun sectionOf(intent: Intent?): SimpleSection? =
         intent?.getStringExtra(EXTRA_SECTION)?.let { name -> SimpleSection.entries.firstOrNull { it.name == name } }
+
+    /** The remote change notification (add-proactive-telemetry C7): «Изменения администратора» over the settings. */
+    private fun openRemoteHistory(intent: Intent?) {
+        if (intent?.getBooleanExtra(RemoteChangeNotification.EXTRA_HISTORY, false) != true) return
+        // The task reopened from Recents brings the old notification intent back: not a new tap.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        intent.removeExtra(RemoteChangeNotification.EXTRA_HISTORY)
+        requestedSection.value = SimpleSection.SETTINGS
+        RemoteHistoryRequest.pending.value = true
+    }
+
+    /** A remote change applied in :bg while this screen is started: the sections read the stored values again. */
+    private val remoteChanges = RemoteChangeSignal.Watch {
+        modes.refresh()
+        settings.refresh()
+        home.refreshServer()
+    }
 
     /** A provider message notification's «Подробнее»: the announcement opens over the home screen, once. */
     private fun openAnnouncement(intent: Intent?) {
@@ -432,11 +479,13 @@ class SimpleActivity : AppCompatActivity() {
         notices.resumed()
         // Auto connect, updates and the theme may have been changed in the classic interface meanwhile.
         settings.refresh()
+        remoteChanges.start(this)
         clipboardCheck = true
         // Each time the user comes back to the app, until it runs without battery optimization.
         if (leftApp) {
             leftApp = false
             askBattery()
+            UpdateManager.checkOnEntry()
         }
         // A subscription whose import was interrupted (process killed during its first download) updates itself again.
         lifecycleScope.launch {
@@ -457,6 +506,7 @@ class SimpleActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        remoteChanges.stop(this)
         home.setForeground(false)
         if (leaving()) leftApp = true
         // A page opened as the activity starts can hide it before its first onResume, with no onPause to arm it.
@@ -863,7 +913,7 @@ fun SimpleApp(
             testConnection = { timeoutMs -> home.testConnection(timeoutMs) },
             requestConsent = { repair.requestConsent() },
             startVpn = { SagerNet.startService() },
-            stopVpn = { home.stop() },
+            stopVpn = { home.stop(io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.APP.key) }, // the telemetry's session_end: not the user's Stop
             connects = { home.connects },
             awaitConnected = { after, timeoutMs -> home.awaitConnected(after, timeoutMs) },
         )
@@ -924,6 +974,7 @@ fun SimpleApp(
                 again = { repair.start(repairEnvironment) },
                 close = repair::close,
                 export = repair::export,
+                sendSupport = repair::sendSupport,
                 open = { target ->
                     if (target == RepairAction.SERVERS) {
                         repair.close()
@@ -1081,6 +1132,9 @@ private fun HomeSection(
     val state by home.state.collectAsStateWithLifecycle()
     val noticesState by notices.state.collectAsStateWithLifecycle()
     val modesState by modes.state.collectAsStateWithLifecycle()
+    // A version the user skipped in the notification, or a pre-release once they are off, gets no card.
+    val known by UpdateManager.known.collectAsStateWithLifecycle()
+    val knownUpdate = remember(known) { known?.takeUnless(UpdateManager::unwanted) }
     val context = LocalContext.current
     LaunchedEffect(home) {
         home.messages.collect { snackbar.showSnackbar(context.getString(it)) }
@@ -1112,6 +1166,7 @@ private fun HomeSection(
                 notice = noticesState.home?.let { notice ->
                     { noticeModifier -> NoticeCard(notice, noticeActions, noticeModifier) }
                 },
+                update = knownUpdate?.let { offer -> { cardModifier -> UpdateCard(offer, cardModifier) } },
             )
         }
     }
@@ -1274,10 +1329,32 @@ private fun SettingsSection(
     LaunchedEffect(modes) {
         modes.messages.collect { snackbar.showSnackbar(context.getString(it)) }
     }
+    // «Телеметрия» (add-proactive-telemetry C6): a screen over the section, kept across recreation; its row shows in the
+    // advanced mode while an own subscription or a farewell is there.
+    var telemetryOpen by rememberSaveable { mutableStateOf(false) }
+    // «Изменения администратора» (C7): from «Телеметрия» or from the notification (RemoteHistoryRequest).
+    var historyOpen by rememberSaveable { mutableStateOf(false) }
+    val historyRequested by RemoteHistoryRequest.pending
+    LaunchedEffect(historyRequested) {
+        if (historyRequested) {
+            historyOpen = true
+            RemoteHistoryRequest.pending.value = false
+        }
+    }
+    val telemetry by rememberTelemetryStatus(active = settingsState.advanced || telemetryOpen)
+    if (historyOpen) {
+        RemoteHistoryScreen(onBack = { historyOpen = false })
+        return
+    }
+    if (telemetryOpen) {
+        TelemetryStatusScreen(telemetry, onBack = { telemetryOpen = false }, onOpenHistory = { historyOpen = true })
+        return
+    }
     SectionScaffold(SimpleSection.SETTINGS, snackbar) { modifier ->
         SettingsScreen(
             state = state,
             settings = settingsState,
+            telemetry = telemetry,
             actions = SettingsActions(
                 selectMode = { modes.select(it, openAppList) },
                 editApps = { modes.edit(it, openAppList) },
@@ -1292,13 +1369,15 @@ private fun SettingsSection(
                 openClassicScreen = openClassicScreen,
                 openClassic = onOpenClassic,
                 openRepair = openRepair,
+                openTelemetry = { telemetryOpen = true },
                 openVpnSettings = {
                     if (!AlwaysOnVpn.openSettings(context)) {
                         scope.launch { snackbar.showSnackbar(context.getString(R.string.vpn_settings_missing)) }
                     }
                 },
                 checkUpdates = if (BuildConfig.IN_APP_UPDATER) {
-                    { UpdateActivity.start(context) }
+                    // A release found opens in the update sheet (UpdatePrompt), as on entry.
+                    { UpdateActivity.start(context, handoff = true) }
                 } else {
                     null
                 },

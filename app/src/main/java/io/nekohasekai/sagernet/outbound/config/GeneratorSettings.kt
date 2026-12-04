@@ -172,6 +172,13 @@ data class GeneratorSettings(
      * ([ConfigGenerator.EMPTY_RULE_SET_PATH]) and downloads through `proxy`; DNS rules leave rule-sets out.
      */
     val deferRuleSets: Boolean = false,
+
+    // ---- Crown (not settings)
+    /**
+     * The telemetry backend host (add-proactive-telemetry D6), "" = none: when set, a rule sends it to `proxy` ahead
+     * of the route profile's rules ([io.nekohasekai.sagernet.simple.telemetry.TelemetryRoute]).
+     */
+    val telemetryHost: String = "",
 ) {
     /** The mixed inbound's `listen`: inbound_address as stored. */
     val mixedListen: String get() = inboundAddress

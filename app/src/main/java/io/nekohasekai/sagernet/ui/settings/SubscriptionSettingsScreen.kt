@@ -65,15 +65,23 @@ class SubscriptionSettingsFragment : SettingsScreenFragment(R.xml.settings_subsc
         validation.bind(params.key, SettingChecks::hwidParams).gate()
     }
 
+    // Crown (touch point 30): the two rows of sub_auto_update are not persistent; a remote change shows on them too.
+    private var showAutoUpdate: () -> Unit = {}
+
+    override fun onStoreReread() = showAutoUpdate()
+
     /** sub_auto_update is sign-encoded minutes: negative is off, the magnitude is kept while off. */
     private fun bindAutoUpdate() {
         val enabled = pref<SwitchPreference>(KEY_AUTO_UPDATE)
         val interval = pref<EditTextPreference>(KEY_AUTO_UPDATE_INTERVAL)
         fun minutes() = abs(DataStore.subAutoUpdate).takeIf { it > 0 } ?: -SettingsRegistry.SUB_AUTO_UPDATE.default
 
-        enabled.isChecked = DataStore.subAutoUpdate > 0
-        interval.text = minutes().toString()
-        interval.isEnabled = enabled.isChecked
+        showAutoUpdate = {
+            enabled.isChecked = DataStore.subAutoUpdate > 0
+            interval.text = minutes().toString()
+            interval.isEnabled = enabled.isChecked
+        }
+        showAutoUpdate()
         interval.summaryProvider = Preference.SummaryProvider<EditTextPreference> {
             getString(R.string.auto_update_interval_sum, minutes())
         }

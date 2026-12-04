@@ -8,10 +8,14 @@ import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
 import io.nekohasekai.sagernet.simple.modes.ManagedAuto
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
+import io.nekohasekai.sagernet.simple.repair.ServiceConnects
 import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
 import io.nekohasekai.sagernet.simple.subs.FetchMark
 import io.nekohasekai.sagernet.simple.subs.SubscriptionAlerts
 import io.nekohasekai.sagernet.simple.subs.SubscriptionState
+import io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
+import io.nekohasekai.sagernet.simple.telemetry.ProcessSummary
+import io.nekohasekai.sagernet.simple.telemetry.TelemetryStability
 
 /**
  * Calls from the service in `:bg` (design.md D2, touch point 6 in `bg/BaseService.kt`). Batch 2 keeps the start of
@@ -34,6 +38,8 @@ object SimpleHooks {
     /** Called just before the service reports Connected, so the UI finds the time when it gets the state. */
     @JvmStatic
     fun onServiceStarted() = guarded {
+        // First: pure and in memory, so nothing below that throws can leave the remote «Починка» without the connect.
+        ServiceConnects.started()
         val since = ConnectionClock.startedAt(
             stored = DataStore.configurationStore.getLong(KEY_CONNECTED_SINCE) ?: 0L,
             restarting = restarting,
@@ -43,7 +49,10 @@ object SimpleHooks {
         DataStore.configurationStore.putLong(KEY_CONNECTED_SINCE, since)
         countStart()
         ServiceRestore.onConnected(app)
+        TelemetryStability.onVpnState(ProcessSummary.VPN_CONNECTED)
         NetworkRegimeWatcher.serviceStarted()
+        ConnectionTelemetry.onConnected()
+        ConnectionTelemetry.closeDueLater()
     }
 
     /**
@@ -52,7 +61,12 @@ object SimpleHooks {
      */
     @JvmStatic
     fun onServiceStopped(restart: Boolean) = guarded {
+        ServiceConnects.stopped()
+        // Before the start of the connection is forgotten below: a refused restore ends the session it left.
+        ConnectionTelemetry.onStopped(restart)
+        if (!restart) ConnectionTelemetry.closeDueLater()
         restarting = restart
+        TelemetryStability.onVpnState(if (restart) ProcessSummary.VPN_RESTARTING else ProcessSummary.VPN_STOPPED)
         if (!restart) DataStore.configurationStore.remove(KEY_CONNECTED_SINCE)
         // The new core of a restart reads its settings after this, before it reports Connected: counting it here
         // already lets an app list edit see that the core may have taken the edit's staged per-app keys.

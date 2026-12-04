@@ -50,11 +50,12 @@
 
     </androidx.core.widget.NestedScrollView>
 
-    <LinearLayout
+    <!-- Stacks the buttons when one line does not hold them (a narrow screen, long labels). -->
+    <io.nekohasekai.sagernet.update.StackingButtonBar
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:gravity="center_vertical"
+        android:gravity="start|center_vertical"
         android:orientation="horizontal">
 
         <Button
@@ -83,6 +84,6 @@
             android:layout_height="wrap_content"
             android:visibility="gone" />
 
-    </LinearLayout>
+    </io.nekohasekai.sagernet.update.StackingButtonBar>
 
 </LinearLayout>

@@ -70,6 +70,13 @@ class RepairEnvironment(
     val connects: () -> Int,
     /** Waits until the service has connected more than `after` times and is connected; false after `timeoutMs`. */
     val awaitConnected: suspend (after: Int, timeoutMs: Long) -> Boolean,
+    /**
+     * The checks may start a VPN that is off (with the consent dialog when there is none). False for the remote run
+     * (add-proactive-telemetry C7): remotely the VPN never starts and no dialog shows; the VPN checks are not checked.
+     */
+    val mayStartVpn: Boolean = true,
+    /** The URL test of the running connection ([testConnection]) is there; false for the remote run. */
+    val canTestConnection: Boolean = true,
 )
 
 /**
@@ -376,7 +383,7 @@ class DeviceRepairChecks(
      * whitelists first when the network has whitelists (design.md D8).
      */
     private suspend fun servers(done: Map<RepairStep, StepResult>): StepResult {
-        val snapshot = withContext(Dispatchers.IO) { ServerCatalog.load(config.wlKeywords, emptySet(), "") }
+        val snapshot = withContext(Dispatchers.IO) { ServerCatalog.load(config.wlKeywords, emptySet(), "", cutoff = 0L) }
         val servers = snapshot.servers
         val whitelistIds = servers.filter { it.whitelist }.map { it.id }.toSet()
         if (servers.isEmpty()) {
@@ -404,6 +411,7 @@ class DeviceRepairChecks(
             whitelistAnswering = answering.count { it in whitelistIds },
             chosenId = chosen,
             currentAnswers = currentAnswers,
+            delays = rows,
         )
         val (status, findings) = when {
             answering.isEmpty() -> StepStatus.FAIL to setOf(Finding.NO_SERVER_ANSWERS)
@@ -437,7 +445,8 @@ class DeviceRepairChecks(
     private suspend fun urlTest(ids: List<Long>): Map<Long, Int?>? {
         val idle = withTimeoutOrNull(BUSY_WAIT_MS) { TestSessionClient.state.first { !it.running } } != null
         // A started session is published at once as running, and its end at once as finished.
-        if (!idle || !TestSessionClient.startProfiles(TestSpec.KIND_URL, ids)) return null
+        // Not for the telemetry's delay aggregate: «Починка» measures under conditions of its own (spec telemetry).
+        if (!idle || !TestSessionClient.startProfiles(TestSpec.KIND_URL, ids, telemetry = false)) return null
         try {
             val finished = TestSessionClient.state.first { !it.running }
             return ids.associateWith { id ->
@@ -460,12 +469,15 @@ class DeviceRepairChecks(
      * to stay only while «Сайты через VPN» passes, and goes with a stop of «Починка».
      */
     private suspend fun ensureVpn(step: RepairStep, done: Map<RepairStep, StepResult>): SkipReason? {
+        // Read before the state: a connect just after the check below is still the one waited for.
+        val connectsBefore = env.connects()
         if (env.vpnConnected()) return null
         vpnProblem?.let { return it }
         if (!env.serviceOff()) {
             // Starting or stopping meanwhile (the user's button, a reload): a start in flight is waited for.
-            return if (env.awaitConnected(env.connects(), VPN_START_MS)) null else SkipReason.VPN_OFF
+            return if (env.awaitConnected(connectsBefore, VPN_START_MS)) null else SkipReason.VPN_OFF
         }
+        if (!env.mayStartVpn) return SkipReason.VPN_OFF.also { vpnProblem = it }
         if (otherVpnActive()) return SkipReason.OTHER_VPN.also { vpnProblem = it }
         val chosen = done[RepairStep.SERVERS]?.servers?.chosenId ?: 0L
         if (chosen <= 0L) return SkipReason.NO_WORKING_SERVER
@@ -550,6 +562,7 @@ class DeviceRepairChecks(
     /** Sites through this app's VPN: the URL test of the running connection. */
     private suspend fun vpnSites(): StepResult {
         if (!env.vpnConnected()) return StepResult.skipped(SkipReason.VPN_OFF)
+        if (!env.canTestConnection) return StepResult.skipped(SkipReason.HEADLESS)
         // Bounded below the step's own limit: the binder call itself cannot be interrupted.
         val delay = env.testConnection(SITES_WAIT_MS)
             ?: return StepResult.skipped(if (env.vpnConnected()) SkipReason.TIMED_OUT else SkipReason.VPN_OFF)

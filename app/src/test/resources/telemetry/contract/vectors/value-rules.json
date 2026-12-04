@@ -1,0 +1,21 @@
+{
+  "description": "Value rules of a Remote change, shared by the backend (it refuses to create a change that breaks one) and the Crown client (it rejects such a change whole with reason invalid_value, or not_remote for a key outside the closed list). The grammar that is not data here (DNS addresses, package names, empty objects, action order) is in README.md next to this file, section 'Value rules'. values.json holds the edge cases both sides test against.",
+  "rules_version": 1,
+  "settings_keys": ["traffic_mode", "remote_dns", "direct_dns", "mtu", "vpn_ipv6", "split_tunnel", "sub_auto_update"],
+  "split_tunnel_keys": ["enabled", "bypass", "packages"],
+  "action_keys": ["action", "server"],
+  "server_keys": ["name", "auto"],
+  "traffic_mode": ["auto", "smart", "whitelist", "apps"],
+  "dns": {
+    "fields": ["remote_dns", "direct_dns"],
+    "builtin": ["local", "localhost", "dhcp://auto"],
+    "schemes": ["https", "tls", "udp"],
+    "path_schemes": ["https"],
+    "max_length": 512
+  },
+  "mtu": {"min": 1280, "max": 9000},
+  "sub_auto_update": {"min_minutes": 30, "max_minutes": 10080},
+  "split_tunnel_packages": {"max_items": 500, "max_length": 256},
+  "server_name": {"max_length": 200},
+  "actions": ["update_subscription", "reconnect", "select_server", "run_repair", "send_log"]
+}

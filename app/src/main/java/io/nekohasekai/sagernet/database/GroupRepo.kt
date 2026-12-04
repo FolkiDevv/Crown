@@ -5,6 +5,7 @@ import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.group.SubscriptionCountryVerdicts
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
+import io.nekohasekai.sagernet.simple.telemetry.TelemetrySwitch
 import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -110,6 +111,8 @@ object GroupRepo {
             group.displayOrder = dao.nextDisplayOrder()
             group.id = dao.insert(group)
         }
+        // Crown (touch point 25): the "telemetry on" flag follows the own subscriptions.
+        TelemetrySwitch.groupsChanged("group added")
         notify { groupAdd(group) }
         return group
     }
@@ -123,6 +126,8 @@ object GroupRepo {
             dao.getCustomOrderJson(group.id)?.let { group.customOrderJson = it }
             dao.update(group)
         }
+        // Crown (touch point 25): a URL edit can make a subscription own or foreign.
+        TelemetrySwitch.groupsChanged("group saved")
         notify { groupUpdated(group) }
     }
 
@@ -141,9 +146,11 @@ object GroupRepo {
         val stopping = running > 0 && ProfileManager.getProfile(running)?.groupId == id
         val members = ProfileManager.memberIds(id)
         val used = !stopping && ProfileManager.runningUsesOther(members)
-        if (stopping) SagerNet.stopService()
+        if (stopping) SagerNet.stopService(io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.APP.key) // Crown (touch point 27)
         val name = dao.getById(id)?.displayName()
         dao.deleteById(id)
+        // Crown (touch point 25): deleting the last own subscription turns telemetry off (the farewell, C6).
+        TelemetrySwitch.groupsChanged("group deleted")
         SubscriptionCountryVerdicts.clear(id)
         // GroupService.cpp:160-164: the routing profiles its subscription provided go with it.
         if (RouteManager.deleteOwnedBy(id) > 0) {

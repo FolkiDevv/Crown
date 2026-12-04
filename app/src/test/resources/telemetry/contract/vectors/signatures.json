@@ -1,0 +1,922 @@
+{
+  "description": "Reference vectors of Remote change signatures (format: README.md next to this file). Each vector gives the client state (`client.keys` in the CROWN_TELEMETRY_KEYS form, the current pairs, last_n, the ids already accepted (history), the wall clock and the own servers), the change exactly as /v1/sync sends it, the decoded payload as text for reading, and the expected verdict with the remote_change_result reason. Generated and proven by tests/vectors.rs of crown-telemetry.",
+  "test_keys": {
+    "rogue": {
+      "public": "rogue:_B5ws_KFEkXaef-7NV2kYRgaLTezZPJZ9Xl4k55LWVA",
+      "seed": "_YihC1Df8ZTMJZwV2UC_-n2I2TorjleI856oLMDPB_c"
+    },
+    "t1": {
+      "public": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+      "seed": "dzLZBkmvgBOp3-guh4qTExpSopNAu_65mHIiQUV7GDE"
+    },
+    "t2": {
+      "public": "t2:hgLozYs9bjInGlI6duyeDAfAH_V7avXdz95QpwxejLU",
+      "seed": "0FVAuWk0DhvUBqKvuxsOyoj5bHoqXDec6utL5E3OrnI"
+    },
+    "warning": "Generated for these vectors only. Never put them in a build, a deployment or CROWN_TELEMETRY_KEYS of a release."
+  },
+  "vectors": [
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "KgB0Wh0MFUBwfe4RF49xLRG9ZUzDMcr2b08LNBZAWdhcZ6LV3uwDjIGtxDOhDUHJTzQ01f1AXIdtdAdG5f1QBA"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "Signed with t1; the build has t1.",
+      "expected": {
+        "accept": true
+      },
+      "name": "valid",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t2",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "XTGaf5Hti8Da5i_3TUEqGPbxSfJdysDNRhaBJfNmyGizC0jwAHXxaAKy-6As1Hq8C_Vewgcg6MtBTXYTUqwbAg"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs,t2:hgLozYs9bjInGlI6duyeDAfAH_V7avXdz95QpwxejLU",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "Key rotation: the build has t1 and t2, the backend signs with t2.",
+      "expected": {
+        "accept": true
+      },
+      "name": "valid_second_key",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "LrwFs9UcEewfhNv4mXHfZNG8uIazE-P8MvRk5yn25v5jm9pXsiYDxBerJd1bdmoO1u72sLbdjNzIJAgDvR6oBw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "kid t1, but signed with a key that is not t1.",
+      "expected": {
+        "accept": false,
+        "reason": "bad_signature"
+      },
+      "name": "wrong_key",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t2",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "XTGaf5Hti8Da5i_3TUEqGPbxSfJdysDNRhaBJfNmyGizC0jwAHXxaAKy-6As1Hq8C_Vewgcg6MtBTXYTUqwbAg"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "Signed with t2; the build has only t1.",
+      "expected": {
+        "accept": false,
+        "reason": "bad_signature"
+      },
+      "name": "unknown_kid",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTUwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "KgB0Wh0MFUBwfe4RF49xLRG9ZUzDMcr2b08LNBZAWdhcZ6LV3uwDjIGtxDOhDUHJTzQ01f1AXIdtdAdG5f1QBA"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "One payload byte changed after signing (mtu 1400 -> 1500).",
+      "expected": {
+        "accept": false,
+        "reason": "bad_signature"
+      },
+      "name": "altered_payload_byte",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1500,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "KwB0Wh0MFUBwfe4RF49xLRG9ZUzDMcr2b08LNBZAWdhcZ6LV3uwDjIGtxDOhDUHJTzQ01f1AXIdtdAdG5f1QBA"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "The lowest bit of the first signature byte flipped.",
+      "expected": {
+        "accept": false,
+        "reason": "bad_signature"
+      },
+      "name": "altered_signature",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "U5h-f4Vx9VTRjtNrA2XYNY8AvV9pdMKac5BUzuv5k0Zt1-pHGNopmekWtpgzYyrJi99tbyPhJja52YoM5BMvAw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "Signed over the payload alone, without the prefix crown-remote-change/v1\\n.",
+      "expected": {
+        "accept": false,
+        "reason": "bad_signature"
+      },
+      "name": "no_prefix",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NDkyMDM5OTk5OSwiZXhwIjoxNzk2MTI5OTk5OTk5LCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "Zp-XZpGP-EfMmzFr29mSWcZy6KXtzkcjuv5t6rP6DvLpRhCh28Jp2JpLqklFFc7A-cMgieFJD8pexgsWV9RuCw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "exp is 24 h and 1 ms before the client clock.",
+      "expected": {
+        "accept": false,
+        "reason": "expired"
+      },
+      "name": "expired",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1794920399999,\"exp\":1796129999999,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NDkyMDQwMDAwMCwiZXhwIjoxNzk2MTMwMDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "zcJRtSRj80nCM7aM_u00We4Uftk89r_J1B67W6GpCd25x-_W2eiO_fSfLNQGlCYEEmfqfhh9DNKOXgjzoErPBg"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "exp is exactly 24 h before the client clock: still accepted.",
+      "expected": {
+        "accept": true
+      },
+      "name": "exp_within_tolerance",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1794920400000,\"exp\":1796130000000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjYsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "333ozet_dId7P8pxP0BnqET3IJVkB7ItCQddR650RW19_PLPPwQtDE5XzikYH8H_k6HNzSCmg4NvS3cam83wDQ"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "n equals the client's last_n.",
+      "expected": {
+        "accept": false,
+        "reason": "replay"
+      },
+      "name": "replay_equal_n",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":6,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjEsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "Hvgp7Iiq9VTA0RBH3q3gqO3Ou3i77-GfGsDwPeN1ap394Ps2qE5t643PziVZ7AnO9fPtWw1R_bsGCBpHt7GLDg"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "n below the client's last_n.",
+      "expected": {
+        "accept": false,
+        "reason": "replay"
+      },
+      "name": "replay_lower_n",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":1,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6ImZlZGNiYTk4NzY1NDMyMTBmZWRjYmE5ODc2NTQzMjEwZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTAiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "IPfYEz4O6bDF8v8JMBKhaNgQuX3E6Jrp2AN1HfgvWPmUGIY0q-KrpgWnhtHVH0ky_SrtLPQ5Mn_kg4CrOEQDBQ"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "Bound to a subscription hash the device does not have.",
+      "expected": {
+        "accept": false,
+        "reason": "identity_mismatch"
+      },
+      "name": "foreign_sub",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMiIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "EUw28N0S41oTsT8D9GmlI5tsazHQ1PpQUTJanfkvkUdpqPk-_1hSxWbZeYNGzMjpVEDwzaO17GrZrAKG-mC1Cw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "Bound to another HWID.",
+      "expected": {
+        "accept": false,
+        "reason": "identity_mismatch"
+      },
+      "name": "foreign_hwid",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000002\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJ0bHM6Ly8xLjEuMS4xIiwibXR1IjoxMDAwLCJzcGxpdF90dW5uZWwiOnsiZW5hYmxlZCI6dHJ1ZSwiYnlwYXNzIjp0cnVlLCJwYWNrYWdlcyI6WyJvcmcuZXhhbXBsZS5iYW5rIl19fSwiYWN0aW9ucyI6W3siYWN0aW9uIjoidXBkYXRlX3N1YnNjcmlwdGlvbiJ9LHsiYWN0aW9uIjoic2VsZWN0X3NlcnZlciIsInNlcnZlciI6eyJuYW1lIjoiVGVzdCBTZXJ2ZXIgQSJ9fV19",
+        "sig": "Hh91BTtxvt7ivIloLN9DExMLcOcSgn_cDETuZXd_FKm5CF7n1ohxKMDtc_7f5a02xEc9d1UlgjUJ8BavKCNOBw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "MTU 1000 next to a valid DNS: the whole change is rejected.",
+      "expected": {
+        "accept": false,
+        "reason": "invalid_value"
+      },
+      "name": "mtu_out_of_range",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"tls://1.1.1.1\",\"mtu\":1000,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6OTAwMSwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "b50c90Tyelkyla4SZbX2XA7Jm8R6cLvsRnqr026cOwxQU94nzNByCocfKr4hK0Q_V1W6UBkyuYtEWkytnN1gAQ"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "MTU 9001.",
+      "expected": {
+        "accept": false,
+        "reason": "invalid_value"
+      },
+      "name": "mtu_above_range",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":9001,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwOi8vZG5zLmV4YW1wbGUvZG5zLXF1ZXJ5IiwibXR1IjoxNDAwLCJzcGxpdF90dW5uZWwiOnsiZW5hYmxlZCI6dHJ1ZSwiYnlwYXNzIjp0cnVlLCJwYWNrYWdlcyI6WyJvcmcuZXhhbXBsZS5iYW5rIl19fSwiYWN0aW9ucyI6W3siYWN0aW9uIjoidXBkYXRlX3N1YnNjcmlwdGlvbiJ9LHsiYWN0aW9uIjoic2VsZWN0X3NlcnZlciIsInNlcnZlciI6eyJuYW1lIjoiVGVzdCBTZXJ2ZXIgQSJ9fV19",
+        "sig": "knST6MJKta-rUx7NfUiLNO1e4JcvYEY1Ib-k4SXgOug_61KibA5z9hdNNrr40lj-A4k97KxIK6bB__6trkINBQ"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "Remote DNS over plain http.",
+      "expected": {
+        "accept": false,
+        "reason": "invalid_value"
+      },
+      "name": "dns_bad_scheme",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"http://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6Ik90aGVyIFNlcnZlciJ9fV19",
+        "sig": "sEEL-gAginUaNcn8dkWB7ZpRdtQIVZd4onmNW3qYmNUsghr2l5GeZQaAUdRj-6-9AO8SafF5iM8aAu-gwQXABg"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "select_server names a server that is not one of the own servers.",
+      "expected": {
+        "accept": false,
+        "reason": "invalid_value"
+      },
+      "name": "foreign_server",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Other Server\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6ItCh0LXRgNCy0LXRgCDQkSJ9fV19",
+        "sig": "0au9atBt3xWVyC1Rncvy4Go9LC5Kxq1pTb1Lity1dV-ItHs3rtrILVdksVRMne-FViqU1NA_wtqmaDkpuS72AA"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "select_server names an own server with a non-ASCII name (UTF-8 bytes in the payload).",
+      "expected": {
+        "accept": true
+      },
+      "name": "own_server_non_ascii",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Сервер Б\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJhY3Rpb25zIjpbeyJhY3Rpb24iOiJ1cGRhdGVfc3Vic2NyaXB0aW9uIn0seyJhY3Rpb24iOiJzZWxlY3Rfc2VydmVyIiwic2VydmVyIjp7Im5hbWUiOiJUZXN0IFNlcnZlciBBIn19XSwiYXV0aG9yX3RhZyI6Im9wZXJhdG9yIiwiZXhwIjoxNzk3NDIyNDAwMDAwLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiaWQiOiI5YjJlNGM2YS0xZDNmLTRhNWItOGM3ZC05ZTBmMWEyYjNjNGQiLCJuIjo3LCJzZXR0aW5ncyI6eyJtdHUiOjE0MDAsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsInNraXBfY2VydCI6dHJ1ZSwic3BsaXRfdHVubmVsIjp7ImJ5cGFzcyI6dHJ1ZSwiZW5hYmxlZCI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfSwidHJhZmZpY19tb2RlIjoic21hcnQifSwic3ViIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9",
+        "sig": "M5ly0JW5F3YNpYuaQeTAk3N0cQfPmLs4ODCruJ97Ws2ERCZeX6E3Y_uPYEnXvmjenqvwHFfgT9YhGLLhkp1BDA"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "settings carries skip_cert, which is not remote: rejected whole.",
+      "expected": {
+        "accept": false,
+        "reason": "not_remote"
+      },
+      "name": "key_outside_list",
+      "payload_text": "{\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}],\"author_tag\":\"operator\",\"exp\":1797422400000,\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"settings\":{\"mtu\":1400,\"remote_dns\":\"https://dns.example/dns-query\",\"skip_cert\":true,\"split_tunnel\":{\"bypass\":true,\"enabled\":true,\"packages\":[\"org.example.bank\"]},\"traffic_mode\":\"smart\"},\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJhY3Rpb25zIjpbeyJhY3Rpb24iOiJ1cGRhdGVfc3Vic2NyaXB0aW9uIn0seyJhY3Rpb24iOiJzZWxlY3Rfc2VydmVyIiwic2VydmVyIjp7Im5hbWUiOiJUZXN0IFNlcnZlciBBIn19XSwiYXV0aG9yX3RhZyI6Im9wZXJhdG9yIiwiZXhwIjoxNzk3NDIyNDAwMDAwLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiaWQiOiI5YjJlNGM2YS0xZDNmLTRhNWItOGM3ZC05ZTBmMWEyYjNjNGQiLCJzZXR0aW5ncyI6eyJtdHUiOjE0MDAsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsInNwbGl0X3R1bm5lbCI6eyJieXBhc3MiOnRydWUsImVuYWJsZWQiOnRydWUsInBhY2thZ2VzIjpbIm9yZy5leGFtcGxlLmJhbmsiXX0sInRyYWZmaWNfbW9kZSI6InNtYXJ0In0sInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYifQ==",
+        "sig": "nSe350_MywT0IlK8ojNHyX6u1uhaeRvWrQa_oltKuAfXppWiNGYTvCnR_nz6HHvxc1ks-CKuA_oJo0nvWyoCAg"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "The payload has no n.",
+      "expected": {
+        "accept": false,
+        "reason": "invalid_value"
+      },
+      "name": "parse_missing_n",
+      "payload_text": "{\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}],\"author_tag\":\"operator\",\"exp\":1797422400000,\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"settings\":{\"mtu\":1400,\"remote_dns\":\"https://dns.example/dns-query\",\"split_tunnel\":{\"bypass\":true,\"enabled\":true,\"packages\":[\"org.example.bank\"]},\"traffic_mode\":\"smart\"},\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJhY3Rpb25zIjpbeyJhY3Rpb24iOiJ1cGRhdGVfc3Vic2NyaXB0aW9uIn0seyJhY3Rpb24iOiJzZWxlY3Rfc2VydmVyIiwic2VydmVyIjp7Im5hbWUiOiJUZXN0IFNlcnZlciBBIn19XSwiYXV0aG9yX3RhZyI6Im9wZXJhdG9yIiwiZXhwIjoxNzk3NDIyNDAwMDAwLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiaWQiOiI5YjJlNGM2YS0xZDNmLTRhNWItOGM3ZC05ZTBmMWEyYjNjNGQiLCJuIjowLCJzZXR0aW5ncyI6eyJtdHUiOjE0MDAsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsInNwbGl0X3R1bm5lbCI6eyJieXBhc3MiOnRydWUsImVuYWJsZWQiOnRydWUsInBhY2thZ2VzIjpbIm9yZy5leGFtcGxlLmJhbmsiXX0sInRyYWZmaWNfbW9kZSI6InNtYXJ0In0sInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYifQ==",
+        "sig": "BjI_Q8FWwp2jfvstP160rEGo42Z7oV80iJqYyRxGJqeARQ0V-tNakkhFTFaunCh9JYstfTldf5IN1demV3qiAw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "n is 0.",
+      "expected": {
+        "accept": false,
+        "reason": "invalid_value"
+      },
+      "name": "parse_n_zero",
+      "payload_text": "{\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}],\"author_tag\":\"operator\",\"exp\":1797422400000,\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":0,\"settings\":{\"mtu\":1400,\"remote_dns\":\"https://dns.example/dns-query\",\"split_tunnel\":{\"bypass\":true,\"enabled\":true,\"packages\":[\"org.example.bank\"]},\"traffic_mode\":\"smart\"},\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJhY3Rpb25zIjpbeyJhY3Rpb24iOiJ1cGRhdGVfc3Vic2NyaXB0aW9uIn0seyJhY3Rpb24iOiJzZWxlY3Rfc2VydmVyIiwic2VydmVyIjp7Im5hbWUiOiJUZXN0IFNlcnZlciBBIn19XSwiYXV0aG9yX3RhZyI6Im9wZXJhdG9yIiwiZXhwIjoiMTc5NzQyMjQwMDAwMCIsImh3aWQiOiJURVNUSFdJRDAwMDAwMDAxIiwiaWF0IjoxNzk2MjEyODAwMDAwLCJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInNldHRpbmdzIjp7Im10dSI6MTQwMCwicmVtb3RlX2RucyI6Imh0dHBzOi8vZG5zLmV4YW1wbGUvZG5zLXF1ZXJ5Iiwic3BsaXRfdHVubmVsIjp7ImJ5cGFzcyI6dHJ1ZSwiZW5hYmxlZCI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfSwidHJhZmZpY19tb2RlIjoic21hcnQifSwic3ViIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9",
+        "sig": "jK79jonY1f1pulk9KYouPQVcXckDFTARcD-Lz6EtbJ50KkLfn9YMivIU5D6OTvUV-FIIH-2G7blzPvRUhR09Aw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "exp is a string of digits.",
+      "expected": {
+        "accept": false,
+        "reason": "invalid_value"
+      },
+      "name": "parse_exp_not_integer",
+      "payload_text": "{\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}],\"author_tag\":\"operator\",\"exp\":\"1797422400000\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"settings\":{\"mtu\":1400,\"remote_dns\":\"https://dns.example/dns-query\",\"split_tunnel\":{\"bypass\":true,\"enabled\":true,\"packages\":[\"org.example.bank\"]},\"traffic_mode\":\"smart\"},\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJhY3Rpb25zIjpbeyJhY3Rpb24iOiJ1cGRhdGVfc3Vic2NyaXB0aW9uIn0seyJhY3Rpb24iOiJzZWxlY3Rfc2VydmVyIiwic2VydmVyIjp7Im5hbWUiOiJUZXN0IFNlcnZlciBBIn19XSwiYXV0aG9yX3RhZyI6Im9wZXJhdG9yIiwiZXhwIjoxNzk3NDIyNDAwMDAwLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiaWQiOiI5YjJlNGM2YS0xZDNmLTRhNWItOGM3ZC05ZTBmMWEyYjNjNGQiLCJuIjo3LjAsInNldHRpbmdzIjp7Im10dSI6MTQwMCwicmVtb3RlX2RucyI6Imh0dHBzOi8vZG5zLmV4YW1wbGUvZG5zLXF1ZXJ5Iiwic3BsaXRfdHVubmVsIjp7ImJ5cGFzcyI6dHJ1ZSwiZW5hYmxlZCI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfSwidHJhZmZpY19tb2RlIjoic21hcnQifSwic3ViIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9",
+        "sig": "q3JMEuDfZiKCt73iwWyx0q2uOuA5GuIZ1tl4O7vwB2Kf4q5aTdz2qLPk471lBKCMORuoyFKRb5mxHVX0wiPTBw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "n is written as 7.0.",
+      "expected": {
+        "accept": false,
+        "reason": "invalid_value"
+      },
+      "name": "parse_n_fraction",
+      "payload_text": "{\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}],\"author_tag\":\"operator\",\"exp\":1797422400000,\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7.0,\"settings\":{\"mtu\":1400,\"remote_dns\":\"https://dns.example/dns-query\",\"split_tunnel\":{\"bypass\":true,\"enabled\":true,\"packages\":[\"org.example.bank\"]},\"traffic_mode\":\"smart\"},\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJhY3Rpb25zIjpbeyJhY3Rpb24iOiJ1cGRhdGVfc3Vic2NyaXB0aW9uIn0seyJhY3Rpb24iOiJzZWxlY3Rfc2VydmVyIiwic2VydmVyIjp7Im5hbWUiOiJUZXN0IFNlcnZlciBBIn19XSwiYXV0aG9yX3RhZyI6Im9wZXJhdG9yIiwiZXhwIjoxNzk3NDIyNDAwMDAwLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiaWQiOiI5QjJFNEM2QS0xRDNGLTRBNUItOEM3RC05RTBGMUEyQjNDNEQiLCJuIjo3LCJzZXR0aW5ncyI6eyJtdHUiOjE0MDAsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsInNwbGl0X3R1bm5lbCI6eyJieXBhc3MiOnRydWUsImVuYWJsZWQiOnRydWUsInBhY2thZ2VzIjpbIm9yZy5leGFtcGxlLmJhbmsiXX0sInRyYWZmaWNfbW9kZSI6InNtYXJ0In0sInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYifQ==",
+        "sig": "WdqIMPutnnbD0tejYT5fXRO2YwVQ8Ps9Cvvx4Jo2gFVtqmPlHE46ezQhExZhhnsa-ffgHQXqnKEG57QS4YkiDw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "id is a UUID in uppercase.",
+      "expected": {
+        "accept": false,
+        "reason": "invalid_value"
+      },
+      "name": "parse_id_uppercase",
+      "payload_text": "{\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}],\"author_tag\":\"operator\",\"exp\":1797422400000,\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"id\":\"9B2E4C6A-1D3F-4A5B-8C7D-9E0F1A2B3C4D\",\"n\":7,\"settings\":{\"mtu\":1400,\"remote_dns\":\"https://dns.example/dns-query\",\"split_tunnel\":{\"bypass\":true,\"enabled\":true,\"packages\":[\"org.example.bank\"]},\"traffic_mode\":\"smart\"},\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJhY3Rpb25zIjpbeyJhY3Rpb24iOiJ1cGRhdGVfc3Vic2NyaXB0aW9uIn0seyJhY3Rpb24iOiJzZWxlY3Rfc2VydmVyIiwic2VydmVyIjp7Im5hbWUiOiJUZXN0IFNlcnZlciBBIn19XSwiYXV0aG9yX3RhZyI6Im9wZXJhdG9yIiwiZXhwIjoxNzk3NDIyNDAwMDAwLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiaWQiOiI5YjJlNGM2YTFkM2Y0YTViOGM3ZDllMGYxYTJiM2M0ZCIsIm4iOjcsInNldHRpbmdzIjp7Im10dSI6MTQwMCwicmVtb3RlX2RucyI6Imh0dHBzOi8vZG5zLmV4YW1wbGUvZG5zLXF1ZXJ5Iiwic3BsaXRfdHVubmVsIjp7ImJ5cGFzcyI6dHJ1ZSwiZW5hYmxlZCI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfSwidHJhZmZpY19tb2RlIjoic21hcnQifSwic3ViIjoiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9",
+        "sig": "SKo6sdu9VM0mYQZTg5gOWUImiiV1Rg3ooLWcRM4kMEDX9Ex7O7cW1DTP-Vp-JUCsNDUkIgDcxQeeVGFmVP5cBw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "id is a UUID without hyphens.",
+      "expected": {
+        "accept": false,
+        "reason": "invalid_value"
+      },
+      "name": "parse_id_simple",
+      "payload_text": "{\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}],\"author_tag\":\"operator\",\"exp\":1797422400000,\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"id\":\"9b2e4c6a1d3f4a5b8c7d9e0f1a2b3c4d\",\"n\":7,\"settings\":{\"mtu\":1400,\"remote_dns\":\"https://dns.example/dns-query\",\"split_tunnel\":{\"bypass\":true,\"enabled\":true,\"packages\":[\"org.example.bank\"]},\"traffic_mode\":\"smart\"},\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjUsInN1YiI6ImFhYWFiYmJiY2NjY2RkZGRhYWFhYmJiYmNjY2NkZGRkYWFhYWJiYmJjY2NjZGRkZGFhYWFiYmJiY2NjY2RkZGQiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "T69J0SbuGMMdr8LRKqjx9etKrFCDUGbqrJMnyjMZL2qrikANQlxw340InA7jbnt4VR03gRKcIGcpEvwmV0kwCw"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "aaaabbbbccccddddaaaabbbbccccddddaaaabbbbccccddddaaaabbbbccccdddd"
+          }
+        ]
+      },
+      "description": "The client has two own pairs of one HWID; last_n came from a change of the first pair, and an \n                      older n bound to the second pair arrives: replay (last_n is per HWID, not per pair).",
+      "expected": {
+        "accept": false,
+        "reason": "replay"
+      },
+      "name": "replay_other_own_pair",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":5,\"sub\":\"aaaabbbbccccddddaaaabbbbccccddddaaaabbbbccccddddaaaabbbbccccdddd\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "KgB0Wh0MFUBwfe4RF49xLRG9ZUzDMcr2b08LNBZAWdhcZ6LV3uwDjIGtxDOhDUHJTzQ01f1AXIdtdAdG5f1QBA"
+      },
+      "client": {
+        "history": [
+          "9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
+        ],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "n is above last_n, but the id is already in the client history.",
+      "expected": {
+        "accept": false,
+        "reason": "replay"
+      },
+      "name": "replay_known_id",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "KgB0Wh0MFUBwfe4RF49xLRG9ZUzDMcr2b08LNBZAWdhJO5gy-U8W5FdKvNZ_ByDeTzQ01f1AXIdtdAdG5f1QFA"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "The valid signature with L added to S (S + L, the same point equation): strict verification refuses it.",
+      "expected": {
+        "accept": false,
+        "reason": "bad_signature"
+      },
+      "name": "sig_non_canonical_s",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "KgB0Wh0MFUBwfe4RF49xLRG9ZUzDMcr2b08LNBZAWdhcZ6LV3uwDjIGtxDOhDUHJTzQ01f1AXIdtdAdG5f1QBA=="
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "The valid signature with = padding (base64url without padding is required).",
+      "expected": {
+        "accept": false,
+        "reason": "bad_signature"
+      },
+      "name": "sig_padded",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    },
+    {
+      "change": {
+        "kid": "t1",
+        "payload": "eyJpZCI6IjliMmU0YzZhLTFkM2YtNGE1Yi04YzdkLTllMGYxYTJiM2M0ZCIsIm4iOjcsInN1YiI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYiLCJod2lkIjoiVEVTVEhXSUQwMDAwMDAwMSIsImlhdCI6MTc5NjIxMjgwMDAwMCwiZXhwIjoxNzk3NDIyNDAwMDAwLCJhdXRob3JfdGFnIjoib3BlcmF0b3IiLCJzZXR0aW5ncyI6eyJ0cmFmZmljX21vZGUiOiJzbWFydCIsInJlbW90ZV9kbnMiOiJodHRwczovL2Rucy5leGFtcGxlL2Rucy1xdWVyeSIsIm10dSI6MTQwMCwic3BsaXRfdHVubmVsIjp7ImVuYWJsZWQiOnRydWUsImJ5cGFzcyI6dHJ1ZSwicGFja2FnZXMiOlsib3JnLmV4YW1wbGUuYmFuayJdfX0sImFjdGlvbnMiOlt7ImFjdGlvbiI6InVwZGF0ZV9zdWJzY3JpcHRpb24ifSx7ImFjdGlvbiI6InNlbGVjdF9zZXJ2ZXIiLCJzZXJ2ZXIiOnsibmFtZSI6IlRlc3QgU2VydmVyIEEifX1dfQ==",
+        "sig": "KgB0Wh0MFUBwfe4RF49xLRG9ZUzDMcr2b08LNBZAWdhcZ6LV3uwDjIGtxDOhDUHJTzQ01f1AXIdtdAdG5f1Q"
+      },
+      "client": {
+        "history": [],
+        "keys": "t1:Fa6iJsMWIvAlDibVT3nBVH8jUMf1faCZAWdHDh8RPGs",
+        "last_n": 6,
+        "now_ms": 1796216400000,
+        "own_servers": [
+          "Test Server A",
+          "Сервер Б"
+        ],
+        "pairs": [
+          {
+            "hwid": "TESTHWID00000001",
+            "sub": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }
+        ]
+      },
+      "description": "The valid signature without its last byte.",
+      "expected": {
+        "accept": false,
+        "reason": "bad_signature"
+      },
+      "name": "sig_63_bytes",
+      "payload_text": "{\"id\":\"9b2e4c6a-1d3f-4a5b-8c7d-9e0f1a2b3c4d\",\"n\":7,\"sub\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"hwid\":\"TESTHWID00000001\",\"iat\":1796212800000,\"exp\":1797422400000,\"author_tag\":\"operator\",\"settings\":{\"traffic_mode\":\"smart\",\"remote_dns\":\"https://dns.example/dns-query\",\"mtu\":1400,\"split_tunnel\":{\"enabled\":true,\"bypass\":true,\"packages\":[\"org.example.bank\"]}},\"actions\":[{\"action\":\"update_subscription\"},{\"action\":\"select_server\",\"server\":{\"name\":\"Test Server A\"}}]}"
+    }
+  ]
+}

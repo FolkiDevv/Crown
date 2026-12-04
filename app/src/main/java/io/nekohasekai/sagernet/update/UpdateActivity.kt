@@ -28,8 +28,21 @@ import kotlinx.coroutines.launch
 class UpdateActivity : ThemedActivity() {
 
     companion object {
-        fun start(context: Context) {
-            context.startActivity(Intent(context, UpdateActivity::class.java))
+        private const val EXTRA_HANDOFF = "handoff"
+        private const val EXTRA_INSTALL = "install"
+        private const val STATE_AWAITING_PERMISSION = "awaitingPermission"
+
+        /**
+         * [handoff]: the simple interface underneath shows a found release in its own sheet, so this dialog closes
+         * instead of offering it. [install]: starts the update of the offered release ([UpdateManager.State.Available])
+         * at once (the sheet's «Обновить»), asking for the install permission first when needed.
+         */
+        fun start(context: Context, handoff: Boolean = false, install: Boolean = false) {
+            context.startActivity(
+                Intent(context, UpdateActivity::class.java)
+                    .putExtra(EXTRA_HANDOFF, handoff)
+                    .putExtra(EXTRA_INSTALL, install)
+            )
         }
     }
 
@@ -37,6 +50,7 @@ class UpdateActivity : ThemedActivity() {
 
     private lateinit var binding: LayoutUpdateBinding
     private var awaitingPermission: UpdateChecker.Offer? = null
+    private val handoff get() = intent.getBooleanExtra(EXTRA_HANDOFF, false)
 
     private val unknownSources = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val offer = awaitingPermission ?: return@registerForActivityResult
@@ -54,17 +68,29 @@ class UpdateActivity : ThemedActivity() {
         setFinishOnTouchOutside(false)
         if (savedInstanceState == null) {
             val state = UpdateManager.state.value
-            if (state is State.Idle || state is State.UpToDate || state is State.Available ||
-                state is State.Failed && state.offer == null
+            if (intent.getBooleanExtra(EXTRA_INSTALL, false)) {
+                // Rendering starts below, after the download (or the permission question) has taken over.
+                if (state is State.Available) startUpdate(state.offer)
+            } else if (state is State.Idle || state is State.UpToDate || state is State.Available ||
+                // Also a quiet check on entry, which then shows its result here like this one.
+                state is State.Checking || state is State.Failed && state.offer == null
             ) {
                 UpdateManager.check()
             }
+        } else if (savedInstanceState.getBoolean(STATE_AWAITING_PERMISSION)) {
+            // Recreated while asking for the install permission (a rotation, or while in the system settings).
+            awaitingPermission = (UpdateManager.state.value as? State.Available)?.offer
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 UpdateManager.state.collect { render(it) }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_AWAITING_PERMISSION, awaitingPermission != null)
     }
 
     override fun onStart() {
@@ -161,6 +187,8 @@ class UpdateActivity : ThemedActivity() {
     }
 
     private fun renderOffer(offer: UpdateChecker.Offer) {
+        // The simple interface underneath offers it in its sheet once this dialog is gone (UpdateManager.dialogShown).
+        if (handoff) return finish()
         val message = SpannableStringBuilder(buildString {
             appendLine(getString(R.string.update_current_version, BuildConfig.VERSION_NAME))
             val newVersion = if (offer.release.prerelease) R.string.update_new_version_pre else R.string.update_new_version

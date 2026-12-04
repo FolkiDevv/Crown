@@ -76,6 +76,8 @@ object SubscriptionFetch {
                 maxBytes = MAX_BYTES,
                 tlsVersion = identity.tlsVersion,
                 http2 = identity.httpVersion != SubHttpVersion.HTTP11,
+                // Crown: an own subscription always sends x-hwid to its own hosts (add-proactive-telemetry).
+                hopHeaders = io.nekohasekai.sagernet.simple.telemetry.Telemetry.subscriptionHopHeaders(url, identity),
             ),
         )
         val deviceLimit = DEVICE_LIMIT_HEADERS.any { response.header(it).trim().equals("true", ignoreCase = true) }

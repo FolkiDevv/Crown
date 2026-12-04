@@ -1,0 +1,1416 @@
+openapi: 3.1.0
+info:
+  title: Crown telemetry ingest API
+  version: 1.2.0
+  description: |
+    Контракт публичного API **Backend телеметрии** (поддомен приёма). Источник правды — этот файл в
+    репозитории `crown-telemetry` вместе с эталонными JSON в `contract/fixtures/` (перечень и схема каждого —
+    `contract/fixtures/index.json`). В Crown — копия с номером версии (`info.version`) и тест клиента на тех же
+    эталонах. Изменение контракта — сначала здесь, затем копия в Crown.
+
+    Решения: «Конверт события и идентичность устройства», «События стабильности», «События подключения,
+    «Авто» и замеров своих серверов», «События «Починки», подписок и импорта», «Снимок настроек»,
+    «Удалённые изменения», «Канал удалённых изменений», «Клиентская очередь и доставка телеметрии»,
+    «Журнал на backend», «Группировка падений и маппинг R8», «Контракт API backend и фильтрация мусора»
+    (карта FolkiDevv/Crown#56). Имена полей заголовка пакета и единицы времени выбраны этим черновиком.
+
+    Общие правила:
+    - Только HTTPS. Эндпоинты Панели (HTML на своём поддомене) в контракт не входят; `/healthz` наружу не выставляется.
+    - Ошибка — тело `{"error":"<код>"}`; клиент пишет код в журнал.
+    - `/v1` меняется только при смене протокола; формат событий версионируется полем `schema`
+      (backend принимает текущую и предыдущую). Неизвестные типы событий и поля сохраняются как есть.
+    - Лимиты частоты — по Устройству, не по IP. Backend не читает и не хранит IP.
+    - Время — миллисекунды: `t`, `sent_t`, `exit_t`, `iat`, `exp` — Unix-время; `mono`, `sent_mono` — `elapsedRealtime`.
+servers:
+  - url: https://{ingest_host}
+    variables:
+      ingest_host:
+        default: telemetry.example.org
+        description: Поддомен приёма; задаётся при сборке клиента.
+tags:
+  - name: client
+    description: Запросы приложения Crown.
+  - name: ci
+    description: Загрузки из `release.yml` по токену загрузки.
+paths:
+  /v1/events:
+    post:
+      tags: [client]
+      operationId: postEvents
+      summary: Пакет событий
+      description: |
+        Тело читается потоком с потолком 256 КиБ сжатого и 1 МиБ распакованного размера. Пакет без
+        Проверенной пары тоже получает 200: события уходят в Карантин (потолки `QUARANTINE_PAIR_DAILY`,
+        `QUARANTINE_MAX_EVENTS`; сверх них — 200 без записи). Заблокированное Устройство — 200, события
+        выбрасываются. Событие с ошибкой отбрасывается само (`dropped`), остальные сохраняются.
+        Клиент удаляет отправленные `id`, только если разобрал тело ответа 200.
+      parameters:
+        - name: Content-Encoding
+          in: header
+          required: true
+          schema:
+            type: string
+            const: gzip
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventBatch'
+      responses:
+        '200':
+          description: Пакет обработан (включая дубли, Карантин и заблокированное Устройство).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestResult'
+        '400':
+          description: Сломан конверт (не JSON, нет обязательного поля, неверный формат хэша или HWID, больше 500 событий, нет gzip). Клиент удаляет события и считает их в `queue_dropped.rejected`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Больше 256 КиБ сжатым или 1 МиБ распакованным. Клиент удаляет события и считает в `rejected`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Конверт не проходит схему; `schema_unsupported` — `schema` старше поддерживаемой. Клиент удаляет и считает в `rejected`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: |
+            Клиент хранит события и повторяет после `Retry-After`. `overloaded` — общий потолок `INGEST_MAX_RPS`, все
+            слоты чтения заняты, тело не пришло за 10 с или после первых 2 с шло медленнее 4 КиБ/с, сбой базы.
+            `schema_too_new` — `schema` пакета новее, чем знает backend (`Retry-After` 3600).
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Любой другой код (в том числе 401 и 404 от поломки на пути) — события остаются, повтор с паузой 1 мин → 1 ч.
+  /v1/sync:
+    post:
+      tags: [client]
+      operationId: postSync
+      summary: Синхронизация Удалённых изменений
+      description: |
+        Первый шаг каждой попытки отправки. `last_n` — наибольший номер изменения, принятого клиентом для его HWID (по всем парам),
+        он же подтверждение доставки предыдущих. Ответ — не больше 50 изменений с `n > last_n` по возрастанию;
+        пустой для пар только из Карантина и для заблокированного Устройства; отозванные не отдаются.
+        Отдаются только изменения, привязанные к проверенной паре этого запроса, ещё без `remote_change_result`
+        и с `exp` в будущем. Тело — JSON до 16 КиБ (и сжатым, и разжатым) с `Content-Encoding: gzip`, как у `/v1/events`.
+        Любой HTTP-ответ значит, что маршрут работает: на 429/503 попытка заканчивается, на прочие коды шаг
+        пропускается. Формат подписи побайтно, порядок проверки на клиенте, правила значений и эталонные
+        векторы — `contract/vectors/` (`README.md`, `signatures.json`, `value-rules.json`, `values.json`).
+      parameters:
+        - name: Content-Encoding
+          in: header
+          required: true
+          schema:
+            type: string
+            const: gzip
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncRequest'
+      responses:
+        '200':
+          description: Ожидающие изменения (возможно пустой список).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResponse'
+        '400':
+          description: Сломан запрос.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Overloaded'
+  /v1/logs:
+    post:
+      tags: [client]
+      operationId: postLog
+      summary: Пакет журнала
+      description: |
+        Пары и лимит проверяются до чтения тела. Журнал сохраняется только для Проверенной пары
+        незаблокированного Устройства; Карантина для журналов нет. Повтор с тем же `Crown-Log-Id` возвращает
+        тот же номер и не учитывается в `LOG_DAILY_LIMIT`.
+      parameters:
+        - name: Crown-Identity
+          in: header
+          required: true
+          description: JSON-массив пар `Identity` по схеме `CrownIdentityHeader`, как в заголовке пакета событий; должен совпадать с `meta.json`.
+          schema:
+            type: string
+          example: '[{"sub":"3f0c…","hwid":"a1b2c3d4e5f6a7b8"}]'
+        - name: Crown-Log-Id
+          in: header
+          required: true
+          description: UUID Пакета журнала; должен совпадать с `id` в `meta.json`.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        description: zip ≤ 2 МиБ (клиент); backend отвергает больше 4 МиБ сжатым или 32 МиБ распакованным. Содержимое — `meta.json` (схема `LogMeta`), `log.txt`, для «Починки» ещё `report.json` и `config.json`. Не больше 16 файлов, имена `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` без каталогов, методы stored или deflate, без шифрования и zip64; иначе 400.
+        content:
+          application/zip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Журнал сохранён (или это повтор того же `Crown-Log-Id`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogAccepted'
+        '400':
+          description: Пары или `id` в `meta.json` не совпадают с заголовками. Клиент удаляет пакет.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Непроверенная пара или заблокированное Устройство. Клиент удаляет пакет.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Больше 4 МиБ сжатым или 32 МиБ распакованным. Клиент удаляет пакет.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Превышен `LOG_DAILY_LIMIT` (20 в сутки на Устройство). Клиент удаляет пакет.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '507':
+          description: Квота бакета `logs` заполнена. Пакет ждёт следующей попытки (до 7 дней).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          description: Прочее — повтор при следующей попытке.
+  /v1/upload/mapping/{versionCode}:
+    put:
+      tags: [ci]
+      operationId: putMapping
+      summary: Карта R8 выпуска
+      description: Карта грузится один раз на версию, `HEAD` нет. Канал определяется по versionCode — оканчивающийся на `999` стабильный, остальные превью.
+      security:
+        - uploadToken: []
+      parameters:
+        - $ref: '#/components/parameters/VersionCode'
+        - name: Crown-Build-Ids
+          in: header
+          required: true
+          description: Build-id `libthrone.so` по ABI.
+          schema:
+            type: string
+            pattern: '^[a-z0-9_-]+=[0-9a-f]+(,[a-z0-9_-]+=[0-9a-f]+)*$'
+          example: arm64-v8a=5e1c…,armeabi-v7a=9a40…,x86_64=c2d1…
+        - name: Content-Encoding
+          in: header
+          required: true
+          schema:
+            type: string
+            const: gzip
+      requestBody:
+        required: true
+        description: Исходный `app/build/outputs/mapping/ossRelease/mapping.txt` в gzip, до 64 МиБ.
+        content:
+          text/plain:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Та же карта уже есть (совпал sha256).
+        '201':
+          description: Карта сохранена; если по версии уже были падения, запускается переобработка.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Для этого versionCode уже есть другая карта.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Больше 64 МиБ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Не разбирается gzip или карта крейтом `proguard`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/upload/symbols/{build_id}:
+    parameters:
+      - name: build_id
+        in: path
+        required: true
+        description: GNU build-id `libthrone.so` одного ABI, hex.
+        schema:
+          type: string
+          pattern: '^[0-9a-f]{16,64}$'
+    head:
+      tags: [ci]
+      operationId: headSymbols
+      summary: Есть ли индекс символов
+      security:
+        - uploadToken: []
+      responses:
+        '200':
+          description: Индекс уже загружен, повторно не грузить.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Индекса нет.
+    put:
+      tags: [ci]
+      operationId: putSymbols
+      summary: Индекс функций `libthrone.so`
+      security:
+        - uploadToken: []
+      parameters:
+        - name: Content-Encoding
+          in: header
+          required: true
+          schema:
+            type: string
+            const: gzip
+      requestBody:
+        required: true
+        description: Индекс `tools/gosymindex` в gzip, до 16 МиБ — заголовок с build-id, ABI и базой `runtime.moduledata.text`, затем строки `start end функция`. Точный формат (`Index.Write` в `tools/gosymindex/index.go`) — первая строка `gosymindex 1 build-id=<hex> abi=<abi> text=<hex>`, затем `<start> <end> <функция>`, отсортированные по `start` и не пересекающиеся; числа — hex в нижнем регистре без `0x`, адреса — виртуальные адреса ELF (те же, что `rel_pc` кадра в tombstone), `end` не входит в функцию; имя — остаток строки и может содержать пробелы; строки заканчиваются `\n`.
+        content:
+          text/plain:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Тот же индекс уже есть.
+        '201':
+          description: Индекс сохранён.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Для этого build-id уже есть другой индекс.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Больше 16 МиБ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Не разбирается gzip или формат `gosymindex`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    uploadToken:
+      type: http
+      scheme: bearer
+      description: Токен загрузки (`TELEMETRY_UPLOAD_TOKEN` в секретах GitHub). Сравнение за постоянное время; без токена или с чужим — 401, тело не читается.
+  parameters:
+    VersionCode:
+      name: versionCode
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+  headers:
+    RetryAfter:
+      description: Секунды до следующей попытки. Клиент урезает больше 24 ч до 24 ч; без заголовка — обычная пауза 1 мин → 1 ч.
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    TooManyRequests:
+      description: Лимит Устройства (`EVENTS_DAILY_LIMIT`, `DEVICE_REQUESTS_PER_HOUR`); для суточного потолка `Retry-After` — до полуночи UTC.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Overloaded:
+      description: Общий потолок приёма `INGEST_MAX_RPS`.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Нет токена загрузки или он чужой.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          examples: [schema_unsupported, schema_too_new, bad_envelope, too_large, rate_limited, overloaded, unverified, blocked, storage_full, conflict, unauthorized, unprocessable, not_found]
+    CrownIdentityHeader:
+      type: array
+      description: Значение заголовка `Crown-Identity` после разбора JSON.
+      minItems: 1
+      maxItems: 16
+      items:
+        $ref: '#/components/schemas/Identity'
+    Identity:
+      type: object
+      description: Пара «хэш Своей подписки + HWID», по одной на каждую Свою подписку устройства.
+      required: [sub, hwid]
+      additionalProperties: false
+      properties:
+        sub:
+          type: string
+          description: '`sha256("crown-telemetry:" + shortUuid)`, hex.'
+          pattern: '^[0-9a-f]{64}$'
+        hwid:
+          type: string
+          description: Эффективный HWID этой подписки (тот же, что в `x-hwid`).
+          pattern: '^[a-zA-Z0-9=-]{10,64}$'
+    BatchHeader:
+      type: object
+      description: Общие поля пакета; указываются один раз. Все события пакета записаны на этой версии приложения.
+      required: [schema, identities, vc, vn, core, sdk, manufacturer, model, abi, sent_t, sent_mono, boot]
+      properties:
+        schema:
+          type: integer
+          minimum: 1
+          description: Версия формата конверта и событий; растёт только при несовместимых изменениях.
+        identities:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/Identity'
+        vc:
+          type: integer
+          description: versionCode
+        vn:
+          type: string
+          maxLength: 64
+          description: versionName
+        core:
+          type: string
+          maxLength: 64
+          description: Версия ядра (короткий `THRONE_CORE_REF`).
+        sdk:
+          type: integer
+          description: '`Build.VERSION.SDK_INT`'
+        manufacturer:
+          type: string
+          maxLength: 64
+        model:
+          type: string
+          maxLength: 64
+        abi:
+          type: string
+          maxLength: 32
+        sent_t:
+          type: integer
+          format: int64
+        sent_mono:
+          type: integer
+          format: int64
+        boot:
+          type: integer
+          description: '`Settings.Global.BOOT_COUNT`'
+        route:
+          $ref: '#/components/schemas/SendRoute'
+    SendRoute:
+      type: string
+      enum: [direct, core]
+      description: |
+        Маршрут, которым прошёл именно этот запрос: `direct` — напрямую на backend, `core` — через ядро приложения
+        (VPN). Необязательное поле (с версии 1.2.0): клиент без него принимается как прежде. Backend хранит значение
+        как маршрут последней связи Устройства; значение вне перечня не отклоняет запрос и не сохраняется.
+    EventBatch:
+      allOf:
+        - $ref: '#/components/schemas/BatchHeader'
+        - type: object
+          required: [events]
+          properties:
+            events:
+              type: array
+              minItems: 1
+              maxItems: 500
+              items:
+                $ref: '#/components/schemas/Event'
+    IngestResult:
+      type: object
+      required: [accepted, duplicates, dropped]
+      properties:
+        accepted:
+          type: integer
+        duplicates:
+          type: integer
+        dropped:
+          type: integer
+    NetContext:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [wifi, cellular, ethernet, other, none]
+        mcc_mnc:
+          type: string
+          pattern: '^[0-9]{3}-[0-9]{2,3}$'
+          description: Только для `cellular`.
+        sim_mcc_mnc:
+          type: string
+          pattern: '^[0-9]{3}-[0-9]{2,3}$'
+          description: Только в роуминге.
+    ServerRef:
+      description: Свой сервер — по имени из Своей подписки; любой другой — только пометка.
+      oneOf:
+        - type: object
+          required: [name]
+          additionalProperties: false
+          properties:
+            name:
+              type: string
+              maxLength: 200
+        - type: object
+          required: [foreign]
+          additionalProperties: false
+          properties:
+            foreign:
+              const: true
+    EventCommon:
+      type: object
+      description: Поля каждого события. Событие целиком — не больше 64 КиБ без сжатия.
+      required: [id, seq, type, t, mono, boot, process, net]
+      properties:
+        id:
+          type: string
+          description: Случайный 128-битный идентификатор (UUID); у событий из записей системы о завершении процесса — хэш (процесс, pid, время старта процесса; без него — время смерти) того же размера; две записи об одной смерти дают один id.
+          pattern: '^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$'
+        seq:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Ключ AUTOINCREMENT очереди; разрывы — потери.
+        type:
+          type: string
+          pattern: "^[a-z0-9_]{1,64}$"
+          description: Тип события; неизвестный тип хранится как есть.
+        t:
+          type: integer
+          format: int64
+        mono:
+          type: integer
+          format: int64
+        boot:
+          type: integer
+        process:
+          type: string
+          enum: [ui, bg, watch]
+          description: Записавший процесс; `watch` — только у событий из файлов (падения и `service_restore` решения `:watch`).
+        net:
+          $ref: '#/components/schemas/NetContext'
+    Event:
+      description: Известные типы описаны ниже; событие неизвестного типа сохраняется как есть.
+      anyOf:
+        - $ref: '#/components/schemas/CrashEvent'
+        - $ref: '#/components/schemas/ProcessDeathEvent'
+        - $ref: '#/components/schemas/ServiceRestoreEvent'
+        - $ref: '#/components/schemas/DataUnavailableEvent'
+        - $ref: '#/components/schemas/ConnectAttemptEvent'
+        - $ref: '#/components/schemas/SessionEndEvent'
+        - $ref: '#/components/schemas/AutoSwitchEvent'
+        - $ref: '#/components/schemas/AutoRebuildEvent'
+        - $ref: '#/components/schemas/ServerLatencyEvent'
+        - $ref: '#/components/schemas/RegimeChangeEvent'
+        - $ref: '#/components/schemas/RepairRunEvent'
+        - $ref: '#/components/schemas/SubscriptionUpdateEvent'
+        - $ref: '#/components/schemas/SettingsSnapshotEvent'
+        - $ref: '#/components/schemas/RemoteChangeResultEvent'
+        - $ref: '#/components/schemas/QueueDroppedEvent'
+        - $ref: '#/components/schemas/FarewellEvent'
+        - $ref: '#/components/schemas/EventCommon'
+    ExitCommon:
+      type: object
+      description: Общие поля `crash` и `process_death`.
+      required: [exit_process, exit_t, vc, core, abi]
+      properties:
+        exit_process:
+          type: string
+          enum: [ui, bg, watch]
+        exit_t:
+          type: integer
+          format: int64
+        vc:
+          type: integer
+          description: versionCode упавшей сборки (из `setProcessStateSummary` или файла `:bg`).
+        core:
+          type: string
+          maxLength: 64
+        uptime_s:
+          type: integer
+        abi:
+          type: string
+          maxLength: 32
+          description: Реальная ABI загруженной библиотеки.
+    JavaFrame:
+      type: object
+      required: [class, method]
+      properties:
+        class:
+          type: string
+          maxLength: 300
+        method:
+          type: string
+          maxLength: 200
+        file:
+          type: string
+          maxLength: 200
+        line:
+          type: integer
+    NativeFrame:
+      type: object
+      required: [module, rel_pc]
+      properties:
+        module:
+          type: string
+          maxLength: 200
+        rel_pc:
+          type: string
+          pattern: '^0x[0-9a-f]+$'
+        build_id:
+          type: string
+          pattern: '^[0-9a-f]{16,64}$'
+        function:
+          type: string
+          maxLength: 300
+        offset:
+          type: integer
+    Frame:
+      oneOf:
+        - $ref: '#/components/schemas/JavaFrame'
+        - $ref: '#/components/schemas/NativeFrame'
+    CrashEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - $ref: '#/components/schemas/ExitCommon'
+        - type: object
+          description: Падение; группируется backend по Сигнатуре падения. Тексты сообщений исключений не отправляются никогда.
+          required: [type, kind]
+          properties:
+            type:
+              const: crash
+            kind:
+              type: string
+              enum: [java, native, go_panic, go_fatal, anr]
+            vpn_state:
+              type: string
+              maxLength: 32
+            exception:
+              type: string
+              maxLength: 300
+              description: '`java`: класс внешнего исключения.'
+            thread:
+              type: string
+              enum: [main, binder, dispatcher, other]
+              description: '`java`: категория потока.'
+            frames:
+              type: array
+              maxItems: 30
+              description: '`java` — Java-кадры как есть (строки восстанавливает backend); `native` — кадры упавшего потока; `anr` — кадры главного потока.'
+              items:
+                $ref: '#/components/schemas/Frame'
+            causes:
+              type: array
+              maxItems: 3
+              description: '`java`: причины — класс и до 10 кадров.'
+              items:
+                type: object
+                required: [exception]
+                properties:
+                  exception:
+                    type: string
+                    maxLength: 300
+                  frames:
+                    type: array
+                    maxItems: 10
+                    items:
+                      $ref: '#/components/schemas/JavaFrame'
+            panic:
+              type: string
+              maxLength: 300
+              description: '`go_panic`: строка `runtime error: …` целиком; своё значение `panic(…)` — после `ReportRedactor`, до 200 символов. `go_fatal`: строка `fatal error: …`.'
+            fault_rel_pc:
+              type: string
+              pattern: '^0x[0-9a-f]+$'
+              description: '`go_panic` с `runtime error`: `pc=` из строки `[signal …]` минус база `libthrone.so`.'
+            build_id:
+              type: string
+              pattern: '^[0-9a-f]{16,64}$'
+              description: Build-id `libthrone.so` для `fault_rel_pc`.
+            signal:
+              type: string
+              maxLength: 16
+              description: '`native`'
+            code:
+              type: string
+              maxLength: 32
+              description: '`native`: имя кода сигнала (`SEGV_MAPERR` и т. п.).'
+            fault:
+              type:
+                - string
+                - 'null'
+              enum: [near_zero, other, null]
+            abort:
+              type: string
+              maxLength: 200
+              description: '`native`: abort message после `ReportRedactor`.'
+            anr_type:
+              type: string
+              enum: [input, service, broadcast, provider, other]
+            main_state:
+              type: string
+              maxLength: 32
+            blocked_by:
+              type: string
+              enum: [main, binder, dispatcher, other]
+    ProcessDeathEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - $ref: '#/components/schemas/ExitCommon'
+        - type: object
+          description: Система убила `:bg` или `:watch` при importance не ниже perceptible. Без сигнатуры.
+          required: [type, reason, status, importance]
+          properties:
+            type:
+              const: process_death
+            exit_process:
+              enum: [bg, watch]
+            reason:
+              type: string
+              enum: [low_memory, signaled, memory_limiter, anomaly, excessive_resource_usage, freezer, other]
+            status:
+              type: integer
+            importance:
+              type: integer
+            rss_mb:
+              type: integer
+            pss_mb:
+              type: integer
+            vpn_state:
+              type: string
+              maxLength: 32
+            description:
+              type: string
+              maxLength: 100
+              description: После `ReportRedactor`.
+    ServiceRestoreEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          required: [type, trigger, outcome, restores, unconnected]
+          properties:
+            type:
+              const: service_restore
+            trigger:
+              type: string
+              enum: [system_restart, watchdog, periodic_check, bg_start_check]
+            outcome:
+              type: string
+              enum: [restarting, gave_up, lost, consent_missing]
+            restores:
+              type: integer
+              description: Номер восстановления в 10-минутном окне.
+            unconnected:
+              type: integer
+              description: Подряд без Connected.
+    DataUnavailableEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          description: База не открылась (`DataGate` в UI или в `:bg`); пишется файлом без БД.
+          required: [type]
+          properties:
+            type:
+              const: data_unavailable
+            exception:
+              type: string
+              maxLength: 300
+    ConnectAttemptEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          required: [type, outcome, mode, server]
+          properties:
+            type:
+              const: connect_attempt
+            outcome:
+              type: string
+              enum: [connected, failed]
+            connect_ms:
+              type: integer
+              description: Время до Connected.
+            first_ok_ms:
+              type:
+                - integer
+                - 'null'
+              description: Время до первой успешной проверки после Connected; `null`, если её не было за 60 с.
+            error_kind:
+              type: string
+              enum: [invalid_server, local_dns, rule_set, geo_download, geo_other, core, restart_failed, other]
+            mode:
+              type: string
+              enum: [auto, manual]
+            server:
+              $ref: '#/components/schemas/ServerRef'
+            restore:
+              type: boolean
+    SessionEndEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          required: [type, duration_s, reason]
+          properties:
+            type:
+              const: session_end
+            duration_s:
+              type: integer
+            reason:
+              type: string
+              enum: [user, app, revoked, start_failed, no_profile, consent_missing, farewell]
+            restarts:
+              type: integer
+              description: Внутренние перезапуски (перестройка «Авто», смена профиля).
+    NodeStats:
+      type: object
+      properties:
+        avg_ms:
+          type: integer
+        min_ms:
+          type: integer
+        max_ms:
+          type: integer
+        failures:
+          type: integer
+        dial_fail:
+          type: integer
+    AutoSwitchEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          required: [type, from, to]
+          properties:
+            type:
+              const: auto_switch
+            from:
+              $ref: '#/components/schemas/ServerRef'
+            to:
+              $ref: '#/components/schemas/ServerRef'
+            reason:
+              type: string
+              maxLength: 100
+              description: >-
+                `lastSwitchReason` ядра, только одно из известных значений (`initial`, `pinned by user`,
+                `fallback: no qualified member`, `fallback: every member is cooling down`, `faster member`,
+                `best available`, `back to a higher priority`, `balance rotation`, `failover succeeded`), иначе `other`.
+            from_stats:
+              $ref: '#/components/schemas/NodeStats'
+    AutoRebuildEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          required: [type, trigger]
+          properties:
+            type:
+              const: auto_rebuild
+            trigger:
+              type: string
+              enum: [exhausted, group_changed, finish_early, recheck, pin]
+            members_probed:
+              type: integer
+            alive:
+              type: integer
+            qualified:
+              type: integer
+            has_network:
+              type: boolean
+    LatencyStats:
+      type: object
+      properties:
+        ok:
+          type: integer
+        failed:
+          type: integer
+        p50_ms:
+          type: integer
+        p90_ms:
+          type: integer
+        min_ms:
+          type: integer
+        max_ms:
+          type: integer
+        errors:
+          type: object
+          description: Счётчики видов ошибок.
+          additionalProperties:
+            type: integer
+    ServerLatencyEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          description: Часовой агрегат замеров одного своего сервера; без «Починки», проб режима и чужих серверов.
+          required: [type, server, window_start, sources]
+          properties:
+            type:
+              const: server_latency
+            server:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+            window_start:
+              type: integer
+              format: int64
+            sources:
+              type: object
+              propertyNames:
+                enum: [auto_core, url_test, current_connection, manual]
+              additionalProperties:
+                $ref: '#/components/schemas/LatencyStats'
+    RegimeChangeEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          required: [type, from, to]
+          properties:
+            type:
+              const: regime_change
+            from:
+              type: string
+              maxLength: 32
+            to:
+              type: string
+              maxLength: 32
+    RepairStep:
+      type: object
+      required: [step, status]
+      properties:
+        step:
+          type: string
+          maxLength: 32
+        status:
+          type: string
+          maxLength: 32
+        findings:
+          type: array
+          items:
+            type: string
+            maxLength: 64
+        skip_reason:
+          type: string
+          maxLength: 32
+        error_class:
+          type: string
+          maxLength: 300
+          description: Только при `skip_reason = error`.
+        fix:
+          type: string
+          maxLength: 64
+        fix_undone:
+          type: boolean
+        fixes_rolled_back:
+          type: array
+          maxItems: 16
+          description: Исправления шага, которые были испробованы, не помогли и откачены (C7).
+          items:
+            type: string
+            maxLength: 64
+        fix_change:
+          type: object
+          description: >-
+            `setting`, `before` и `after`. Сервер — ссылкой `ServerRef`; число (MTU) — строкой как есть; адрес (DNS) —
+            объектом `{scheme?, host}` только для однозначного адреса (в исходной строке нет `@` и `%40`, пробелов,
+            управляющих и не-ASCII символов; хост — ASCII-имя DNS, punycode допустим, без `_`, или IP-литерал без zone
+            id), иначе `{"set": true}`; пустое значение — `{"set": false}`. Порт, путь, запрос и фрагмент не отправляются.
+        elapsed_ms:
+          type: integer
+        values:
+          type: object
+          properties:
+            clock_offset_s:
+              type: integer
+            reached:
+              type: integer
+            asked:
+              type: integer
+            days_left:
+              type: integer
+              description: Не отправляется для чужой подписки.
+            latency_ms:
+              type: integer
+        subscription:
+          type: string
+          enum: [own, foreign]
+        counts:
+          type: object
+          description: Шаг `SERVERS` — счётчики как есть (в них и чужие серверы).
+          properties:
+            total:
+              type: integer
+            answering:
+              type: integer
+            whitelist_total:
+              type: integer
+            whitelist_answering:
+              type: integer
+            current_answers:
+              type: integer
+            chosen:
+              type: integer
+        own_servers:
+          type: array
+          description: Шаг `SERVERS` — только свои серверы.
+          items:
+            type: object
+            required: [name, ok]
+            properties:
+              name:
+                type: string
+                maxLength: 200
+              ok:
+                type: boolean
+              ms:
+                type: integer
+              error_kind:
+                type: string
+                maxLength: 32
+    RepairRunEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          description: Один прогон «Починки» (простой интерфейс, процесс UI). Тексты, `note` и адреса не отправляются.
+          required: [type, trigger, verdict, steps]
+          properties:
+            type:
+              const: repair_run
+            trigger:
+              type: string
+              enum: [user, remote]
+            verdict:
+              type: string
+              enum: [fixed, cause_found, unknown, nothing_found, not_checked, stopped]
+            cause:
+              type: string
+              maxLength: 64
+              description: Причина при `cause_found` или `unknown`.
+            steps:
+              type: array
+              maxItems: 32
+              items:
+                $ref: '#/components/schemas/RepairStep'
+            fixes:
+              type: array
+              items:
+                type: string
+                maxLength: 64
+    SubscriptionUpdateEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          description: Обновление Своей подписки (подписка — по хэшу `sub`); чужие не отправляются.
+          required: [type, sub, trigger, outcome, duration_ms]
+          properties:
+            type:
+              const: subscription_update
+            sub:
+              type: string
+              pattern: '^[0-9a-f]{64}$'
+            trigger:
+              type: string
+              enum: [auto, manual, first, repair, remote]
+            outcome:
+              type: string
+              enum: [ok, fetch_failed, device_limit, empty, filtered_all, db_error]
+            duration_ms:
+              type: integer
+            received:
+              type: integer
+            admitted:
+              type: integer
+            error_kind:
+              type: string
+              pattern: '^(http_[0-9]{3}|timeout|dns|tls|too_large|web_page|other)$'
+            parse_groups:
+              type: array
+              maxItems: 50
+              description: Только вид и число, без текста, примеров и `value`. Одна запись на пару (severity, field), `count` — сумма по ней.
+              items:
+                type: object
+                required: [severity, field, count]
+                properties:
+                  severity:
+                    type: string
+                    maxLength: 16
+                  field:
+                    type: string
+                    maxLength: 64
+                  count:
+                    type: integer
+    SettingsSnapshotEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          description: Полный Снимок настроек; состав задают метки `send`/`mask`/`skip` ключей. Секреты передаются только признаком `set`.
+          required: [type, hash, settings]
+          properties:
+            type:
+              const: settings_snapshot
+            hash:
+              type: string
+              pattern: '^[0-9a-f]{64}$'
+              description: sha256 канонической формы.
+            settings:
+              type: object
+              description: Размеченные глобальные ключи с действующим значением.
+              additionalProperties: true
+            unlabeled:
+              type: integer
+            split_tunnel:
+              type: object
+              properties:
+                proxy_apps:
+                  type: boolean
+                bypass:
+                  type: boolean
+                packages:
+                  type: array
+                  items:
+                    type: string
+                    maxLength: 256
+                packages_total:
+                  type: integer
+                  description: Сколько пакетов в списке; в `packages` — не больше 512, отсортированные.
+            groups:
+              type: array
+              description: Только группы Своих подписок.
+              items:
+                type: object
+                required: [sub]
+                additionalProperties: true
+                properties:
+                  sub:
+                    type: string
+                    pattern: '^[0-9a-f]{64}$'
+            route:
+              type: object
+              required: [source]
+              additionalProperties: true
+              properties:
+                source:
+                  type: string
+                  enum: [builtin, own, foreign, remote, raw, user]
+                name:
+                  type: string
+                  maxLength: 200
+                  description: Только у `builtin` (постоянная метка `smart` или `whitelist`, не имя профиля) и у `own` (имя профиля).
+            selected_kind:
+              type: string
+              enum: [own, auto, foreign, none]
+              description: Выбранный сервер — Свой (имя в `selected_server`), управляемый «Авто» Crown, любой другой или никакой.
+            truncated:
+              type: boolean
+              description: Снимок не влез в 60 КиБ и сокращён (сначала список пакетов, затем имена наборов правил, затем группы).
+            selected_server:
+              $ref: '#/components/schemas/ServerRef'
+            ui:
+              type: object
+              additionalProperties: true
+              description: Режим простого интерфейса, интерфейс запуска, язык, тема, режим сервиса.
+    RemoteChangeResultEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          required: [type, change_id, status]
+          properties:
+            type:
+              const: remote_change_result
+            change_id:
+              type: string
+              format: uuid
+            n:
+              type: integer
+            kid:
+              type: string
+              maxLength: 32
+              description: Для `bad_signature` — из неподписанной обёртки.
+            status:
+              type: string
+              enum: [applied, partially_skipped, rejected]
+            reasons:
+              type: array
+              items:
+                type: string
+                examples: [bad_signature, identity_mismatch, replay, expired, invalid_value, not_remote]
+            skipped:
+              type: array
+              description: Отброшенные пакеты, непримененные настройки (`traffic_mode:no_apps`, `split_tunnel:no_apps`) и действия `действие:причина` (`reconnect:service_off`, `send_log:unavailable`).
+              items:
+                type: string
+                maxLength: 256
+            log_id:
+              type: string
+              format: uuid
+              description: Для действия «прислать журнал» — `Crown-Log-Id` пакета.
+    QueueDroppedEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          required: [type, age, overflow, rejected]
+          properties:
+            type:
+              const: queue_dropped
+            age:
+              type: integer
+            overflow:
+              type: integer
+            rejected:
+              type: integer
+    FarewellEvent:
+      allOf:
+        - $ref: '#/components/schemas/EventCommon'
+        - type: object
+          description: Последнее событие Прощальной отправки, без полей.
+          required: [type]
+          properties:
+            type:
+              const: farewell
+    SyncRequest:
+      type: object
+      required: [schema, identities, vc, last_n]
+      properties:
+        schema:
+          type: integer
+        identities:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/Identity'
+        vc:
+          type: integer
+        last_n:
+          type: integer
+          minimum: 0
+          description: Наибольший номер изменения, принятого клиентом для его HWID по любой паре; 0, если для этого HWID ничего не сохранено.
+        route:
+          $ref: '#/components/schemas/SendRoute'
+    SignedChange:
+      type: object
+      required: [kid, payload, sig]
+      properties:
+        kid:
+          type: string
+          maxLength: 32
+          pattern: '^[A-Za-z0-9._-]{1,32}$'
+          description: Имя ключа подписи; открытый ключ с этим `kid` задан при сборке клиента (`CROWN_TELEMETRY_KEYS`).
+        payload:
+          type: string
+          contentEncoding: base64
+          description: |
+            Байты JSON `RemoteChangePayload` (UTF-8) в стандартном base64 (RFC 4648 §4, с `=`). Клиент проверяет
+            подпись над этими байтами до разбора и разбирает те же байты, не собирая JSON заново.
+        sig:
+          type: string
+          contentEncoding: base64url
+          description: |
+            Чистый Ed25519 (RFC 8032) над `"crown-remote-change/v1\n"` + байты payload; 64 байта в base64url без
+            `=` (86 символов). Побайтное определение — `contract/vectors/README.md`.
+    SyncResponse:
+      type: object
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SignedChange'
+    RemoteChangePayload:
+      type: object
+      description: Содержимое `payload` после проверки подписи.
+      required: [id, n, sub, hwid, iat, exp, author_tag]
+      properties:
+        id:
+          type: string
+          format: uuid
+        n:
+          type: integer
+          minimum: 1
+        sub:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        hwid:
+          type: string
+          pattern: '^[a-zA-Z0-9=-]{10,64}$'
+        iat:
+          type: integer
+          format: int64
+        exp:
+          type: integer
+          format: int64
+          description: '`iat` + 14 дней; клиент проверяет с допуском 24 ч.'
+        author_tag:
+          type: string
+          maxLength: 32
+          description: Постоянное значение; на телефоне — «Администратор». Email оператора сюда не кладётся.
+        settings:
+          type: object
+          additionalProperties: false
+          properties:
+            traffic_mode:
+              type: string
+              enum: [auto, smart, whitelist, apps]
+            remote_dns:
+              type: string
+              maxLength: 512
+            direct_dns:
+              type: string
+              maxLength: 512
+            mtu:
+              type: integer
+              minimum: 1280
+              maximum: 9000
+            vpn_ipv6:
+              type: boolean
+            split_tunnel:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+                bypass:
+                  type: boolean
+                packages:
+                  type: array
+                  items:
+                    type: string
+                    maxLength: 256
+            sub_auto_update:
+              type: integer
+        actions:
+          type: array
+          items:
+            type: object
+            required: [action]
+            properties:
+              action:
+                type: string
+                enum: [update_subscription, reconnect, select_server, run_repair, send_log]
+              server:
+                description: Для `select_server` — свой сервер по имени или автовыбор.
+                oneOf:
+                  - type: object
+                    required: [name]
+                    properties:
+                      name:
+                        type: string
+                        maxLength: 200
+                  - type: object
+                    required: [auto]
+                    properties:
+                      auto:
+                        const: true
+    LogAccepted:
+      type: object
+      required: [log_id]
+      properties:
+        log_id:
+          type: string
+          description: Короткий номер журнала, его пользователь называет оператору.
+          examples: [K7F2]
+    LogMeta:
+      type: object
+      description: |
+        `meta.json` в zip Пакета журнала. Backend проверяет `id`, `identities`, `reason`, `remote_change_id` и
+        `crash_id`; остальные поля хранит как пришли. Файл не больше 64 КиБ, иначе 400.
+      required: [id, identities, reason]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Тот же UUID, что в `Crown-Log-Id`.
+        identities:
+          $ref: '#/components/schemas/CrownIdentityHeader'
+          description: Те же пары, что в `Crown-Identity` (порядок не важен).
+        reason:
+          type: string
+          enum: [button, crash, repair, remote]
+        remote_change_id:
+          type: string
+          format: uuid
+          description: Удалённое изменение, которое попросило журнал (`reason` = `remote`).
+        crash_id:
+          type: string
+          maxLength: 64
+          description: '`crash_id` падения (`reason` = `crash`).'
+        vc:
+          type: integer
+        vn:
+          type: string
+        core:
+          type: string
+        process:
+          type: string
+        exception:
+          type: string
+          description: Класс исключения падения.
+        marked_t:
+          type: integer
+          format: int64
+          description: Время метки, мс UTC.

@@ -33,4 +33,11 @@ interface ISagerNetService {
   String vpnAuthState();
   String submitVpnChallenge(String tag, String id, String answerJson);
   String cancelVpnChallenge(String tag, String id);
+
+  // Crown (touch point 27): urlTest() for «Починка», whose measurements stay out of the telemetry's server_latency.
+  int urlTestUnrecorded();
+
+  // Crown (touch point 27): the delay the simple home screen shows, measured as the server list does (WarmUrlTest);
+  // never stored, kept out of the telemetry. 0: a server not measured this way.
+  int urlTestWarm();
 }

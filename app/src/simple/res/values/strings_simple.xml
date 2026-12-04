@@ -292,9 +292,17 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_advanced_all_summary">Inbound, routing, subscriptions and everything else</string>
     <string name="simple_updates_header">Updates</string>
     <string name="simple_update_check">Check for updates daily</string>
-    <string name="simple_update_check_summary">Show a notification when a new version is available</string>
+    <string name="simple_update_check_summary">Tell about a new version in the app and with a notification</string>
     <string name="simple_update_beta">Pre-release versions</string>
     <string name="simple_update_beta_summary">Also offer test versions when checking for updates</string>
+    <!-- The update sheet and the home card (a new version of the app) -->
+    <string name="simple_update_title">Version %1$s is available</string>
+    <string name="simple_update_pre">Pre-release</string>
+    <string name="simple_update_installed">Installed: %1$s</string>
+    <string name="simple_update_whats_new">What\'s new</string>
+    <string name="simple_update_no_notes">The changes are listed on the release page.</string>
+    <string name="simple_update_release_page">Release page</string>
+    <string name="simple_update_card_body">See what\'s new and update the app in a minute.</string>
     <!-- Home server card with whitelists in effect (batch 6) -->
     <string name="simple_server_whitelist">Server for whitelists</string>
     <!-- %1$d: servers of Auto that answer in this network, %2$d: all of them -->
@@ -417,6 +425,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_repair_skip_android">Not checked: not available on this Android version</string>
     <string name="simple_repair_skip_no_time">Not checked: could not get the exact time</string>
     <string name="simple_repair_skip_busy">Not checked: another test is running</string>
+    <string name="simple_repair_skip_headless">Not checked: a run started by the administrator has no connection test</string>
     <string name="simple_repair_skip_timeout">Not checked: the check took too long</string>
     <string name="simple_repair_skip_error">Not checked: the check failed</string>
     <string name="simple_repair_skip_stopped">Not checked: stopped</string>
@@ -575,6 +584,18 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_crash_prompt_text">Crown closed unexpectedly last time. Send the log to the developers so they can fix the error?</string>
     <string name="simple_crash_prompt_service_text">Send the log to the developers so they can fix the error?</string>
     <string name="simple_crash_send">Send log</string>
+    <!-- Log bundle to support (telemetry C8): only with an own subscription in a build with a backend address. -->
+    <string name="simple_support_send">Send to support</string>
+    <string name="simple_support_sending">Sending to support…</string>
+    <string name="simple_support_started">Sending the log to support…</string>
+    <string name="simple_support_sent">Log sent, number %1$s</string>
+    <string name="simple_support_later">Will send when online</string>
+    <string name="simple_support_refused">The server did not accept the log</string>
+    <string name="simple_support_failed">The log could not be prepared</string>
+    <string name="simple_telemetry_log_pending">Log waiting to be sent</string>
+    <string name="simple_telemetry_log_pending_summary">Prepared %1$s. It goes with the next delivery.</string>
+    <string name="simple_telemetry_log_last">Last log sent</string>
+    <string name="simple_telemetry_log_last_summary">Number %1$s, %2$s</string>
     <string name="simple_crash_dismiss">Don\'t send</string>
 
     <!-- The data error screen and notice (stop-wiping-database-on-open-error) -->
@@ -601,4 +622,67 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_data_rebuilt_dismiss">Got it</string>
     <string name="simple_data_notice_title">Crown could not open its data</string>
     <string name="simple_data_notice_text">The VPN did not start. Open Crown to see what happened.</string>
+
+    <!-- Telemetry status (openspec add-proactive-telemetry, «Статус телеметрии в простом интерфейсе») -->
+    <string name="simple_telemetry_title">Telemetry</string>
+    <string name="simple_telemetry_back">Back</string>
+    <string name="simple_telemetry_summary">Delivered at %1$s · %2$d waiting</string>
+    <string name="simple_telemetry_summary_never">Nothing delivered yet · %1$d waiting</string>
+    <string name="simple_telemetry_explain">Your subscription was issued by your administrator, so Crown sends them reports about connection problems and crashes. Server addresses of other subscriptions and your traffic are never sent.</string>
+    <string name="simple_telemetry_last_delivery">Last delivery</string>
+    <string name="simple_telemetry_never">Not yet</string>
+    <string name="simple_telemetry_waiting">Events waiting to be sent</string>
+    <string name="simple_telemetry_last_attempt">Last attempt failed</string>
+    <string name="simple_telemetry_failed_no_network">%1$s: no network</string>
+    <string name="simple_telemetry_failed_unreachable">%1$s: server unavailable</string>
+    <string name="simple_telemetry_failed_rejected">%1$s: server rejected the data</string>
+    <string name="simple_telemetry_failed_waiting">%1$s: server asked to wait</string>
+    <string name="simple_telemetry_farewell">Final delivery under way</string>
+    <string name="simple_telemetry_farewell_summary">The subscription was removed. Waiting events are being sent, then they are deleted from this device.</string>
+    <string name="simple_remote_channel">Administrator changes</string>
+    <string name="simple_remote_channel_description">Settings changed by the administrator of your subscription</string>
+    <string name="simple_remote_title">Settings changed by the administrator</string>
+    <string name="simple_remote_history">Administrator changes</string>
+    <string name="simple_remote_history_summary">What the administrator changed on this device</string>
+    <string name="simple_remote_history_empty">No changes yet</string>
+    <string name="simple_remote_author">Administrator</string>
+    <string name="simple_remote_change_from_to">%1$s: %2$s → %3$s</string>
+    <string name="simple_remote_key_traffic_mode">Traffic mode</string>
+    <string name="simple_remote_key_remote_dns">Remote DNS</string>
+    <string name="simple_remote_key_direct_dns">Direct DNS</string>
+    <string name="simple_remote_key_mtu">MTU</string>
+    <string name="simple_remote_key_vpn_ipv6">IPv6 in the VPN</string>
+    <string name="simple_remote_key_split_tunnel">Split tunneling</string>
+    <string name="simple_remote_key_sub_auto_update">Subscription auto-update</string>
+    <string name="simple_remote_on">on</string>
+    <string name="simple_remote_off">off</string>
+    <string name="simple_remote_split_off">off</string>
+    <plurals name="simple_remote_split_bypass">
+        <item quantity="one">bypass the VPN: %d app</item>
+        <item quantity="other">bypass the VPN: %d apps</item>
+    </plurals>
+    <plurals name="simple_remote_split_only">
+        <item quantity="one">only through the VPN: %d app</item>
+        <item quantity="other">only through the VPN: %d apps</item>
+    </plurals>
+    <string name="simple_remote_split_replaced">(list changed)</string>
+    <string name="simple_remote_interval_on">every %1$d min</string>
+    <string name="simple_remote_interval_off">off</string>
+    <string name="simple_remote_action_update_subscription">Subscription update</string>
+    <string name="simple_remote_action_reconnect">Reconnect</string>
+    <string name="simple_remote_action_select_server">Server: %1$s</string>
+    <string name="simple_remote_action_select_auto">Server: automatic choice</string>
+    <string name="simple_remote_action_run_repair">Repair</string>
+    <string name="simple_remote_action_send_log">The administrator asked for the log</string>
+    <string name="simple_remote_result_service_off">VPN is off: applied at the next connection</string>
+    <string name="simple_remote_result_unavailable">not done</string>
+    <string name="simple_remote_status_applied">Applied</string>
+    <string name="simple_remote_status_partially_skipped">Applied in part</string>
+    <string name="simple_remote_status_pending">Being applied</string>
+    <plurals name="simple_remote_dropped">
+        <item quantity="one">Not installed, skipped: %d app</item>
+        <item quantity="other">Not installed, skipped: %d apps</item>
+    </plurals>
+    <string name="simple_remote_split_no_apps">App list not changed: no installed app left for «Selected apps only»</string>
+    <string name="simple_remote_no_apps">«Selected apps only» was not turned on: no app is chosen</string>
 </resources>

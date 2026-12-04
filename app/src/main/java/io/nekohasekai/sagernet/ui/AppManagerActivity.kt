@@ -257,11 +257,17 @@ class AppManagerActivity : ThemedActivity() {
         }
 
         if (!DataStore.proxyApps) {
+            // Crown (touch point 30): recreated after the per-app proxy was switched off (a remote change): not back on.
+            if (savedInstanceState != null) {
+                finish()
+                return
+            }
             DataStore.proxyApps = true
         }
 
         binding.bypassGroup.check(if (DataStore.bypass) R.id.appProxyModeBypass else R.id.appProxyModeOn)
         binding.bypassGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (rereading) return@setOnCheckedChangeListener
             when (checkedId) {
                 R.id.appProxyModeDisable -> {
                     DataStore.proxyApps = false
@@ -293,6 +299,38 @@ class AppManagerActivity : ThemedActivity() {
 
         instance = this
         loadApps()
+        remoteChanges.start(this)
+    }
+
+    // Crown (touch point 30): a remote change (add-proactive-telemetry C7) of the split tunnel while this list is open,
+    // also in the background: the selection is read again from the store, so the next tap does not write the old one
+    // back. Every tap is saved at once, so nothing of the user's is lost by the re-read.
+    // The radio buttons are set without writing the value back (a second change may be applied meanwhile); a change that
+    // switched the per-app proxy off closes the list, as «Disable» does.
+    private var rereading = false
+    private val remoteChanges = io.nekohasekai.sagernet.simple.telemetry.RemoteChangeSignal.Watch {
+        if (!DataStore.proxyApps) {
+            finish()
+            return@Watch
+        }
+        selectionLoaded = false
+        rereading = true
+        binding.bypassGroup.check(if (DataStore.bypass) R.id.appProxyModeBypass else R.id.appProxyModeOn)
+        rereading = false
+        // A shown list is read again in place, without loadApps' cross-fade: View.crossFadeFrom leaves its end listener
+        // on the faded-out list's animator, so the next fade-in would hide the list. The selection is rebuilt on the
+        // main thread, as a tap changes it (the list stays usable meanwhile); the rows stay (a remote change adds no
+        // app: packages not installed are dropped). Only a first load still running goes through loadApps.
+        if (binding.list.visibility == View.VISIBLE && loader?.isActive != true) {
+            loader = lifecycleScope.launch {
+                val cache = withContext(Dispatchers.IO) { PackageCache.reload() }
+                initProxiedUids(cache)
+                selectionLoaded = true
+                refilter()
+            }
+        } else {
+            loadApps()
+        }
     }
 
     private var sysApps = true
@@ -449,6 +487,7 @@ class AppManagerActivity : ThemedActivity() {
     } else super.onKeyUp(keyCode, event)
 
     override fun onDestroy() {
+        remoteChanges.stop(this)
         instance = null
         loader?.cancel()
         super.onDestroy()

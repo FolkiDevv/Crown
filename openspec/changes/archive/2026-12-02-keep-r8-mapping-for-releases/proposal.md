@@ -79,3 +79,7 @@ positions     :
   - Add global options (атрибуты, сохраняемые AGP по умолчанию; LineNumberTable — с AGP 8.6): https://developer.android.com/topic/performance/app-optimization/global-options
   - R8, Retrace and map file versioning: https://r8.googlesource.com/r8/+/main/doc/retrace.md
   - Decode an obfuscated stack trace: https://developer.android.com/studio/build/shrink-code#decode-stack-trace
+
+## Связь с `add-proactive-telemetry`
+- Ассет `Crown-<ver>-mapping.txt.gz` и артефакт workflow остаются копиями карты: `add-proactive-telemetry` (design.md, D12) дополнительно загружает ту же карту на Backend телеметрии, где по ней восстанавливаются строки падений, и не заменяет это предложение.
+- Ручной запуск `release.yml` не на `main` кладёт карту только в артефакт и на backend её не грузит (design.md, R14): иначе карта тестовой сборки заняла бы versionCode выпуска.

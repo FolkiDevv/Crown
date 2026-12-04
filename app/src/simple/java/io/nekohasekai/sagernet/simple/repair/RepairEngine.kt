@@ -167,6 +167,8 @@ class RepairEngine(
         tried: Set<FixKind> = emptySet(),
         fixedFrom: MutableMap<RepairStep, StepResult>,
     ): StepResult {
+        // Fixes put back because they did not help: only reported (repair_run), the run goes on as before.
+        val rolledBack = ArrayList<FixKind>()
         for (fix in candidates(step, failed, done, tried).orEmpty()) {
             val entry = journal.record(
                 step, fix.kind, stillOurs = fix::stillApplied, reversible = fix.reversible,
@@ -190,13 +192,14 @@ class RepairEngine(
                 // them makes it pass; this change stays either way.
                 if (recheck.status == StepStatus.WARN) {
                     val tried2 = tried + fix.kind
-                    val partial = recheck.copy(values = failed.values + recheck.values)
+                    val partial = recheck.copy(values = failed.values + recheck.values, rolledBack = failed.rolledBack + rolledBack)
                     // The follow-up fixes could not be looked up: the warning stays, it is no fix.
                     val more = candidates(step, recheck, done, tried2) ?: return partial
                     if (more.isNotEmpty()) {
-                        val further = tryFixes(step, recheck, done, tried2, fixedFrom)
-                        // A follow-up fix whose change could not be put back says so on the warning.
-                        return if (further.status == StepStatus.FIXED) further else partial.copy(note = further.note ?: partial.note)
+                        val further = tryFixes(step, partial, done, tried2, fixedFrom)
+                        // A follow-up fix whose change could not be put back says so on the warning. The fixes put back
+                        // before and after the warning are all reported (further carries partial's list and values on).
+                        return if (further.status == StepStatus.FIXED) further else partial.copy(note = further.note ?: partial.note, rolledBack = further.rolledBack)
                     }
                     // No follow-up for a warning that says the check's own problem remains (the selected server does
                     // not answer): still no fix.
@@ -211,17 +214,19 @@ class RepairEngine(
                     // chose for the checks through the VPN); a light one has none, and the summary found stays.
                     servers = recheck.servers ?: failed.servers,
                     values = failed.values + recheck.values,
+                    rolledBack = failed.rolledBack + rolledBack,
                 )
             }
             // connection-repair "Откат неудачного исправления": the setting goes back before anything else is tried.
             // A restore that fails is tried once more; if the change still cannot be put back, no other fix is tried
             // on top of it, and the result says so (the checks after it measure the state that is in effect).
             if (!journal.restore(entry) && !journal.restore(entry)) {
-                return failed.copy(note = "the ${fix.kind.name.lowercase()} change could not be put back")
+                return failed.copy(note = "the ${fix.kind.name.lowercase()} change could not be put back", rolledBack = failed.rolledBack + rolledBack)
             }
+            rolledBack.add(fix.kind)
             settle(wait = true)
         }
-        return failed
+        return if (rolledBack.isEmpty()) failed else failed.copy(rolledBack = failed.rolledBack + rolledBack)
     }
 
     private suspend fun settle(wait: Boolean) {

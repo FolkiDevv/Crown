@@ -53,33 +53,70 @@ object ReleaseNotes {
     private val atxHeading = Regex("""^#{1,6}\s+""")
     private val inline = Regex("""\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)]\((https?://[^)\s]+)\)""")
 
-    /**
-     * The subset CHANGELOG.md uses: headings, `*`/`-` bullets, bold, code and http(s) links, styled for [view]. Links
-     * are plain [ClickableSpan]s because the view's autoLink would drop URLSpans.
-     */
-    fun render(markdown: String, view: TextView): CharSequence {
-        val density = view.resources.displayMetrics.density
-        val out = SpannableStringBuilder()
+    enum class Kind { HEADING, BULLET, TEXT }
+
+    /** One line of the notes; [gapBefore]: an empty line separates it from the previous one. */
+    class Block(val kind: Kind, val text: String, val gapBefore: Boolean)
+
+    /** A run of a line's text: bold (also inside other runs), code or a link to [url]. */
+    class Run(val text: String, val bold: Boolean = false, val code: Boolean = false, val url: String? = null)
+
+    /** The lines of the subset CHANGELOG.md uses: headings, `*`/`-` bullets and paragraphs. */
+    fun blocks(markdown: String): List<Block> {
+        val blocks = ArrayList<Block>()
         var gap = false
         for (raw in markdown.lineSequence()) {
             val line = raw.trim()
             if (line.isEmpty()) {
-                gap = out.isNotEmpty()
+                gap = blocks.isNotEmpty()
                 continue
             }
-            if (out.isNotEmpty()) out.append(if (gap) "\n\n" else "\n")
-            gap = false
-            val start = out.length
             val heading = atxHeading.find(line)
-            when {
-                heading != null -> {
-                    appendInline(out, line.substring(heading.range.last + 1).trim())
+            blocks += when {
+                heading != null -> Block(Kind.HEADING, line.substring(heading.range.last + 1).trim(), gap)
+                line.startsWith("* ") || line.startsWith("- ") -> Block(Kind.BULLET, line.substring(2).trim(), gap)
+                else -> Block(Kind.TEXT, line, gap)
+            }
+            gap = false
+        }
+        return blocks
+    }
+
+    /** The runs of a line: bold, code and http(s) links. */
+    fun runs(text: String, bold: Boolean = false): List<Run> {
+        val runs = ArrayList<Run>()
+        var last = 0
+        for (match in inline.findAll(text)) {
+            if (match.range.first > last) runs += Run(text.substring(last, match.range.first), bold)
+            last = match.range.last + 1
+            val (strong, code, label, url) = match.destructured
+            runs += when {
+                strong.isNotEmpty() -> runs(strong, bold = true)
+                code.isNotEmpty() -> listOf(Run(code, bold, code = true))
+                else -> listOf(Run(label, bold, url = url))
+            }
+        }
+        if (last < text.length) runs += Run(text.substring(last), bold)
+        return runs
+    }
+
+    /**
+     * The notes styled for [view]. Links are plain [ClickableSpan]s because the view's autoLink would drop URLSpans.
+     */
+    fun render(markdown: String, view: TextView): CharSequence {
+        val density = view.resources.displayMetrics.density
+        val out = SpannableStringBuilder()
+        for (block in blocks(markdown)) {
+            if (out.isNotEmpty()) out.append(if (block.gapBefore) "\n\n" else "\n")
+            val start = out.length
+            appendRuns(out, block.text)
+            when (block.kind) {
+                Kind.HEADING -> {
                     out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     out.setSpan(RelativeSizeSpan(1.15f), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
 
-                line.startsWith("* ") || line.startsWith("- ") -> {
-                    appendInline(out, line.substring(2).trim())
+                Kind.BULLET -> {
                     val bulletGap = (8 * density).toInt()
                     val bullet = if (Build.VERSION.SDK_INT >= 28) {
                         BulletSpan(bulletGap, view.currentTextColor, (2 * density).toInt())
@@ -89,37 +126,20 @@ object ReleaseNotes {
                     out.setSpan(bullet, start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
 
-                else -> appendInline(out, line)
+                Kind.TEXT -> Unit
             }
         }
         return out
     }
 
-    private fun appendInline(out: SpannableStringBuilder, text: String) {
-        var last = 0
-        for (match in inline.findAll(text)) {
-            out.append(text, last, match.range.first)
-            last = match.range.last + 1
+    private fun appendRuns(out: SpannableStringBuilder, text: String) {
+        for (run in runs(text)) {
             val start = out.length
-            val (bold, code, label, url) = match.destructured
-            when {
-                bold.isNotEmpty() -> {
-                    appendInline(out, bold)
-                    out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-
-                code.isNotEmpty() -> {
-                    out.append(code)
-                    out.setSpan(TypefaceSpan("monospace"), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-
-                else -> {
-                    out.append(label)
-                    out.setSpan(LinkSpan(url), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-            }
+            out.append(run.text)
+            if (run.bold) out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (run.code) out.setSpan(TypefaceSpan("monospace"), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            run.url?.let { out.setSpan(LinkSpan(it), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         }
-        out.append(text, last, text.length)
     }
 
     private class LinkSpan(private val url: String) : ClickableSpan() {

@@ -18,7 +18,7 @@
 
 ### Requirement: 仓库目录职责明确
 
-仓库 MUST 按以下边界组织：`app/` 承载 Android 应用，`buildScript/` 与 `buildSrc/` 承载构建辅助逻辑，`gradle/` 承载 Gradle Wrapper，`.github/` 承载 GitHub 自动化（可复用的构建步骤以 `actions/` 下的复合动作组织），`openspec/` 仅承载 OpenSpec 配置、规范、变更和历史资料，`tools/diagnostics/` 承载仓库维护用诊断脚本。OpenSpec 运行目录中 MUST NOT 放置项目诊断程序或其运行产物。
+仓库 MUST 按以下边界组织：`app/` 承载 Android 应用，`buildScript/` 与 `buildSrc/` 承载构建辅助逻辑，`gradle/` 承载 Gradle Wrapper，`.github/` 承载 GitHub 自动化（可复用的构建步骤以 `actions/` 下的复合动作组织），`openspec/` 仅承载 OpenSpec 配置、规范、变更和历史资料，`tools/diagnostics/` 承载仓库维护用诊断脚本，`tools/gosymindex/` 承载发布流程为遥测后端生成 `libthrone.so` 函数索引的 Go 工具。OpenSpec 运行目录中 MUST NOT 放置项目诊断程序或其运行产物。
 
 #### Scenario: 添加维护工具
 
@@ -123,3 +123,12 @@ throne 核心 MUST 以 `nb4a.properties` 的 `THRONE_CORE_REF` 为唯一真实�
 
 - **WHEN** в `main` открыт pull request из ветки фичи, или с `RELEASE=stable` уже выпущенной версии, или с `RELEASE=preview` уже выпущенной версии, или с `VERSION_NAME` ниже опубликованной
 - **THEN** проверка «Release plan» падает с объяснением до merge
+
+### Requirement: Карта R8 у каждой сборки выпуска
+
+`release.yml` MUST сохранять `mapping.txt` выпускной сборки сжатым как `<ARTIFACT_NAME>-<версия>-mapping.txt.gz`: при публикации из `main` — ассетом релиза или preview и отдельным workflow artifact на 90 дней, при ручном запуске с другой ветки — в workflow artifact вместе с APK. Сборка без карты MUST падать. Встроенный механизм обновления ассет карты MUST NOT трогать: APK выбирается по `throne-update.json`.
+
+#### Scenario: Preview с картой
+
+- **WHEN** merge в `main` публикует `v1.0.0-pre.12`
+- **THEN** среди ассетов есть `Crown-1.0.0-pre.12-mapping.txt.gz`, а у запуска — artifact `Crown-v1.0.0-pre.12-mapping`

@@ -29,6 +29,19 @@ class ImportReport {
         val examples = ArrayList<String>()
     }
 
+    /** Crown (touch point 27): one issue group for the telemetry, by kind and count only (no message, no example). */
+    class IssueGroup(val severity: String, val field: String, val count: Int)
+
+    /** The issue groups by kind and field, counts summed, in the order each kind first came; errors and warnings alike. */
+    fun issueGroups(): List<IssueGroup> {
+        val merged = LinkedHashMap<Pair<String, String>, Int>()
+        for (g in groups) {
+            val key = g.severity.name.lowercase() to g.field
+            merged[key] = (merged[key] ?: 0) + g.count
+        }
+        return merged.map { (key, count) -> IssueGroup(key.first, key.second, count) }
+    }
+
     private var importedCount = 0
     private var failedCount = 0
     private var warnedCount = 0

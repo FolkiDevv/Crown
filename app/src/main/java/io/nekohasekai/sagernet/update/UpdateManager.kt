@@ -60,31 +60,125 @@ object UpdateManager {
     @Volatile
     private var call: Call? = null
 
+    private val _dialogShown = MutableStateFlow(false)
+
+    /** Whether [UpdateActivity] is on screen: the simple interface keeps its update sheet closed meanwhile. */
+    val dialogShown: StateFlow<Boolean> get() = _dialogShown
+
     /** Set by [UpdateActivity] while it shows the state, so failures need no notification. */
+    var uiVisible: Boolean
+        get() = _dialogShown.value
+        set(value) {
+            _dialogShown.value = value
+        }
+
+    private val _known = MutableStateFlow<UpdateChecker.Offer?>(null)
+
+    /**
+     * The newest release the checks of this process found, kept after «Позже» (the simple interface's home card)
+     * until a check finds none. A new process (the update installed) starts without it.
+     */
+    val known: StateFlow<UpdateChecker.Offer?> get() = _known
+
     @Volatile
-    var uiVisible = false
+    private var checkedAt = 0L
+
+    /** The running check was started on entry: it ends showing only an offer the user did not skip. */
+    @Volatile
+    private var quietCheck = false
+
+    /** How often entering the app asks GitHub again; in between, the release found last is offered again. */
+    private const val ENTRY_INTERVAL = 6 * 60 * 60 * 1000L
 
     private fun updateDir(context: Context) = File(context.noBackupFilesDir, "update")
 
     /** Main-process start: leftovers of a finished or interrupted update. */
     fun onAppStart(context: Context) {
         scope.launch { updateDir(context).deleteRecursively() }
+        // A notification may still offer the release installed meanwhile (from the browser, or another way).
+        UpdateNotifications.cancelInstalled(context)
         if (BuildConfig.IN_APP_UPDATER) UpdateScheduler.schedule(keepExisting = true)
     }
 
+    /**
+     * [quiet]: the check on entry ([checkOnEntry]), which ends [State.Idle] unless it finds a release the user did not
+     * skip. A check asked while a quiet one runs turns it into a normal one.
+     */
     @Synchronized
-    fun check() {
-        if (_state.value.busy) return
+    fun check(quiet: Boolean = false) {
+        if (_state.value.busy) {
+            if (!quiet && _state.value is State.Checking) quietCheck = false
+            return
+        }
+        quietCheck = quiet
         _state.value = State.Checking
         job = scope.launch {
             val result = UpdateChecker.check(app, withNotes = true)
-            ensureActive()
-            _state.value = when (result) {
-                is UpdateChecker.Result.UpToDate -> State.UpToDate
-                is UpdateChecker.Result.Available -> State.Available(result.offer)
-                is UpdateChecker.Result.Failed -> State.Failed(null, result.message)
+            synchronized(this@UpdateManager) {
+                // Inside the lock: cancel() takes it too, so a cancelled check never sets the state.
+                ensureActive()
+                when (result) {
+                    is UpdateChecker.Result.UpToDate -> {
+                        _known.value = null
+                        checkedAt = System.currentTimeMillis()
+                        // A notification of an earlier check may offer what is installed now.
+                        UpdateNotifications.cancelAvailable(app)
+                    }
+
+                    is UpdateChecker.Result.Available -> {
+                        _known.value = result.offer
+                        checkedAt = System.currentTimeMillis()
+                    }
+
+                    is UpdateChecker.Result.Failed -> Unit
+                }
+                _state.value = when {
+                    quietCheck && (result !is UpdateChecker.Result.Available || unwanted(result.offer)) -> State.Idle
+                    result is UpdateChecker.Result.Available -> State.Available(result.offer)
+                    result is UpdateChecker.Result.Failed -> State.Failed(null, result.message)
+                    else -> State.UpToDate
+                }
+                quietCheck = false
             }
         }
+    }
+
+    /**
+     * The simple interface opens: a new release is offered (its sheet) while the daily check is on. GitHub is asked
+     * at most every [ENTRY_INTERVAL]; in between, the release found last is offered again.
+     */
+    @Synchronized
+    fun checkOnEntry() {
+        if (!BuildConfig.IN_APP_UPDATER || !DataStore.updateCheckAuto) return
+        // A result the dialog left behind (closed with Back) does not hold off later entries.
+        val state = _state.value
+        if (state.busy || state is State.Installing || state is State.Available || _dialogShown.value) return
+        if (System.currentTimeMillis() - checkedAt >= ENTRY_INTERVAL) return check(quiet = true)
+        _known.value?.takeUnless(::unwanted)?.let { _state.value = State.Available(it) }
+    }
+
+    /** Offers [offer] again (the home card), unless an update is already under way. */
+    @Synchronized
+    fun offer(offer: UpdateChecker.Offer) {
+        val state = _state.value
+        if (!state.busy && state !is State.Installing) _state.value = State.Available(offer)
+    }
+
+    /**
+     * Not offered unasked: the user chose «Пропустить эту версию» for [offer] in its notification, or turned the
+     * pre-releases off after it was found.
+     */
+    fun unwanted(offer: UpdateChecker.Offer) =
+        offer.versionCode != 0L && offer.versionCode == DataStore.updateSkippedVersionCode ||
+            offer.release.prerelease && !DataStore.allowBetaUpdate
+
+    /** «Пропустить эту версию» of the notification: the card and the sheet of that version go too. */
+    @Synchronized
+    fun skip(versionCode: Long) {
+        DataStore.updateSkippedVersionCode = versionCode
+        if (versionCode == 0L) return
+        if (_known.value?.versionCode == versionCode) _known.value = null
+        if ((_state.value as? State.Available)?.offer?.versionCode == versionCode) _state.value = State.Idle
     }
 
     @Synchronized
@@ -116,6 +210,7 @@ object UpdateManager {
         }
     }
 
+    @Synchronized
     fun cancel() {
         job?.cancel()
         call?.cancel()
@@ -123,6 +218,7 @@ object UpdateManager {
     }
 
     /** Leaves a finished state (offer shown, up to date, failure) once the UI is done with it. */
+    @Synchronized
     fun dismiss() {
         if (!_state.value.busy) _state.value = State.Idle
     }

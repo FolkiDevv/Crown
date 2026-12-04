@@ -29,14 +29,14 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # design.md D2, the touch-point table (接入点清单). Keep both in sync: a new touch point is added there first.
 TOUCH_POINTS: dict[str, str] = {
     "build.gradle.kts": "1: Compose compiler plugin declaration",
-    "app/build.gradle.kts": "2: Compose plugin, buildFeatures.compose, dependencies, simple source dirs",
+    "app/build.gradle.kts": "2: Compose plugin, buildFeatures.compose, dependencies, simple source dirs; 24: the unit tests compile the telemetry build check (buildSrc/src/main/kotlin/telemetry); 25: the debug-only telemetry queue probe source set (src/simple/debug), sqlite-jdbc for the queue tests",
     "app/src/main/AndroidManifest.xml": "3: SimpleActivity and WhitelistZoneReceiver declarations; crown: the crown:// link filter; 12: the restore watchdog service and check job; 15: ScannerActivity not singleTask (returns its result); 18: the shortcut executors not exported, ShortcutEntryActivity and ExternalControlReceiver; 21: DataProblemActivity declaration",
     "app/src/main/res/menu/main_drawer_menu.xml": "4: 'New interface' drawer item",
     "app/src/main/java/io/nekohasekai/sagernet/ui/MainActivity.kt": "5: SimpleUi.redirect in onCreate/onNewIntent and the drawer handler; crown: crown:// links opened from outside; 13: importProfile catches StackOverflowError; 14: crash report dialog on opening; 15: imports from other apps confirmed, scanner texts only from the app itself, nothing imported again from Recents; 21: notice of data rebuilt after a corruption",
     "app/src/main/java/io/nekohasekai/sagernet/bg/BaseService.kt": "6: SimpleHooks service start/stop; 10: in-place restart builds the next core first and keeps the tunnel; 12: sticky service, restore after the process died; 21: no start without the database",
     "app/src/main/java/io/nekohasekai/sagernet/group/RemoteRouteUpdater.kt": "7: SimpleConfigRepo.refresh",
     "app/src/main/java/moe/matsuri/nb4a/NativeInterface.kt": "8: network listener keyed by the gomobile refnum (leak fix)",
-    "app/src/main/java/io/nekohasekai/sagernet/group/SubscriptionFetch.kt": "9: device limit headers of a subscription answer",
+    "app/src/main/java/io/nekohasekai/sagernet/group/SubscriptionFetch.kt": "9: device limit headers of a subscription answer; 24: an own subscription sends x-hwid to its own hosts whatever the switches (Telemetry.subscriptionHopHeaders)",
     "app/src/main/java/io/nekohasekai/sagernet/group/SubscriptionRefresh.kt": "9: SimpleHooks.onSubscriptionFetched/onSubscriptionRefreshed",
     "app/src/main/java/io/nekohasekai/sagernet/bg/VpnService.kt": "10: in-place restart keeps the old tun and reuses it when its configuration is unchanged; 12: no consent activity on a restore; 21: no start without the database",
     "app/src/main/java/io/nekohasekai/sagernet/bg/proto/BoxInstance.kt": "10: dashboard port held by the box a restart replaces",
@@ -44,15 +44,17 @@ TOUCH_POINTS: dict[str, str] = {
     "app/src/main/java/io/nekohasekai/sagernet/outbound/import/ClashYaml.kt": "11: limit on the values YAML aliases expand to, no collection keys or self-containing aliases; 13: nesting limit",
     "app/src/main/java/io/nekohasekai/sagernet/BootReceiver.kt": "12: PackageReplacedReceiver restores a connection the user wanted; 18: only the boot actions count as a boot",
     "app/src/main/java/io/nekohasekai/sagernet/bg/ServiceNotification.kt": "12: no notification post racing destroy() outlives it",
-    "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "12: a new :bg reports a wanted connection no restart brought back; 14: CrashHandler.install keeps Android's handler, a new :bg reports a crash; crown: displayed version with the Throne base; 21: start-up stops when the database does not open",
+    "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "12: a new :bg reports a wanted connection no restart brought back; 14: CrashHandler.install keeps Android's handler, a new :bg reports a crash; crown: displayed version with the Throne base; 21: start-up stops when the database does not open; 25: UI and :bg reconcile the telemetry flag and move event files into the queue (TelemetryQueue.onProcessStart); 26: every process sets its state summary (TelemetryStability.onProcessCreate), UI and :bg read the exit records (TelemetryStability.onProcessStart)",
     "app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt": "12: restore keys are device-local; crown: pre-releases looked for by default on a preview build; 18: the external control switch is device-local",
     "app/src/main/java/io/nekohasekai/sagernet/outbound/json/JsonInput.kt": "13: nesting limit of the JSON read",
     "app/src/main/java/io/nekohasekai/sagernet/scan/IpListsRepo.kt": "23: replaceEntries takes the rows per write transaction (default unchanged); neverWritten",
     "app/src/main/java/io/nekohasekai/sagernet/scan/DefaultIpLists.kt": "23: default lists seeded and migrated in chunks of 100 rows after their header, one whose seeding was cut short seeded again",
-    "app/src/main/java/io/nekohasekai/sagernet/outbound/config/ConfigGenerator.kt": "22: the managed auto-selectors' watch interval (SimpleHooks.watchIntervalSec)",
+    "app/src/main/java/io/nekohasekai/sagernet/outbound/config/ConfigGenerator.kt": "22: the managed auto-selectors' watch interval (SimpleHooks.watchIntervalSec); 24: the telemetry backend rule (TelemetryRoute) ahead of the route profile's rules",
+    "app/src/main/java/io/nekohasekai/sagernet/outbound/config/GeneratorSettings.kt": "24: telemetryHost, the backend host of the core rule",
+    "app/src/main/java/io/nekohasekai/sagernet/database/SettingsMapper.kt": "24: telemetryHost from Telemetry.backendHost",
     "app/src/main/java/io/nekohasekai/sagernet/outbound/import/ProfileImport.kt": "13: the import report names the nesting limit",
     "app/src/main/java/io/nekohasekai/sagernet/ui/profiles/ProfileImports.kt": "13: the zip import catches StackOverflowError; 15: the scanner opened for its result",
-    "app/src/main/java/io/nekohasekai/sagernet/utils/CrashHandler.kt": "14: the crash goes on to Android's handler (the process ends), a marker for the report instead of ProcessPhoenix; 21: a database that did not open leads to the data error screen, no marker and no report",
+    "app/src/main/java/io/nekohasekai/sagernet/utils/CrashHandler.kt": "14: the crash goes on to Android's handler (the process ends), a marker for the report instead of ProcessPhoenix; 21: a database that did not open leads to the data error screen, no marker and no report; 26: the telemetry crash event as a file, its id in the marker (TelemetryStability.onJavaCrash)",
     "app/src/main/java/io/nekohasekai/sagernet/ui/BlankActivity.kt": "14: opened from a crash report; the reporting flag ends with the share",
     "app/src/main/java/io/nekohasekai/sagernet/ui/ScannerActivity.kt": "15: the codes returned to the screen that opened it, or handed to MainActivity as the app's own intent",
     "app/src/main/java/io/nekohasekai/sagernet/ui/RouteFragment.kt": "15: the scanner opened for its result",
@@ -63,20 +65,27 @@ TOUCH_POINTS: dict[str, str] = {
     "app/src/main/java/io/nekohasekai/sagernet/database/ProfileManager.kt": "19: URL test results stored in batches without reading the profiles",
     "app/src/main/java/io/nekohasekai/sagernet/bg/test/TestSession.kt": "19: URL test results stored in batches; a log line per session",
     "app/src/main/java/io/nekohasekai/sagernet/database/SagerDatabase.kt": "21: a failed open keeps the file (only a corruption with a copy rebuilds it), no destructive fallback but for versions before 8",
+    "app/src/main/java/io/nekohasekai/sagernet/database/GroupRepo.kt": "25: add, save and delete reconcile the telemetry flag (TelemetrySwitch.groupsChanged)",
+    "app/src/main/java/io/nekohasekai/sagernet/database/backup/BackupRestore.kt": "25: a restore with groups reconciles the telemetry flag (TelemetrySwitch.reconcileNow, synchronously: the restart may end the process before queued work); 28: every restore checks the settings snapshot now (TelemetrySnapshot.checkNow)",
 }
+TOUCH_POINTS.update({p: f"{TOUCH_POINTS[p]}; {n}" if p in TOUCH_POINTS else n for p, n in {"app/src/main/java/io/nekohasekai/sagernet/bg/BaseService.kt": "27: connection telemetry (ConnectionTelemetry: start, failure kind, stop reason, URL test of the current server); Binder.urlTestWarm (WarmUrlTest)", "app/src/main/java/io/nekohasekai/sagernet/bg/VpnService.kt": "27: session end reason of a revoke or a missing consent", "app/src/main/java/io/nekohasekai/sagernet/bg/autoselector/AutoSelectorRuntime.kt": "27: auto_switch, auto_rebuild and auto_core latency from the monitor samples", "app/src/main/java/io/nekohasekai/sagernet/bg/test/TestSession.kt": "27: URL test results to the hourly server_latency aggregate", "app/src/main/java/io/nekohasekai/sagernet/bg/test/TestSpec.kt": "27: telemetry flag (off for the repair checks)", "app/src/main/java/io/nekohasekai/sagernet/ui/test/TestSessionClient.kt": "27: startProfiles passes the telemetry flag", "app/src/main/java/io/nekohasekai/sagernet/group/SubscriptionRefresh.kt": "27: subscription_update of an own subscription (SubscriptionTelemetry)", "app/src/main/java/io/nekohasekai/sagernet/outbound/import/ImportReport.kt": "27: issueGroups by kind and count only", "app/src/main/aidl/io/nekohasekai/sagernet/aidl/ISagerNetService.aidl": "27: urlTestUnrecorded, the URL test of the repair checks kept out of server_latency; urlTestWarm, the delay the simple home screen shows (WarmUrlTest)", "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "27: stopService carries the reason of a stop the app makes on its own", "app/src/main/java/io/nekohasekai/sagernet/database/GroupRepo.kt": "27: deleting the running group stops with the app reason", "app/src/main/java/io/nekohasekai/sagernet/database/ProfileManager.kt": "27: deleting the running profile stops with the app reason", "app/src/main/java/io/nekohasekai/sagernet/ui/BackupFragment.kt": "27: a restore stops with the app reason", "app/src/main/java/io/nekohasekai/sagernet/ktx/Utils.kt": "27: triggerFullRestart stops with the app reason", "app/src/main/java/io/nekohasekai/sagernet/ui/settings/GeneralSettingsScreens.kt": "27: a service mode change stops with the app reason"}.items()})  # 27: add-proactive-telemetry C4
+TOUCH_POINTS.update({"app/src/main/res/xml/network_security_config.xml": "29: debug-overrides: debuggable builds also trust user CAs (the telemetry stand's local CA); release builds unchanged, system CAs only"})  # 29: add-proactive-telemetry C6
+TOUCH_POINTS.update({p: f"{TOUCH_POINTS[p]}; {n}" if p in TOUCH_POINTS else n for p, n in {"app/build.gradle.kts": "30: BouncyCastle Ed25519 for the remote changes", "app/proguard-rules.pro": "30: -dontwarn javax.naming (BouncyCastle)", "app/src/main/java/io/nekohasekai/sagernet/ui/settings/SettingsScreenFragment.kt": "30: an open settings screen reads the store again after a remote change and on start (RemoteChangeSignal); onStoreReread for rows a screen binds itself", "app/src/main/java/io/nekohasekai/sagernet/ui/settings/NetworkSettingsScreens.kt": "30: the Tun screen widens the private ranges again after a re-read", "app/src/main/java/io/nekohasekai/sagernet/ui/settings/SettingsWidgets.kt": "30: StringListPreference.reread shows the stored list again without writing it", "app/src/main/java/io/nekohasekai/sagernet/ui/settings/SubscriptionSettingsScreen.kt": "30: the sub_auto_update rows show a remote change (onStoreReread)", "app/src/main/java/io/nekohasekai/sagernet/ui/AppManagerActivity.kt": "30: an open app list reads the selection again after a remote change of the split tunnel"}.items()})  # 30: add-proactive-telemetry C7
+TOUCH_POINTS.update({p: f"{TOUCH_POINTS[p]}; {n}" if p in TOUCH_POINTS else n for p, n in {"app/src/main/java/io/nekohasekai/sagernet/ui/LogcatFragment.kt": "31: the «Send to support» menu item of an own subscription (SupportLog.attachMenu)", "app/src/main/java/io/nekohasekai/sagernet/ui/BlankActivity.kt": "31: «Send» of a crash report sends the log bundle to support with an own subscription (SupportLog.sendCrash)"}.items()})  # 31: add-proactive-telemetry C8
 
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.
 FORK_IDENTITY_POINTS: dict[str, str] = {
-    "buildSrc/src/main/kotlin/Helpers.kt": "crown: package, version and BuildConfig fields from fork.properties, APK name",
+    "buildSrc/src/main/kotlin/Helpers.kt": "crown: package, version and BuildConfig fields from fork.properties, APK name; 24: telemetry build values (CROWN_TELEMETRY_URL/_DOMAINS/_KEYS) checked into BuildConfig TELEMETRY_*",
+    "buildSrc/src/main/kotlin/telemetry/TelemetryBuildValues.kt": "24: new file, the telemetry build values check, also compiled into the app's unit tests",
     "app/src/main/java/io/nekohasekai/sagernet/update/UpdateChecker.kt": "crown: update repository and changelog file",
     "app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt": "crown: GitHub link to the update repository",
     "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "crown: displayed version with the Throne base",
-    "app/src/main/java/io/nekohasekai/sagernet/ktx/Nets.kt": "crown: User-Agent Crown/Android/ with the Crown version",
+    "app/src/main/java/io/nekohasekai/sagernet/ktx/Nets.kt": "crown: User-Agent Crown/Android/ with the Crown version; 24: per-hop headers of httpGet (HttpGetOptions.hopHeaders)",
     "buildScript/release_assets.py": "crown: update manifest for previews too",
     "buildScript/release_notes.sh": "crown: fork changelog",
     ".github/workflows/preview.yml": "crown: removed, release.yml publishes the previews",
-    ".github/workflows/release.yml": "crown: every push to main publishes a preview or stable release (fork.properties RELEASE)",
-    ".github/workflows/ci.yml": "crown: pull requests, main and develop only, release plan check",
+    ".github/workflows/release.yml": "crown: every push to main publishes a preview or stable release (fork.properties RELEASE); 32: telemetry build secrets, the R8 mapping kept, mapping and symbols uploaded to the telemetry backend",
+    ".github/workflows/ci.yml": "crown: pull requests, main and develop only, release plan check; 32: gosymindex tests",
     "README.md": "crown: the fork's README",
     "app/src/main/java/io/nekohasekai/sagernet/database/DataStore.kt": "crown: daily update check on by default",
     "app/src/main/res/xml/settings_general.xml": "crown: daily update check switch on by default",
@@ -89,6 +98,8 @@ FORK_DIRS = (
     # fork identity files
     "fork.properties", "CROWN_CHANGELOG.md", "CROWN.md", "buildSrc/src/main/kotlin/Fork.kt", "app/src/oss/res/",
     "buildScript/release_plan.sh", ".github/images/crown/", ".coderabbit.yaml", "AGENTS.md", "CLAUDE.md",
+    # 32: telemetry (openspec add-proactive-telemetry, design.md D12): the symbol index tool and the CI upload
+    "tools/gosymindex/", "buildScript/telemetry_upload.sh",
     ".claude/skills/", ".gitattributes",
 )
 NEW_ONLY_DIRS = ("app/src/test/",)

@@ -156,7 +156,10 @@ class VpnService : BaseVpnService(),
             if (vpnMode) startActivity(Intent(this, VpnRequestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         if (restart) restore.leaveForeground(this)
-        stopRunner(false, if (restart) restore.takeReason() else null)
+        // Crown (touch point 27): a restore without the consent ends the connection the dead process left
+        val reason = if (restart && vpnMode) io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.CONSENT_MISSING
+        else io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.USER
+        stopRunner(false, if (restart) restore.takeReason() else null, reason)
         return Service.START_NOT_STICKY
     }
 
@@ -351,7 +354,8 @@ class VpnService : BaseVpnService(),
         }
     }
 
-    override fun onRevoke() = stopRunner()
+    // Crown (touch point 27): the system took the VPN away (another VPN app, the user in the system settings)
+    override fun onRevoke() = stopRunner(reason = io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.REVOKED)
 
     override fun onDestroy() {
         releaseRetiredTun()
