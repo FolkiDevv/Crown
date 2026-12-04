@@ -47,48 +47,55 @@ RELEASE=preview
 - последний стабильный релиз: `https://github.com/FolkiDevv/Crown/releases/latest/download/Crown-arm64-v8a.apk`. Заработает после первого `RELEASE=stable`: «latest» у GitHub — только стабильный релиз;
 - последний preview: `https://github.com/FolkiDevv/Crown/releases/download/preview/Crown-arm64-v8a.apk`. Pre-release `preview` пересоздаётся каждым preview и не входит в три хранимых; встроенное обновление его не видит.
 
-Release plan также падает, если `versionCode` новой сборки не выше уже опубликованных (например, `VERSION_NAME` понизили). Workflow сам ничего не коммитит. Если публикация упала, перезапустите его или запустите **Release** вручную на `main`. Ручной запуск на другой ветке собирает APK только как artifact запуска.
+Release plan также падает, если `versionCode` новой сборки не выше уже опубликованных (например, `VERSION_NAME` понизили). Workflow сам ничего не коммитит. Если публикация упала, перезапустите его или запустите **Release** вручную на `main`. Ручной запуск на другой ветке ничего не делает: подписанные сборки — только из `main`.
 
 ### Настройки репозитория
 
 - Ветка по умолчанию — `develop` (Settings → General), чтобы новые pull request'ы и `git clone` смотрели на неё.
 - Защита веток (Settings → Branches/Rules): обе ветки только через pull request с зелёным CI («Unit tests and debug build», «Release plan») и одобрением CodeRabbit. CodeRabbit проверяет pull request'ы в обе ветки (`.coderabbit.yaml`).
 
-## Ключ подписи
+## Секреты выпуска
 
-Секреты репозитория (Settings → Secrets and variables → Actions):
+Секретов уровня репозитория нет: их получил бы любой workflow из любой ветки. Секреты лежат в двух окружениях (Settings → Environments), и у обоих в «Deployment branches and tags» разрешена только ветка `main`. Workflow из другой ветки их не получит, даже если сам назовёт окружение.
+
+| Окружение | Секреты | Кто получает |
+|---|---|---|
+| `release` | `SIGNING_*` (ключ подписи) | job `release`, и только шаг Gradle (входы `signing-*` действия `android-build`) |
+| `telemetry` | `TELEMETRY_UPLOAD_TOKEN` | job `telemetry-upload`, и только шаг загрузки; он не делит runner со сборкой и ключом подписи |
+
+### Ключ подписи
+
+Секреты окружения `release`:
 
 | Секрет | Значение |
 |---|---|
 | `SIGNING_KEYSTORE_B64` | keystore в base64 (`base64 -w0 crown.keystore`) |
 | `SIGNING_STORE_PASSWORD` | пароль keystore |
-| `SIGNING_KEY_ALIAS` | alias ключа |
+| `SIGNING_KEY_ALIAS` | alias ключа (`keytool -list -keystore crown.keystore`, первое поле строки `PrivateKeyEntry`) |
 | `SIGNING_KEY_PASSWORD` | пароль ключа (если пуст — берётся пароль keystore) |
 
 Без секретов workflow Release падает. Сменить ключ после первой установки нельзя: Android не примет обновление с другой подписью, и встроенный механизм обновления тоже его отклонит. Храните keystore и пароли в резервной копии.
 
-## Телеметрия: секреты сборки
+### Телеметрия
 
-Телеметрия (`openspec/changes/add-proactive-telemetry`) встраивается в сборку значениями из секретов репозитория. Workflow Release передаёт их шагу сборки переменными окружения с теми же именами; при локальной сборке их задают так же или свойствами Gradle.
+Телеметрия (`openspec/changes/add-proactive-telemetry`) встраивается в сборку значениями, которые и так извлекаемы из APK, поэтому это не секреты, а переменные окружения `release` (Settings → Environments → release → Environment variables); job `telemetry-upload` получает адрес из выхода job `release`. Workflow Release передаёт их шагу сборки переменными окружения с теми же именами; при локальной сборке их задают так же или свойствами Gradle. Секрет здесь один — токен загрузки, он в окружении `telemetry`.
 
-| Секрет / переменная | Свойство Gradle | Значение |
-|---|---|---|
-| `CROWN_TELEMETRY_URL` | `crown.telemetry.url` | адрес Backend телеметрии: `https://host` или `https://host:port`, без пути. Адрес не с `https://` — сборка падает |
-| `CROWN_TELEMETRY_DOMAINS` | `crown.telemetry.domains` | домены Своей подписки через запятую (поддомены входят), например `sub.example.com,example.net` |
-| `CROWN_TELEMETRY_KEYS` | `crown.telemetry.keys` | до двух открытых ключей Ed25519 через запятую, каждый `kid:<32 байта в base64url>` |
-| `TELEMETRY_UPLOAD_TOKEN` | — | токен загрузки из CI (`Authorization: Bearer`), тот же, что у backend; строка без пробелов. В приложение не попадает |
+| Имя | Где | Свойство Gradle | Значение |
+|---|---|---|---|
+| `CROWN_TELEMETRY_URL` | переменная `release` | `crown.telemetry.url` | адрес Backend телеметрии: `https://host` или `https://host:port`, без пути. Адрес не с `https://` — сборка падает |
+| `CROWN_TELEMETRY_DOMAINS` | переменная `release` | `crown.telemetry.domains` | домены Своей подписки через запятую (поддомены входят), например `sub.example.com,example.net` |
+| `CROWN_TELEMETRY_KEYS` | переменная `release` | `crown.telemetry.keys` | до двух открытых ключей Ed25519 через запятую, каждый `kid:<32 байта в base64url>` |
+| `TELEMETRY_UPLOAD_TOKEN` | секрет окружения `telemetry` | — | токен загрузки из CI (`Authorization: Bearer`), тот же, что у backend; строка без пробелов. В приложение не попадает |
 
-**Сборка без телеметрии** — пустой `CROWN_TELEMETRY_URL` (секрет не задан или пуст): приложение ведёт себя как без телеметрии, домены и ключи не используются. Так собираются CI pull request'ов (`ci.yml` секретов не получает) и локальные сборки без этих переменных.
-
-Ручной запуск Release не на `main` собирает APK без адреса backend, то есть без телеметрии, и на backend ничего не загружает: его карта туда не попадает, и события такой сборки было бы нечем разобрать.
+**Сборка без телеметрии** — пустой `CROWN_TELEMETRY_URL` (переменная не задана или пуста): приложение ведёт себя как без телеметрии, домены и ключи не используются. Так собираются CI pull request'ов (`ci.yml` их не передаёт) и локальные сборки без этих переменных.
 
 ### Карта R8 и символы ядра на backend
 
-Выпуск из `main` сразу после публикации загружает на backend карту R8 (`PUT /v1/upload/mapping/{versionCode}`) и индекс функций `libthrone.so` каждого ABI (`tools/gosymindex`, `PUT /v1/upload/symbols/{build_id}`, только если `HEAD` ответил, что его там нет). Скрипт — `buildScript/telemetry_upload.sh`. Не раньше публикации: карта сборки, которая потом не вышла, заняла бы её versionCode на backend. Нет `CROWN_TELEMETRY_URL` или `TELEMETRY_UPLOAD_TOKEN`, backend недоступен или ответил не 2xx — в запуске предупреждение, на выпуск это не влияет. Пропущенную карту можно загрузить вручную в Панели («Служебное» → «Выпуски»).
+Выпуск из `main` сразу после публикации (отдельный job `telemetry-upload`, файлы берёт из опубликованного релиза) загружает на backend карту R8 (`PUT /v1/upload/mapping/{versionCode}`) и индекс функций `libthrone.so` каждого ABI (`tools/gosymindex`, `PUT /v1/upload/symbols/{build_id}`, только если `HEAD` ответил, что его там нет). Скрипт — `buildScript/telemetry_upload.sh`. Не раньше публикации: карта сборки, которая потом не вышла, заняла бы её versionCode на backend. Нет `CROWN_TELEMETRY_URL` или `TELEMETRY_UPLOAD_TOKEN`, backend недоступен или ответил не 2xx — в запуске предупреждение, на выпуск это не влияет. Пропущенную карту можно загрузить вручную в Панели («Служебное» → «Выпуски»).
 
 ## Стек падения выпуска
 
-R8 переписывает номера строк выпускной сборки, а встроенные (inline) кадры видны только по карте. Карта каждой сборки сохраняется: у выпуска — ассет `Crown-<версия>-mapping.txt.gz` (например `Crown-1.0.0-pre.12-mapping.txt.gz`) и artifact запуска `Crown-<тег>-mapping` на 90 дней; у ручного запуска не на `main` — в artifact запуска вместе с APK.
+R8 переписывает номера строк выпускной сборки, а встроенные (inline) кадры видны только по карте. Карта каждого выпуска сохраняется: ассет `Crown-<версия>-mapping.txt.gz` (например `Crown-1.0.0-pre.12-mapping.txt.gz`) и artifact запуска `Crown-<тег>-mapping` на 90 дней.
 
 Перевести присланный стек в строки исходника тега:
 
