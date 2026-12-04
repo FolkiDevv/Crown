@@ -2,7 +2,8 @@ name: Android build
 description: >-
   Shared build steps of ci.yml, preview.yml and release.yml: JDK 17, ThroneCore AAR + sing-box schema, routeprofiles
   snapshot, sing-box dashboard, Gradle, then ./gradlew <tasks>. With sign=true, release builds are signed with the
-  SIGNING_* secrets from the job environment; the build fails without them.
+  signing-* inputs, which reach only the Gradle step (not the other actions of this build); the build fails without
+  them.
 inputs:
   tasks:
     description: Gradle tasks to run
@@ -19,6 +20,22 @@ inputs:
     description: sign release builds (true/false)
     required: false
     default: 'false'
+  signing-keystore-b64:
+    description: release keystore in base64 (sign=true only)
+    required: false
+    default: ''
+  signing-store-password:
+    description: keystore password (sign=true only)
+    required: false
+    default: ''
+  signing-key-alias:
+    description: alias of the key in the keystore (sign=true only)
+    required: false
+    default: ''
+  signing-key-password:
+    description: key password; empty takes the keystore password (sign=true only)
+    required: false
+    default: ''
 runs:
   using: composite
   steps:
@@ -43,21 +60,25 @@ runs:
         THRONE_CHANNEL: ${{ inputs.channel }}
         THRONE_BUILD: ${{ inputs.build-number }}
         THRONE_SIGN: ${{ inputs.sign }}
+        SIGNING_KEYSTORE_B64: ${{ inputs.signing-keystore-b64 }}
+        SIGNING_STORE_PASSWORD: ${{ inputs.signing-store-password }}
+        SIGNING_KEY_ALIAS: ${{ inputs.signing-key-alias }}
+        SIGNING_KEY_PASSWORD: ${{ inputs.signing-key-password }}
       run: |
         set -euo pipefail
         if [ "$THRONE_SIGN" = "true" ]; then
           if [ -n "${SIGNING_KEYSTORE_B64:-}" ]; then
-            : "${SIGNING_STORE_PASSWORD:?the SIGNING_STORE_PASSWORD secret is missing}"
-            : "${SIGNING_KEY_ALIAS:?the SIGNING_KEY_ALIAS secret is missing}"
+            : "${SIGNING_STORE_PASSWORD:?the signing-store-password input is missing}"
+            : "${SIGNING_KEY_ALIAS:?the signing-key-alias input is missing}"
             KS="$RUNNER_TEMP/release-signing.keystore"
             printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode --ignore-garbage > "$KS"
             UPDATE_SIGNER_SHA256=$(keytool -exportcert -keystore "$KS" -storepass "$SIGNING_STORE_PASSWORD" \
               -alias "$SIGNING_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
             rm -f "$KS"
             export UPDATE_SIGNER_SHA256
-            echo "Signing with the release key from the repository secrets (certificate SHA-256 $UPDATE_SIGNER_SHA256)"
+            echo "Signing with the release key from the release environment (certificate SHA-256 $UPDATE_SIGNER_SHA256)"
           else
-            echo "::error::No signing key: add the SIGNING_* repository secrets"
+            echo "::error::No signing key: add the SIGNING_* secrets of the release environment"
             exit 1
           fi
         else

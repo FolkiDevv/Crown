@@ -2,11 +2,14 @@ name: Release
 # Crown (CROWN.md, "Ветки и выпуск"): every push to main — a merged release pull request from develop or a hotfix —
 # publishes a release of what fork.properties declares: RELEASE=preview publishes v<VERSION_NAME>-pre.<N>, N one above
 # the newest published preview of that version; RELEASE=stable publishes v<VERSION_NAME> (skipped when it already
-# exists). A manual run on main does the same; on another branch it only uploads the APKs as a workflow artifact.
-# Pushes to develop and feature branches publish nothing; ci.yml checks the plan on pull requests into main.
-# Every build keeps its R8 mapping (Crown-<ver>-mapping.txt.gz): a release asset and a 90-day artifact on main, in the
-# APK artifact elsewhere. A release on main also uploads the mapping and the libthrone.so symbol indexes to the
-# telemetry backend (openspec add-proactive-telemetry, design.md D12); that upload never blocks the release.
+# exists). A manual run on main does the same; a manual run on another branch does nothing: signed builds come only
+# from main. Pushes to develop and feature branches publish nothing; ci.yml checks the plan on pull requests into main.
+# Every release keeps its R8 mapping (Crown-<ver>-mapping.txt.gz): a release asset and a 90-day artifact. After the
+# release the telemetry-upload job sends the mapping and the libthrone.so symbol indexes to the telemetry backend
+# (openspec add-proactive-telemetry, design.md D12); that upload never blocks the release.
+# Secrets live in two environments that only main may use (CROWN.md, "Секреты выпуска"): release (SIGNING_*, given to
+# the Gradle step only) and telemetry (TELEMETRY_UPLOAD_TOKEN, given to the upload step of its own job only). The
+# telemetry build values are public (they ship in the APK), so they are repository variables.
 on:
   push:
     branches:
@@ -26,12 +29,13 @@ env:
 jobs:
   release:
     name: Build and publish a release
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    env:
-      SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
-      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-      SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+    environment: release
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      mapping: ${{ steps.mapping.outputs.path }}
+      published: ${{ steps.publish.outputs.published }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -46,30 +50,29 @@ jobs:
           cat "$RUNNER_TEMP/plan"
           TAG=$(sed -n 's/^tag=//p' "$RUNNER_TEMP/plan")
           EXISTS=$(sed -n 's/^exists=//p' "$RUNNER_TEMP/plan")
-          PUBLISH=false
-          if [ "$GITHUB_REF" = refs/heads/main ]; then PUBLISH=true; fi
           SKIP=false
-          if [ "$PUBLISH" = true ] && [ "$EXISTS" = true ]; then
+          if [ "$EXISTS" = true ]; then
             echo "::notice::$TAG is already published: raise VERSION_NAME in fork.properties for the next release"
             SKIP=true
           fi
-          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
           echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
-      # Telemetry build values (CROWN.md, "Секреты сборки"): an empty CROWN_TELEMETRY_URL builds an app without telemetry.
-      # A run that publishes nothing (a manual run off main) gets no address: its mapping is not uploaded, so its
-      # events could not be read on the backend anyway.
+      # Telemetry build values (CROWN.md, "Секреты выпуска"): an empty CROWN_TELEMETRY_URL builds an app without telemetry.
       - name: Build
         if: steps.plan.outputs.skip != 'true'
         uses: ./.github/actions/android-build
         env:
-          CROWN_TELEMETRY_URL: ${{ steps.plan.outputs.publish == 'true' && secrets.CROWN_TELEMETRY_URL || '' }}
-          CROWN_TELEMETRY_DOMAINS: ${{ secrets.CROWN_TELEMETRY_DOMAINS }}
-          CROWN_TELEMETRY_KEYS: ${{ secrets.CROWN_TELEMETRY_KEYS }}
+          CROWN_TELEMETRY_URL: ${{ vars.CROWN_TELEMETRY_URL }}
+          CROWN_TELEMETRY_DOMAINS: ${{ vars.CROWN_TELEMETRY_DOMAINS }}
+          CROWN_TELEMETRY_KEYS: ${{ vars.CROWN_TELEMETRY_KEYS }}
         with:
           tasks: app:assembleOssRelease
           channel: ${{ steps.plan.outputs.channel }}
           build-number: ${{ steps.plan.outputs.build }}
           sign: 'true'
+          signing-keystore-b64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          signing-store-password: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          signing-key-alias: ${{ secrets.SIGNING_KEY_ALIAS }}
+          signing-key-password: ${{ secrets.SIGNING_KEY_PASSWORD }}
       - name: Release assets
         if: steps.plan.outputs.skip != 'true'
         env:
@@ -93,26 +96,19 @@ jobs:
           gzip -9n < "$MAPPING" > "$OUT"
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
       - name: Upload mapping artifact
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.publish == 'true'
+        if: steps.plan.outputs.skip != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: Crown-${{ steps.plan.outputs.tag }}-mapping
           path: ${{ steps.mapping.outputs.path }}
           if-no-files-found: error
           retention-days: 90
-      - name: Upload artifact
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.publish != 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: Crown-${{ steps.plan.outputs.tag }}
-          path: dist/
-          if-no-files-found: error
-          retention-days: 14
       # Notes: a stable release takes its version's section of the fork changelog (fork.properties CHANGELOG), else the
       # commits since the previous stable release; a preview lists the commits since the previous release or preview
       # (the in-app updater falls back to this body).
       - name: Publish
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.publish == 'true'
+        id: publish
+        if: steps.plan.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -148,56 +144,9 @@ jobs:
             } > "$NOTES"
             gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" --title "$TAG" --notes-file "$NOTES"
           fi
-      # After Publish, and only when it worked: a mapping uploaded for a build that then failed to publish would hold its
-      # versionCode on the backend (another mapping for it is a 409). Only a release from main uploads: the mapping of a
-      # test build from another branch would take the versionCode of the next release (design.md R14).
-      - name: Telemetry upload plan
-        id: telemetry
-        if: steps.plan.outputs.skip != 'true'
-        env:
-          PUBLISH: ${{ steps.plan.outputs.publish }}
-          HAS_URL: ${{ secrets.CROWN_TELEMETRY_URL != '' }}
-          HAS_TOKEN: ${{ secrets.TELEMETRY_UPLOAD_TOKEN != '' }}
-        run: |
-          set -euo pipefail
-          UPLOAD=false
-          if [ "$PUBLISH" != true ]; then
-            echo "::notice::Not a release from main: the R8 mapping stays in the workflow artifact, nothing goes to the telemetry backend"
-          elif [ "$HAS_URL" != true ]; then
-            echo "::warning::No CROWN_TELEMETRY_URL secret: this build has no telemetry, its mapping and symbols are not uploaded"
-          elif [ "$HAS_TOKEN" != true ]; then
-            echo "::warning::No TELEMETRY_UPLOAD_TOKEN secret: the mapping and symbols of this release are not uploaded to the telemetry backend"
-          else
-            UPLOAD=true
-          fi
-          echo "upload=$UPLOAD" >> "$GITHUB_OUTPUT"
-      # The ThroneCore AAR cache skips the Go setup of the build, so this step installs Go itself: the Go of the core
-      # (.github/actions/throne-core), whose pclntab gosymindex reads.
-      - name: Setup Go for gosymindex
-        id: go
-        if: steps.telemetry.outputs.upload == 'true'
-        continue-on-error: true
-        uses: actions/setup-go@v7
-        with:
-          go-version: '1.27.4'
-          cache: false
-      - name: Upload mapping and symbols to the telemetry backend
-        if: steps.telemetry.outputs.upload == 'true'
-        continue-on-error: true
-        timeout-minutes: 15
-        env:
-          GO_OUTCOME: ${{ steps.go.outcome }}
-          MAPPING: ${{ steps.mapping.outputs.path }}
-          CROWN_TELEMETRY_URL: ${{ secrets.CROWN_TELEMETRY_URL }}
-          TELEMETRY_UPLOAD_TOKEN: ${{ secrets.TELEMETRY_UPLOAD_TOKEN }}
-        run: |
-          if [ "$GO_OUTCOME" = success ] && go build -C tools/gosymindex -buildvcs=false -o "$RUNNER_TEMP/gosymindex" .; then
-            bash buildScript/telemetry_upload.sh dist "$MAPPING" "$RUNNER_TEMP/gosymindex"
-          else
-            echo "::warning::Telemetry upload: no Go or gosymindex did not build, no symbols and no mapping uploaded"
-          fi
+          echo "published=true" >> "$GITHUB_OUTPUT"
       - name: Update the preview link
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.publish == 'true' && steps.plan.outputs.channel == 'preview'
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.channel == 'preview'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -211,7 +160,7 @@ jobs:
             --title "Latest preview ($TAG)" \
             --notes "The newest preview, currently [$TAG](https://github.com/$GH_REPO/releases/tag/$TAG). Every preview replaces this release, so its download links stay the same."
       - name: Prune old previews
-        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.publish == 'true' && steps.plan.outputs.channel == 'preview'
+        if: steps.plan.outputs.skip != 'true' && steps.plan.outputs.channel == 'preview'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -223,3 +172,69 @@ jobs:
             echo "Deleting the old preview $OLD"
             gh release delete "$OLD" --cleanup-tag --yes
           done
+  # Its own job, so the upload token never shares a runner with the build (Gradle and its plugins) or the signing key.
+  # Only after a successful Publish: a mapping uploaded for a build that then failed to publish would hold its
+  # versionCode on the backend (another mapping for it is a 409). It takes the files from the published release.
+  telemetry-upload:
+    name: Upload mapping and symbols to the telemetry backend
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    environment: telemetry
+    # Never blocks the release: every problem is a warning.
+    continue-on-error: true
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Upload plan
+        id: telemetry
+        env:
+          HAS_URL: ${{ vars.CROWN_TELEMETRY_URL != '' }}
+          HAS_TOKEN: ${{ secrets.TELEMETRY_UPLOAD_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          UPLOAD=false
+          if [ "$HAS_URL" != true ]; then
+            echo "::warning::No CROWN_TELEMETRY_URL variable: this build has no telemetry, its mapping and symbols are not uploaded"
+          elif [ "$HAS_TOKEN" != true ]; then
+            echo "::warning::No TELEMETRY_UPLOAD_TOKEN secret in the telemetry environment: the mapping and symbols of this release are not uploaded"
+          else
+            UPLOAD=true
+          fi
+          echo "upload=$UPLOAD" >> "$GITHUB_OUTPUT"
+      - name: Checkout
+        if: steps.telemetry.outputs.upload == 'true'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Release files
+        if: steps.telemetry.outputs.upload == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release download "$TAG" --dir dist
+      # The Go of the core (.github/actions/throne-core), whose pclntab gosymindex reads.
+      - name: Setup Go for gosymindex
+        id: go
+        if: steps.telemetry.outputs.upload == 'true'
+        continue-on-error: true
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Upload mapping and symbols
+        if: steps.telemetry.outputs.upload == 'true'
+        timeout-minutes: 15
+        env:
+          GO_OUTCOME: ${{ steps.go.outcome }}
+          MAPPING: ${{ needs.release.outputs.mapping }}
+          CROWN_TELEMETRY_URL: ${{ vars.CROWN_TELEMETRY_URL }}
+          TELEMETRY_UPLOAD_TOKEN: ${{ secrets.TELEMETRY_UPLOAD_TOKEN }}
+        run: |
+          if [ "$GO_OUTCOME" = success ] && go build -C tools/gosymindex -buildvcs=false -o "$RUNNER_TEMP/gosymindex" .; then
+            bash buildScript/telemetry_upload.sh dist "$MAPPING" "$RUNNER_TEMP/gosymindex"
+          else
+            echo "::warning::Telemetry upload: no Go or gosymindex did not build, no symbols and no mapping uploaded"
+          fi
