@@ -16,7 +16,6 @@ import io.nekohasekai.sagernet.simple.SimpleHooks
 import io.nekohasekai.sagernet.simple.config.SimpleConfigRepo
 import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
 import io.nekohasekai.sagernet.simple.regime.ProbeGate
-import io.nekohasekai.sagernet.simple.regime.Regime
 import io.nekohasekai.sagernet.simple.regime.RegimeRecord
 import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import io.nekohasekai.sagernet.simple.regime.WhitelistZoneState
@@ -459,16 +458,16 @@ object TrafficModeApplier {
      * `:bg`, NetworkRegimeWatcher: a network check finished, or the physical network changed ([record] then has no
      * regime yet). Decided and written in one database write transaction, which also excludes a mode change the user
      * makes in the UI process meanwhile (design.md D6): [accept] judges from the stored mode (null = never chosen) and
-     * its revision whether [record] still counts. If so it is stored, and while «Авто» runs on one of the managed
-     * routing profiles, the routing and the managed auto-selector follow it. A routing profile chosen in the classic
-     * interface and a server chosen by hand stay as they are. Returns what the running service has to do; the
-     * watcher reloads it, and only once it is connected (a reload while it connects can stop it).
+     * its revision whether [record] still counts. If so it is stored; the watcher then puts it into effect by clash
+     * mode (AutoRegime), without a rebuild. Only «Авто» still on the whitelist routing profile and the «Авто · белые
+     * списки» selector (as a version before #104 left it) moves to the smart profile and the «Авто» selector here, once.
+     * A routing profile chosen in the classic interface and a server chosen by hand stay as they are. Returns what the
+     * running service has to do; the watcher reloads it, and only once it is connected (a reload while it connects
+     * can stop it).
      */
     suspend fun applyRegime(
         context: Context,
         record: RegimeRecord,
-        /** Route «Авто» by the whitelist rules; false keeps [record] but routes like «Умный» (the VPN stopped). */
-        whitelist: Boolean = record.regime == Regime.WHITELIST,
         accept: (TrafficMode?, Long) -> ProbeGate.Verdict,
     ): Pair<ProbeGate.Verdict, ServiceChange> = withContext(Dispatchers.IO) {
         lock.withLock {
@@ -483,9 +482,7 @@ object TrafficModeApplier {
                 val route = DataStore.currentRouteId
                 val managedRoute = route > 0L && (route == managed.smartRoute || route == managed.whitelistRoute)
                 if (mode != TrafficMode.AUTO || !managedRoute) return@runInTransaction
-                // The rule of TrafficModes.routingNow, for the result being stored (routingNow reads it from DataStore
-                // once written; here it is decided inside the same transaction).
-                val routing = TrafficModePlan.routing(TrafficMode.AUTO, whitelist)
+                val routing = TrafficModePlan.routing(TrafficMode.AUTO)
                 val scope = PerAppScope(DataStore.proxyApps, DataStore.bypass, TrafficModePlan.parseList(DataStore.individual))
                 val before = TrafficModePlan.Applied(route, scope, DataStore.selectedProxy)
                 val after = TrafficModePlan.Applied(
@@ -567,6 +564,9 @@ object TrafficModeApplier {
         } else if (countrySelectorChanged(ensured)) {
             reloadWhenConnected("simple servers: the chosen country's servers changed, reload of the running service")
         }
+        // «Авто» and the other modes on the smart profile differ in the clash mode only (AutoRegime): a running core
+        // takes the one of the mode now stored.
+        NetworkRegimeWatcher.requestRulesSync(context)
         return Result(mode, change, fellBack)
     }
 

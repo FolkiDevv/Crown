@@ -100,11 +100,30 @@ class TrafficModePlanTest {
 
     @Test
     fun routingOfEachMode() {
-        assertEquals(Routing.SMART, TrafficModePlan.routing(TrafficMode.AUTO, whitelistsDetected = false))
-        assertEquals(Routing.WHITELIST, TrafficModePlan.routing(TrafficMode.AUTO, whitelistsDetected = true))
-        assertEquals(Routing.SMART, TrafficModePlan.routing(TrafficMode.SMART, whitelistsDetected = true))
-        assertEquals(Routing.WHITELIST, TrafficModePlan.routing(TrafficMode.WHITELIST, whitelistsDetected = false))
-        assertEquals(Routing.SMART, TrafficModePlan.routing(TrafficMode.APPS, whitelistsDetected = true))
+        // «Авто» keeps the smart profile in any network; the whitelist rules ride along by clash mode (AutoRegime, #104).
+        assertEquals(Routing.SMART, TrafficModePlan.routing(TrafficMode.AUTO))
+        assertEquals(Routing.SMART, TrafficModePlan.routing(TrafficMode.SMART))
+        assertEquals(Routing.WHITELIST, TrafficModePlan.routing(TrafficMode.WHITELIST))
+        assertEquals(Routing.SMART, TrafficModePlan.routing(TrafficMode.APPS))
+    }
+
+    @Test
+    fun autoRunsTheWhitelistRulesOnlyWhereWhitelistsWereFound() {
+        assertEquals(AutoRegime.WHITELIST, AutoRegime.wanted(TrafficMode.AUTO, whitelistsDetected = true))
+        assertEquals(AutoRegime.DEFAULT, AutoRegime.wanted(TrafficMode.AUTO, whitelistsDetected = false))
+        for (mode in listOf(TrafficMode.SMART, TrafficMode.WHITELIST, TrafficMode.APPS)) {
+            assertEquals(AutoRegime.DEFAULT, AutoRegime.wanted(mode, whitelistsDetected = true))
+        }
+    }
+
+    @Test
+    fun autoRunsOneSelectorInEveryNetwork() {
+        // «Авто · белые списки» (8) gives way to «Авто» (7) in «Авто», whatever the network check found.
+        val auto = TrafficModePlan.routing(TrafficMode.AUTO)
+        assertEquals(7L, TrafficModePlan.server(8L, auto = 7L, autoWhitelist = 8L, routing = auto))
+        assertEquals(7L, TrafficModePlan.server(7L, auto = 7L, autoWhitelist = 8L, routing = auto))
+        // The mode «Белые списки» keeps its own selector.
+        assertEquals(8L, TrafficModePlan.server(7L, auto = 7L, autoWhitelist = 8L, routing = TrafficModePlan.routing(TrafficMode.WHITELIST)))
     }
 
     @Test
@@ -190,22 +209,25 @@ class TrafficModePlanTest {
 
     @Test
     fun theCardShowsTheModeInEffect() {
-        assertEquals(ModeCard.AUTO_SMART, TrafficModePlan.card(TrafficMode.AUTO, 10L, managed, noScope))
-        assertEquals(ModeCard.AUTO_WHITELIST, TrafficModePlan.card(TrafficMode.AUTO, 11L, managed, noScope))
-        assertEquals(ModeCard.SMART, TrafficModePlan.card(TrafficMode.SMART, 10L, managed, noScope))
-        assertEquals(ModeCard.WHITELIST, TrafficModePlan.card(TrafficMode.WHITELIST, 11L, managed, noScope))
+        assertEquals(ModeCard.AUTO_SMART, TrafficModePlan.card(TrafficMode.AUTO, 10L, managed, noScope, whitelistRules = false))
+        // «Авто» on the smart profile running its whitelist rules by clash mode.
+        assertEquals(ModeCard.AUTO_WHITELIST, TrafficModePlan.card(TrafficMode.AUTO, 10L, managed, noScope, whitelistRules = true))
+        // «Авто» left on the whitelist profile by a version before #104, until its next application.
+        assertEquals(ModeCard.AUTO_WHITELIST, TrafficModePlan.card(TrafficMode.AUTO, 11L, managed, noScope, whitelistRules = false))
+        assertEquals(ModeCard.SMART, TrafficModePlan.card(TrafficMode.SMART, 10L, managed, noScope, whitelistRules = false))
+        assertEquals(ModeCard.WHITELIST, TrafficModePlan.card(TrafficMode.WHITELIST, 11L, managed, noScope, whitelistRules = false))
         val include = PerAppScope(true, false, listOf(browser, own))
-        assertEquals(ModeCard.APPS, TrafficModePlan.card(TrafficMode.APPS, 10L, managed, include))
+        assertEquals(ModeCard.APPS, TrafficModePlan.card(TrafficMode.APPS, 10L, managed, include, whitelistRules = false))
         assertTrue(ModeCard.AUTO_WHITELIST.whitelists && ModeCard.WHITELIST.whitelists)
         assertFalse(ModeCard.AUTO_SMART.whitelists || ModeCard.SMART.whitelists || ModeCard.APPS.whitelists)
     }
 
     @Test
     fun routingFromTheClassicInterfaceShowsAsCustom() {
-        assertEquals(ModeCard.CUSTOM, TrafficModePlan.card(TrafficMode.AUTO, 3L, managed, noScope))
-        assertEquals(ModeCard.CUSTOM, TrafficModePlan.card(TrafficMode.SMART, 3L, Managed(0, 0, 0, 0), noScope))
+        assertEquals(ModeCard.CUSTOM, TrafficModePlan.card(TrafficMode.AUTO, 3L, managed, noScope, whitelistRules = false))
+        assertEquals(ModeCard.CUSTOM, TrafficModePlan.card(TrafficMode.SMART, 3L, Managed(0, 0, 0, 0), noScope, whitelistRules = false))
         // A bypass list in «Умный» is still «Умный».
         val bypass = PerAppScope(true, true, listOf(bank))
-        assertEquals(ModeCard.SMART, TrafficModePlan.card(TrafficMode.SMART, 10L, managed, bypass))
+        assertEquals(ModeCard.SMART, TrafficModePlan.card(TrafficMode.SMART, 10L, managed, bypass, whitelistRules = false))
     }
 }

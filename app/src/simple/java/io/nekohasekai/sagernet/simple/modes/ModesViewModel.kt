@@ -11,6 +11,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepo
 import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.ktx.Logs
+import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -279,9 +280,11 @@ class ModesViewModel(application: Application, private val saved: SavedStateHand
             try {
                 val mode = TrafficModes.mode()
                 val scope = PerAppScope(DataStore.proxyApps, DataStore.bypass, TrafficModePlan.parseList(DataStore.individual))
+                // `:bg` clears the flag when the VPN stops, but not when it is killed: with no core it is stale.
+                val whitelistRules = DataStore.serviceState.started && RegimeStore.whitelistRulesRunning()
                 ModesUiState(
                     mode = mode,
-                    card = TrafficModePlan.card(mode, DataStore.currentRouteId, TrafficModes.managedIds(), scope),
+                    card = TrafficModePlan.card(mode, DataStore.currentRouteId, TrafficModes.managedIds(), scope, whitelistRules),
                     selectedApps = TrafficModes.selectedApps().size,
                     bypassApps = TrafficModes.bypassApps().size,
                     fallback = TrafficModes.fallbackNotice(),

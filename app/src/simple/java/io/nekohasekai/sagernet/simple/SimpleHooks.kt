@@ -6,6 +6,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
+import io.nekohasekai.sagernet.simple.modes.AutoRegime
 import io.nekohasekai.sagernet.simple.modes.ManagedAuto
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
 import io.nekohasekai.sagernet.simple.repair.ServiceConnects
@@ -16,6 +17,7 @@ import io.nekohasekai.sagernet.simple.subs.SubscriptionState
 import io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
 import io.nekohasekai.sagernet.simple.telemetry.ProcessSummary
 import io.nekohasekai.sagernet.simple.telemetry.TelemetryStability
+import io.throneproj.mobile.Instance
 
 /**
  * Calls from the service in `:bg` (design.md D2, touch point 6 in `bg/BaseService.kt`). Batch 2 keeps the start of
@@ -82,6 +84,14 @@ object SimpleHooks {
     fun onRestartBuilding() = guarded { countStart() }
 
     /**
+     * Touch point 32 (BoxInstance.launch): a core just started, before the service reports Connected. «Авто» puts the
+     * stored network check's result into effect by clash mode (AutoRegime), since the core itself starts with the mode
+     * its cache file kept from the last run.
+     */
+    @JvmStatic
+    fun onCoreStarted(box: Instance) = guarded { AutoRegime.applyTo(box, "core started") }
+
+    /**
      * A subscription fetch ended (touch point 9 in `group/SubscriptionRefresh.kt`): [deviceLimit] the panel's device
      * limit headers, [servers] the answer had servers, [announce] it had an announcement. Keeps the mark of
      * simple-ui "Сообщения подписки" until a fetch brings servers again; a failed fetch changes nothing else.
@@ -129,6 +139,10 @@ object SimpleHooks {
             )
         ManagedAuto.watchIntervalSec(selector, managed)
     } catch (e: Exception) {
+        Logs.w(e)
+        selector.watchIntervalSec
+    } catch (e: LinkageError) {
+        // No app context (the generator in JVM unit tests): DataStore fails to initialize.
         Logs.w(e)
         selector.watchIntervalSec
     }

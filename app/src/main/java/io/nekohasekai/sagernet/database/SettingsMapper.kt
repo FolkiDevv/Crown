@@ -40,6 +40,8 @@ object SettingsMapper {
         RouteManager.catalog(),
         selectorStore(),
         if (SagerNet.application.isBgProcess) CoreMemberCheck else null,
+        // Crown (#104): «Авто» switches to the whitelist rules by clash mode, without a rebuild.
+        io.nekohasekai.sagernet.simple.modes.AutoRegime.overlayFor(profile.id),
     )
 
     /** GroupsRepo / ProfilesRepo for the auto-selector plan; each group is read once per store. */

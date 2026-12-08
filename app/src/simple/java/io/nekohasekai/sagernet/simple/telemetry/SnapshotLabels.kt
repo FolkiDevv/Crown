@@ -225,6 +225,7 @@ object SnapshotLabels {
             WARP_API_TLS_FRAGMENT to send(),
             WARP_API_TLS_RECORD_FRAGMENT to send(),
             WARP_API_TLS_FRAGMENT_FALLBACK_DELAY to send(),
+            WARP_FINDER_NODE_FILTER to mask(SnapshotMask.TEXT),
             // core
             LOG_LEVEL to send(),
             XRAY_LOG_LEVEL to send(),
@@ -343,6 +344,7 @@ object SnapshotLabels {
         TrafficModes.KEY_COUNTRY_CHOICE to send(SnapshotType.STRING, null),
         RegimeStore.KEY_REGIME to skip("the network regime, sent by `regime_change`"),
         RegimeStore.KEY_NETWORK_SINCE to skip(STATE),
+        RegimeStore.KEY_WHITELIST_RULES to skip("the network regime in effect, sent by `regime_change`"),
         AutoRecheck.KEY_LAST_AT to skip(TIME),
         // Upstream's restore writes it (BackupRestore's private REMEMBER_ID): the selected profile of a backup.
         "remember_id" to skip("an id"),

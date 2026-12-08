@@ -132,6 +132,7 @@ abstract class BoxInstance(
             throw error
         }
         CoreRuntime.attachRunning(box, profile.id, RunningRouteRules(config.routeRuleOrigins, config.outboundNames, routeId))
+        io.nekohasekai.sagernet.simple.SimpleHooks.onCoreStarted(box)
         if (deferRuleSets) DeferredRuleSets.afterStart(box, config.coreConfig)
     }
 

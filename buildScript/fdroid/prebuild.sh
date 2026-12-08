@@ -2,8 +2,8 @@
 set -e
 
 # Build app/libs/ThroneCore.aar and the sing-box schema asset from throneproj/Throne at the ref pinned in
-# nb4a.properties (gomobile + gobind on PATH, JDK 17, ANDROID_HOME/ANDROID_NDK_HOME set), the same as
-# .github/actions/throne-core.
+# nb4a.properties with core-patches/ applied (gomobile + gobind on PATH, JDK 17, ANDROID_HOME/ANDROID_NDK_HOME set),
+# the same as .github/actions/throne-core.
 THRONE_CORE_REF=$(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties | tr -d '\r[:space:]')
 test -n "$THRONE_CORE_REF"
 THRONE_DIR="$(cd .. && pwd)/Throne"
@@ -12,6 +12,7 @@ git init -q "$THRONE_DIR"
 git -C "$THRONE_DIR" remote add origin https://github.com/throneproj/Throne
 git -C "$THRONE_DIR" fetch -q --depth 1 origin "$THRONE_CORE_REF"
 git -C "$THRONE_DIR" checkout -q --detach FETCH_HEAD
+bash core-patches/apply.sh "$THRONE_DIR"
 
 go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
 go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13

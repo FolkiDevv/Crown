@@ -23,6 +23,20 @@ object RegimeStore {
     fun whitelistsDetected(): Boolean = read()?.whitelistsIn(currentNetwork()) == true
 
     /**
+     * The running core routes by the whitelist rules of «Авто» (its clash mode, AutoRegime), written by `:bg` whenever
+     * it sets the mode and cleared when the VPN stops; the home screen's mode card reads it.
+     */
+    const val KEY_WHITELIST_RULES = "simple_regime_rules_whitelist"
+
+    fun whitelistRulesRunning(): Boolean = DataStore.configurationStore.getBoolean(KEY_WHITELIST_RULES) ?: false
+
+    fun setWhitelistRulesRunning(value: Boolean) {
+        if (whitelistRulesRunning() == value) return
+        if (value) DataStore.configurationStore.putBoolean(KEY_WHITELIST_RULES, true)
+        else DataStore.configurationStore.remove(KEY_WHITELIST_RULES)
+    }
+
+    /**
      * When the running VPN session first saw the physical network it is in (`handle@unix ms`), written by
      * NetworkRegimeWatcher: health older than this (another network, an earlier session, health the auto-selector
      * restored from storage) says nothing about which servers work here.

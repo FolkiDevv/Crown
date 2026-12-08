@@ -102,6 +102,11 @@ data class HomeUiState(
     val whitelistZone: WhitelistZone.Use? = null,
     /** One of the whitelist card's actions is running. */
     val whitelistZoneBusy: Boolean = false,
+    /**
+     * Counts what `:bg` reported about the network check (a result, the rules «Авто» runs): the mode card reads them
+     * again, since «Авто» changes its rules without a reload.
+     */
+    val regimeReports: Int = 0,
 )
 
 /**
@@ -220,6 +225,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
     /** `:bg` stored a network check's result, or the physical network changed: the warning is read again. */
     private val zoneReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            mutableState.update { it.copy(regimeReports = it.regimeReports + 1) }
             // `:bg` names its physical network, which this process may learn of only later.
             if (intent.hasExtra(WhitelistZoneState.EXTRA_NETWORK)) {
                 val network = intent.getLongExtra(WhitelistZoneState.EXTRA_NETWORK, WhitelistZoneState.NO_NETWORK)

@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * One test sweep (TestRunner's session): resolves the profiles, runs the kind's runner, persists every result as it
  * lands (desktop result codes) and streams it to [client], shows the progress notification, and after a URL sweep that
  * ran to the end clears the unavailable profiles of the tested groups with `auto_clear_unavailable`. A URL failure
- * while the local network was down or changed is inconclusive: nothing is stored and nothing is cleared for it.
+ * while the local network was down or changed is stored as [ProxyEntity.LATENCY_INCONCLUSIVE], never unavailable.
  */
 internal class TestSession(
     val id: Int,
@@ -74,10 +74,13 @@ internal class TestSession(
     @Volatile
     private var client: ITestSessionCallback? = client
 
-    /** Started by the UI, whose panel offers a retest of what was inconclusive; the other sessions only log it. */
+    /** Crown: started by the UI (the telemetry's manual test); the other sessions run on their own. */
     private val interactive = client != null
 
-    /** URL results that stored nothing because the local network was down or changed (TestRunner's inconclusive_). */
+    /**
+     * URL results stored as no-network (TestRunner's inconclusive_), counted in the log once the sweep ends; a Connect
+     * OK verdict takes its profile out.
+     */
     private val inconclusiveIds: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     /** The sweep ran to its end: it was neither stopped nor failed. */
@@ -208,10 +211,12 @@ internal class TestSession(
                 UrlTestRunner(this).run(profiles)
                 // Crown: the clearing reads the stored results.
                 storeUrl(force = true)
-                val kept = HashSet(inconclusiveIds)
                 // Ranking never deletes the selector's members.
-                if (!cancelled && onUrlStored == null) autoClearUnavailable(profiles, kept)
-                reportInconclusive(kept)
+                if (!cancelled && onUrlStored == null) autoClearUnavailable(profiles)
+                val inconclusive = inconclusiveIds.size
+                if (inconclusive > 0) {
+                    Logs.w(app.resources.getQuantityString(R.plurals.test_inconclusive, inconclusive, inconclusive))
+                }
             }
 
             TestSpec.KIND_IP -> IpTestRunner(this).run(profiles)
@@ -257,12 +262,11 @@ internal class TestSession(
 
     /**
      * TestRunner::runLatencyGroup: each tested group with `auto_clear_unavailable` drops its tested profiles that are
-     * unavailable, except the [kept] ones whose test was inconclusive (also when they failed in an earlier run); the
-     * running one stays.
+     * unavailable; the running one stays.
      */
-    private suspend fun autoClearUnavailable(profiles: List<ProxyEntity>, kept: Set<Long>) {
+    private suspend fun autoClearUnavailable(profiles: List<ProxyEntity>) {
         val clearable = profiles.groupBy({ it.groupId }, { it.id }).flatMap { (groupId, ids) ->
-            if (GroupRepo.get(groupId)?.autoClearUnavailable == true) ids.filter { it !in kept } else emptyList()
+            if (GroupRepo.get(groupId)?.autoClearUnavailable == true) ids else emptyList()
         }
         if (clearable.isEmpty()) return
         val unavailable = try {
@@ -278,72 +282,61 @@ internal class TestSession(
         ProfileManager.batchDeleteProfiles(unavailable, stopRunning = false)
     }
 
-    /**
-     * TestRunner.cpp:775-778: the count goes to the log; the panel of an interactive run offers the retest, other runs
-     * also log which profiles kept their results (HeadlessPolicy::testsInconclusive), ranking excepted.
-     */
-    private fun reportInconclusive(ids: Set<Long>) {
-        if (ids.isEmpty()) return
-        Logs.w(app.resources.getQuantityString(R.plurals.test_inconclusive, ids.size, ids.size))
-        if (interactive || onUrlStored != null) return
-        val listed = ids.take(LISTED_INCONCLUSIVE).joinToString(", ") { nameOf(it) }
-        val more = if (ids.size > LISTED_INCONCLUSIVE) " and ${ids.size - LISTED_INCONCLUSIVE} more" else ""
-        Logs.w("Untested because the network was unavailable, earlier results kept: $listed$more.")
-    }
-
     // ------------------------------------------------------------------------------------------------ results
 
     /**
-     * The URL result loop of runUrlProbe (TestRunner.cpp:385-417); the callback carries the latency code as stored. An
-     * inconclusive failure stores nothing and reaches the callback as untested (0). A Connect OK verdict turns the
-     * failure, or the inconclusive result, its profile already reported into a success.
+     * The URL result loop of runUrlProbe (TestRunner.cpp:385-417); the callback carries the latency code as stored. A
+     * no-network result is stored without [onUrlStored], so a ranking sweep does not count it as measured. A Connect OK
+     * verdict turns the failure, or the no-network result, its profile already reported into a success.
      */
     fun reportUrl(results: List<ProbeResult>) {
         val hook = onUrlStored
         if (hook != null) {
-            // The hook (the auto-selector's ranking) gets each stored profile at once.
+            // The hook (the auto-selector's ranking) gets each stored profile at once, no-network results excepted.
             val stored = ArrayList<ProxyEntity>()
-            persist(results.filter { !it.inconclusive }) {
-                ProfileManager.saveUrlTestResult(it.profileId, it.latency, it.error, it.connectOnly)?.let(stored::add)
+            persist(results) {
+                val profile = ProfileManager.saveUrlTestResult(
+                    it.profileId, it.latency, it.error, it.connectOnly, it.inconclusive,
+                )
+                if (profile != null && !it.inconclusive) stored.add(profile)
             }
             // A failing hook must not end the session, whose other results are still to come.
             for (profile in stored) runCatching { hook(profile) }.onFailure { Logs.w(it) }
         } else {
             // Crown: stored in batches ([storeUrl]); the client sees each result at once, as before.
-            queueUrl(results.filter { !it.inconclusive })
+            queueUrl(results)
         }
         for (result in results) {
-            if (result.inconclusive) {
-                inconclusiveIds.add(result.profileId)
-                counted(false, false)
-                notifyClient { it.onUrlResult(result.profileId, 0, result.error, true) }
-                continue
-            }
-            val latency = if (result.measured) latencyCode(result.latency, result.error, result.connectOnly) else 0
-            if (result.connectOnly) {
-                if (!inconclusiveIds.remove(result.profileId)) failed.decrementAndGet()
-                ok.incrementAndGet()
-                notification.changed()
-            } else {
-                counted(ProxyEntity.isWorking(latency), ProxyEntity.isUnavailable(latency))
+            val latency = if (result.measured) latencyCode(result) else 0
+            when {
+                result.inconclusive -> {
+                    inconclusiveIds.add(result.profileId)
+                    counted(false, false)
+                }
+
+                result.connectOnly -> {
+                    if (!inconclusiveIds.remove(result.profileId)) failed.decrementAndGet()
+                    ok.incrementAndGet()
+                    notification.changed()
+                }
+
+                else -> counted(ProxyEntity.isWorking(latency), ProxyEntity.isUnavailable(latency))
             }
             if (ProxyEntity.isUnavailable(latency)) Logs.w("[${nameOf(result.profileId)}] test error: ${result.error}")
             // Crown (touch point 27): the delays of own servers for the hourly telemetry aggregate
             val source = if (hook != null || !interactive || spec.automatic) LatencySource.URL_TEST else LatencySource.MANUAL
             if (!result.connectOnly) toTelemetry(source, result.profileId, latency, result)
-            notifyClient {
-                it.onUrlResult(result.profileId, latency, if (result.connectOnly) "" else result.error, false)
-            }
+            notifyClient { it.onUrlResult(result.profileId, latency, if (result.connectOnly) "" else result.error) }
         }
     }
 
     /** The running connection's URL test is shown, never stored; its error is logged (mainwindow_view.cpp:446-448). */
     fun reportCurrentUrl(result: ProbeResult) {
         if (result.error.isNotEmpty()) Logs.w("UrlTest error: ${result.error}")
-        val latency = latencyCode(result.latency, result.error, result.connectOnly)
+        val latency = latencyCode(result)
         counted(ProxyEntity.isWorking(latency), ProxyEntity.isUnavailable(latency))
         if (!result.connectOnly) toTelemetry(LatencySource.CURRENT_CONNECTION, result.profileId, latency, result)
-        notifyClient { it.onUrlResult(result.profileId, latency, if (result.connectOnly) "" else result.error, false) }
+        notifyClient { it.onUrlResult(result.profileId, latency, if (result.connectOnly) "" else result.error) }
     }
 
     /**
@@ -447,7 +440,9 @@ internal class TestSession(
             for (result in results) {
                 if (!result.measured) continue
                 if (urlBatch.isEmpty()) urlBatchSince = SystemClock.elapsedRealtime()
-                urlBatch += ProfileManager.UrlTestResult(result.profileId, result.latency, result.error, result.connectOnly)
+                urlBatch += ProfileManager.UrlTestResult(
+                    result.profileId, result.latency, result.error, result.connectOnly, result.inconclusive,
+                )
             }
         }
         storeUrl(force = false)
@@ -521,8 +516,6 @@ internal class TestSession(
         /** Crown: URL results stored per transaction ([storeUrl]), and how long the first of a batch may wait. */
         const val URL_BATCH = 50
         const val URL_FLUSH_MS = 1_000L
-        /** HeadlessPolicy::testsInconclusive's kListed. */
-        private const val LISTED_INCONCLUSIVE = 20
 
         /** ProxyEntity.displayName, parsed without caching it on [profile], which the session keeps until it ends. */
         fun displayNameOf(profile: ProxyEntity): String {
@@ -530,11 +523,15 @@ internal class TestSession(
             return outbound.displayName().ifEmpty { outbound.displayType().ifEmpty { profile.type } }
         }
 
-        /** The latency code of a core result: ms, aborted = untested (0), a VPN tunnel that is up, else failed (-1). */
-        fun latencyCode(latencyMs: Int, error: String, connectOnly: Boolean): Int = when {
-            error.isEmpty() -> latencyMs
-            ProxyEntity.isTestAborted(error) -> 0
-            connectOnly -> ProxyEntity.LATENCY_CONNECT_ONLY
+        /**
+         * The latency code of a core result: ms, aborted = untested (0), a VPN tunnel that is up, a failure while the
+         * local network was down, else failed (-1).
+         */
+        fun latencyCode(result: ProbeResult): Int = when {
+            result.error.isEmpty() -> result.latency
+            ProxyEntity.isTestAborted(result.error) -> 0
+            result.connectOnly -> ProxyEntity.LATENCY_CONNECT_ONLY
+            result.inconclusive -> ProxyEntity.LATENCY_INCONCLUSIVE
             else -> -1
         }
 
