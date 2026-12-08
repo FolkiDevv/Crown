@@ -26,7 +26,12 @@ class ManagedAutoConfigTest {
     private val selectorId = 100L
     private val blocked = "https://blocked.example/"
 
+    /**
+     * [selector] built in the latency strategy: the tier labels of the priority one are Android strings, and the network
+     * check does not depend on the strategy.
+     */
     private fun connectivityUrlOf(selector: AutoSelector): String? {
+        selector.strategy = AutoSelector.STRATEGY_LATENCY
         val socks = Socks().apply {
             name = "server"
             server = "203.0.113.10"
