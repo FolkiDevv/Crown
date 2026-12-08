@@ -1,4 +1,4 @@
-From df6b1e9e7704939ba4cbe2767896bce1149800fc Mon Sep 17 00:00:00 2001
+From 478796e5d87588fcb36137228aceb37b34b75687 Mon Sep 17 00:00:00 2001
 From: FolkiDevv <FolkiDevv@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 19:33:23 +0300
 Subject: [PATCH] autoselector: fail over only to a member that answered after
@@ -16,14 +16,14 @@ failed it neither qualify nor rank above the others, and the selected member
 keeps its place if it answers. When every member of the active tier fails, the
 group moves straight to the next tier.
 ---
- protocol/group/autoselector.go               | 108 ++++++++-
- protocol/group/autoselector_failover_test.go | 227 +++++++++++++++++++
- protocol/group/autoselector_health.go        |  38 +++-
- 3 files changed, 362 insertions(+), 11 deletions(-)
+ protocol/group/autoselector.go               | 127 +++++++++-
+ protocol/group/autoselector_failover_test.go | 249 +++++++++++++++++++
+ protocol/group/autoselector_health.go        |  38 ++-
+ 3 files changed, 400 insertions(+), 14 deletions(-)
  create mode 100644 protocol/group/autoselector_failover_test.go
 
 diff --git a/protocol/group/autoselector.go b/protocol/group/autoselector.go
-index d64fdbcd..1c614512 100644
+index d64fdbcd..4f6236a5 100644
 --- a/protocol/group/autoselector.go
 +++ b/protocol/group/autoselector.go
 @@ -270,6 +270,12 @@ type AutoSelector struct {
@@ -217,30 +217,64 @@ index d64fdbcd..1c614512 100644
  
  	if len(candidates) == 0 {
  		// Nothing qualified for this network. Keep whatever we have if it still
-@@ -1737,7 +1831,7 @@ func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []
+@@ -1737,10 +1831,11 @@ func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []
  	// qualifies is only slower, so its open connections finish where they are.
  	if current != nil {
  		if node, loaded := byTag[current.Tag()]; loaded && s.qualifies(node) {
 -			if node.latency <= candidates[0].latency+s.tolerance {
-+			if node.latency <= candidates[0].latency+s.tolerance || candidates[0].lastFailed {
++			challenger := fasterChallenger(candidates, node)
++			if challenger == nil || node.latency <= challenger.latency+s.tolerance {
  				return
  			}
- 			s.setSelectedLocked(s.outbounds[candidates[0].tag], network, "faster member", now, false)
-@@ -1771,7 +1865,7 @@ func (s *AutoSelector) updatePrioritySelectionLocked(network string, candidates
- 			best = node
+-			s.setSelectedLocked(s.outbounds[candidates[0].tag], network, "faster member", now, false)
++			s.setSelectedLocked(s.outbounds[challenger.tag], network, "faster member", now, false)
+ 			return
  		}
  	}
--	if best == nil || incumbent.latency <= best.latency+s.tolerance {
-+	if best == nil || incumbent.latency <= best.latency+s.tolerance || best.lastFailed {
+@@ -1761,22 +1856,34 @@ func (s *AutoSelector) updatePrioritySelectionLocked(network string, candidates
+ 		s.setSelectedLocked(s.outbounds[candidates[0].tag], network, "best available", now, s.failing(byTag, current))
+ 		return
+ 	}
+-	var best *rankedNode
++	sameTier := make([]*rankedNode, 0, len(candidates))
+ 	for _, node := range candidates {
+ 		if node.priority < incumbent.priority && node.settled {
+ 			s.setSelectedLocked(s.outbounds[node.tag], network, "back to a higher priority", now, false)
+ 			return
+ 		}
+-		if best == nil && node.priority == incumbent.priority {
+-			best = node
++		if node.priority == incumbent.priority {
++			sameTier = append(sameTier, node)
+ 		}
+ 	}
++	best := fasterChallenger(sameTier, incumbent)
+ 	if best == nil || incumbent.latency <= best.latency+s.tolerance {
  		return
  	}
  	s.setSelectedLocked(s.outbounds[best.tag], network, "faster member", now, false)
+ }
+ 
++// fasterChallenger returns the best ranked candidate that may take the selection from incumbent for speed: the
++// incumbent itself when it ranks first, never a member whose latest probe failed.
++func fasterChallenger(candidates []*rankedNode, incumbent *rankedNode) *rankedNode {
++	for _, node := range candidates {
++		if node.tag == incumbent.tag || !node.lastFailed {
++			return node
++		}
++	}
++	return nil
++}
++
+ func (s *AutoSelector) selectedFor(network string) adapter.Outbound {
+ 	if network == N.NetworkUDP {
+ 		return s.selectedUDP.Load()
 diff --git a/protocol/group/autoselector_failover_test.go b/protocol/group/autoselector_failover_test.go
 new file mode 100644
-index 00000000..7b2e2cb9
+index 00000000..c87035eb
 --- /dev/null
 +++ b/protocol/group/autoselector_failover_test.go
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,249 @@
 +package group
 +
 +import (
@@ -466,6 +500,28 @@ index 00000000..7b2e2cb9
 +	h.put(100*time.Millisecond, now.Add(-time.Second))
 +	if !h.probeOK.Equal(now) {
 +		t.Fatalf("probeOK = %v, want %v: an earlier result committed late must not rewind it", h.probeOK, now)
++	}
++}
++
++func TestFasterMemberSkipsOnlyTheFailedOne(t *testing.T) {
++	past := time.Now().Add(-time.Minute)
++	for _, strategy := range []string{StrategyLatency, StrategyPriority} {
++		s := prioritySelector(t, [][]string{{"slow", "dead", "quick"}}, "slow", "dead", "quick")
++		s.strategy = strategy
++		putAt(s.members["slow"], past, 300*time.Millisecond, 300*time.Millisecond, 300*time.Millisecond)
++		putAt(s.members["dead"], past, 350*time.Millisecond, 350*time.Millisecond, 350*time.Millisecond)
++		putAt(s.members["quick"], past, 350*time.Millisecond, 350*time.Millisecond, 350*time.Millisecond)
++		s.evaluateLocked(time.Now())
++		if got := selectedTag(s); got != "slow" {
++			t.Fatalf("%s: selected = %q, want slow", strategy, got)
++		}
++		later := past.Add(10 * time.Second)
++		putAt(s.members["dead"], later, 10*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond, rttFailed)
++		putAt(s.members["quick"], later, 40*time.Millisecond, 40*time.Millisecond, 40*time.Millisecond, 40*time.Millisecond, 40*time.Millisecond, 40*time.Millisecond)
++		s.evaluateLocked(time.Now())
++		if got := selectedTag(s); got != "quick" {
++			t.Fatalf("%s: selected = %q, want quick: dead's failed probe must not hold back the next faster member", strategy, got)
++		}
 +	}
 +}
 diff --git a/protocol/group/autoselector_health.go b/protocol/group/autoselector_health.go
