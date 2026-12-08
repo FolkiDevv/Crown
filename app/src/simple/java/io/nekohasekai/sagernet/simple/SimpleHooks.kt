@@ -131,6 +131,10 @@ object SimpleHooks {
     } catch (e: Exception) {
         Logs.w(e)
         selector.watchIntervalSec
+    } catch (e: LinkageError) {
+        // No app context (the generator in JVM unit tests): DataStore fails to initialize.
+        Logs.w(e)
+        selector.watchIntervalSec
     }
 
     /** The service must never fail because of the simple UI. */

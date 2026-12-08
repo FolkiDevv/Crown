@@ -1,6 +1,8 @@
 package io.nekohasekai.sagernet.simple.modes
 
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
+import io.nekohasekai.sagernet.outbound.types.AutoSelectorChecks
+import io.nekohasekai.sagernet.simple.config.SimpleConfig
 
 /**
  * What the managed «Авто» selectors hold (design.md D5, simple-ui "Быстрое переключение «Авто»"), apart from the
@@ -14,6 +16,10 @@ import io.nekohasekai.sagernet.outbound.types.AutoSelector
  * - [WATCH_INTERVAL_SEC]: the server that carries the traffic is checked on its own every 5 s (the lowest the selector
  *   takes) instead of every 15 s. Upstream keeps no per-selector watch interval (AutoSelector.watchIntervalSec is
  *   derived), so the config of a managed selector gets it at build time ([watchIntervalSec], touch point 22).
+ *
+ * Their network check ([connectivityUrl]) is an address that answers in a whitelisted network. Without one the config
+ * falls back to the global direct test URL, which the whitelists may close: the core then takes the network for down,
+ * freezes the choice and never moves to the servers for whitelists.
  *
  * The other fields keep their defaults: `dial_retries` 2 is how many other servers a connection that cannot connect
  * tries at once, so fewer would only fail more connections; `expected` 3 already keeps standbys confirmed.
@@ -39,14 +45,26 @@ object ManagedAuto {
     const val PENDING_PASSIVE = -2L
     const val PENDING_WATCH = -3L
 
-    /** A new managed selector over [groups], [firstTier] the name filter of its first tier. */
-    fun create(name: String, groups: List<Long>, firstTier: String): AutoSelector = AutoSelector().apply {
-        this.name = name
-        gids = ArrayList(groups)
-        strategy = AutoSelector.STRATEGY_PRIORITY
-        tiers = arrayListOf(AutoSelector.Tier(-1, firstTier))
-        passive = PASSIVE
-    }
+    /** The network check when no address of the configuration passes the selector's check (never with the bundled one). */
+    const val FALLBACK_CONNECTIVITY_URL = "https://ya.ru/"
+
+    /**
+     * The network check of the managed selectors: the first address of [SimpleConfig.probesAllowed] (they answer in a
+     * whitelisted network) that the selector takes. Never empty, which would fall back to the global direct test URL.
+     */
+    fun connectivityUrl(config: SimpleConfig): String =
+        config.probesAllowed.firstOrNull { AutoSelectorChecks.autoSelectorUrl(it).isEmpty() } ?: FALLBACK_CONNECTIVITY_URL
+
+    /** A new managed selector over [groups], [firstTier] the name filter of its first tier, [connectivityUrl] its network check. */
+    fun create(name: String, groups: List<Long>, firstTier: String, connectivityUrl: String): AutoSelector =
+        AutoSelector().apply {
+            this.name = name
+            gids = ArrayList(groups)
+            strategy = AutoSelector.STRATEGY_PRIORITY
+            tiers = arrayListOf(AutoSelector.Tier(-1, firstTier))
+            connectivityURL = connectivityUrl
+            passive = PASSIVE
+        }
 
     /** The watch interval of a selector's config: [WATCH_INTERVAL_SEC] for a [managed] one, never above its interval. */
     fun watchIntervalSec(selector: AutoSelector, managed: Boolean): Int =
@@ -56,8 +74,8 @@ object ManagedAuto {
     data class Update(val save: Boolean, val tuning: Long)
 
     /**
-     * Brings the stored selector [existing] up to date: the groups, tiers and strategy always, and its check setting
-     * by the stored marker [tuning]:
+     * Brings the stored selector [existing] up to date: the groups, tiers, strategy and network check always (an edit
+     * in the classic editor is put back), and its check setting by the stored marker [tuning]:
      * - [TUNING_VERSION]: done, nothing is moved again (a value put back by hand stays);
      * - older (0 = never): passive still at its old default moves, one set otherwise (in the classic editor) stays;
      *   when it moved the marker becomes [PENDING_PASSIVE] (moved, but not yet seen stored);
@@ -67,13 +85,16 @@ object ManagedAuto {
      *   back in the classic editor before the confirmation, so such an edit is undone at most this one time and stays
      *   when repeated.
      */
-    fun update(existing: AutoSelector, groups: List<Long>, firstTier: String, tuning: Long): Update {
+    fun update(existing: AutoSelector, groups: List<Long>, firstTier: String, connectivityUrl: String, tuning: Long): Update {
         var changed = false
         val tiers = listOf(AutoSelector.Tier(-1, firstTier))
-        if (existing.gids != groups || existing.tiers != tiers || !existing.prioritized) {
+        if (existing.gids != groups || existing.tiers != tiers || !existing.prioritized ||
+            existing.connectivityURL != connectivityUrl
+        ) {
             existing.gids = ArrayList(groups)
             existing.tiers = ArrayList(tiers)
             existing.strategy = AutoSelector.STRATEGY_PRIORITY
+            existing.connectivityURL = connectivityUrl
             changed = true
         }
         if (tuning == TUNING_VERSION || tuning == PENDING_WATCH) return Update(changed, TUNING_VERSION)
