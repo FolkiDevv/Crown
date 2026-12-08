@@ -1470,10 +1470,14 @@ class ConfigGenerator @JvmOverloads constructor(
         if (settings.trafficStats) routeObj["find_process"] = true
         // Crown (#109): with the whitelist overlay, server hostnames resolve through the network's own DNS, which the
         // whitelists leave open; the direct DNS, which the user or the operator may point elsewhere, may be closed there.
-        routeObj["default_domain_resolver"] = if (overlay != null && state.dnsLocalBuilt) {
-            jsonObjectOf("server" to Tags.DNS_LOCAL, "strategy" to buildContext.directDomainStrategy())
+        // Direct traffic to a hostname (the proxy inbound, FakeIP) keeps the direct DNS on its own outbound.
+        if (overlay != null && state.dnsLocalBuilt) {
+            routeObj["default_domain_resolver"] =
+                jsonObjectOf("server" to Tags.DNS_LOCAL, "strategy" to buildContext.directDomainStrategy())
+            state.outbounds.filterIsInstance<JsonObject>().filter { it.string("tag") == Tags.DIRECT }
+                .forEach { it["domain_resolver"] = directDomainResolver(buildContext) }
         } else {
-            directDomainResolver(buildContext)
+            routeObj["default_domain_resolver"] = directDomainResolver(buildContext)
         }
         if (settings.vpnMode) routeObj["auto_detect_interface"] = true
         state.coreConfig["route"] = routeObj

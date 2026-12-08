@@ -129,8 +129,10 @@ class AutoRegimeConfigTest {
         val resolver = serverResolver(config)
         assertEquals("dns-local", resolver.getString("server"))
         assertEquals("local", dnsServer(config, "dns-local").getString("type"))
-        // The direct DNS still serves the direct sites.
+        // The direct DNS still serves the direct sites, and direct connections to a hostname.
         assertEquals("192.0.2.53", dnsServer(config, "dns-direct").getString("server"))
+        val direct = JSONObject(config.coreConfig).getJSONArray("outbounds").objects().single { it.getString("tag") == "direct" }
+        assertEquals("dns-direct", direct.getJSONObject("domain_resolver").getString("server"))
     }
 
     @Test
@@ -144,6 +146,8 @@ class AutoRegimeConfigTest {
     fun withoutOverlayServerHostnamesResolveThroughTheDirectDns() {
         val config = build(withOverlay = false, GeneratorSettings(dnsQueryTimeout = "5s", directDns = "udp://192.0.2.53"))
         assertEquals("dns-direct", serverResolver(config).getString("server"))
+        val direct = JSONObject(config.coreConfig).getJSONArray("outbounds").objects().single { it.getString("tag") == "direct" }
+        assertFalse(direct.has("domain_resolver"))
     }
 
     @Test
