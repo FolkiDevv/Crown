@@ -225,6 +225,7 @@ object SnapshotLabels {
             WARP_API_TLS_FRAGMENT to send(),
             WARP_API_TLS_RECORD_FRAGMENT to send(),
             WARP_API_TLS_FRAGMENT_FALLBACK_DELAY to send(),
+            WARP_FINDER_NODE_FILTER to mask(SnapshotMask.TEXT),
             // core
             LOG_LEVEL to send(),
             XRAY_LOG_LEVEL to send(),

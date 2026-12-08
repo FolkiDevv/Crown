@@ -573,6 +573,39 @@ class SimpleActivity : AppCompatActivity() {
                     intent.getStringExtra(Intent.EXTRA_TEXT)?.let { add.importText(it, external = true) }
                 }
             }
+
+            Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                    .orEmpty().filterIsInstance<Uri>()
+                if (streams.size == 1) add.openFile(streams[0], external = true) else openClassicImport(intent, streams)
+            }
+        }
+    }
+
+    /**
+     * Several files shared at once: the simple import takes one file, so they go to the classic import, which reads
+     * them all (zips too) and confirms what they would add first, as for a backup ([openBackup]).
+     */
+    private fun openClassicImport(source: Intent, streams: List<Uri>) {
+        if (streams.isEmpty()) return
+        try {
+            startActivity(
+                SimpleUi.markOwn(
+                    Intent(this, MainActivity::class.java)
+                        .setAction(Intent.ACTION_SEND_MULTIPLE)
+                        .setType(source.type)
+                        .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(streams))
+                        .addFlags(source.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        .putExtra(SimpleUi.EXTRA_OPEN_CLASSIC, true)
+                ).also { it.clipData = source.clipData }
+            )
+        } catch (e: ActivityNotFoundException) {
+            Logs.w(e)
+        } catch (e: SecurityException) {
+            // Shared without the right to read them: nothing is imported, as for one such file.
+            Logs.w(e)
+            add.fileUnreadable(streams[0].lastPathSegment ?: streams[0].toString())
         }
     }
 

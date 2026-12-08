@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Network
 import android.net.NetworkCapabilities
 import io.nekohasekai.sagernet.SagerNet
+import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.simple.SimpleUi
 
 /**
@@ -19,8 +20,12 @@ object LatencyFreshness {
     /** The earliest `latency_at` (epoch seconds) still shown at [now], in a network seen since [networkSince]. */
     fun cutoff(now: Long, networkSince: Long): Long = maxOf(now - MAX_AGE_S, networkSince)
 
-    /** [latency] as shown: 0 (not tested) when it was measured before [cutoff], or never. */
-    fun shown(latency: Int, testedAt: Long, cutoff: Long): Int = if (testedAt > 0L && testedAt >= cutoff) latency else 0
+    /**
+     * [latency] as shown: 0 (not tested) when it was measured before [cutoff], or never, or while the local network was
+     * down ([ProxyEntity.LATENCY_INCONCLUSIVE], stored since upstream 2.1.1): that says nothing about the server.
+     */
+    fun shown(latency: Int, testedAt: Long, cutoff: Long): Int =
+        if (testedAt > 0L && testedAt >= cutoff && latency != ProxyEntity.LATENCY_INCONCLUSIVE) latency else 0
 }
 
 /** The physical network the UI process saw last ([handle], `Network.getNetworkHandle`) and since when (epoch seconds). */
