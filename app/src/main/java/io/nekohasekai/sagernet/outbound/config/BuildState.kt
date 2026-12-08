@@ -156,6 +156,9 @@ internal class BuildState(val forTest: Boolean, val ports: PortLease) {
     var autoSelector: AutoSelectorBuild? = null
     val routeRuleOrigins = ArrayList<RouteRuleOrigin>()
 
+    /** The DNS section has a dns-local server; a user's raw DNS object replaces the whole section. */
+    var dnsLocalBuilt = false
+
     val failed: Boolean get() = error.isNotEmpty()
 
     /**
