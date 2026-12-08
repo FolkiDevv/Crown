@@ -60,6 +60,10 @@ the next phase needs is in `$RUN/fixes/<change-id>/`. Start by reading that fold
   connections, a watcher of the VPN network) are in `$TS/shared/stand/`. Look there first. Put new shared things
   there too, and add to `README.md` what the next verifier will need (the first-launch order, tool traps). Your
   private files go in `$RUN/fixes/<change-id>/stand/`.
+- A server that hangs without answering: put it behind `node "$KIT/blackhole.js"` and switch it with the control file.
+  Never use `docker pause` for this. While the emulator holds connections to a paused container, its whole link to the
+  host stalls, the internet included. The core then reports `local network is down` and the measurement is wrong
+  (issue #111). `docker stop` for a refused connection is fine.
 - A diagnostic build (for example, a forced crash at start) is allowed when an item cannot be checked without it. Ask
   the coordinator for it in your last message. Give the verdict on the fix itself from the normal build.
 
