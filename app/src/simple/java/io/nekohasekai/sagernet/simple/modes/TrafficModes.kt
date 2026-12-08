@@ -140,8 +140,8 @@ object TrafficModes {
 
     /**
      * Creates the managed entities that are missing (or were deleted in the classic interface) and brings the
-     * generated ones up to date with [config]: the whitelist route's rules and DNS, the auto-selectors' tiers and their
-     * groups. A running core keeps a rewritten route until it reloads; TrafficModeApplier takes care of that.
+     * generated ones up to date with [config]: the whitelist route's rules and DNS, the auto-selectors' tiers, groups
+     * and network check. A running core keeps a rewritten route until it reloads; TrafficModeApplier takes care of that.
      */
     suspend fun ensureManaged(context: Context, config: SimpleConfig = SimpleConfigRepo.current()): Ensured {
         val smart = guarded(0L) { ensureSmartRoute() }
@@ -233,18 +233,21 @@ object TrafficModes {
     private suspend fun ensureSelectors(context: Context, config: SimpleConfig): Pair<Long, Long> {
         val groups = GroupRepo.ids()
         val keywords = config.wlKeywords
+        val connectivityUrl = ManagedAuto.connectivityUrl(config)
         val auto = ensureSelector(
             context, KEY_MANAGED_AUTO, R.string.simple_selector_auto_name, groups,
-            WhitelistKeywords.notRegex(keywords),
+            WhitelistKeywords.notRegex(keywords), connectivityUrl,
         )
         val autoWhitelist = ensureSelector(
             context, KEY_MANAGED_AUTO_WHITELIST, R.string.simple_selector_auto_whitelist_name, groups,
-            WhitelistKeywords.regex(keywords),
+            WhitelistKeywords.regex(keywords), connectivityUrl,
         )
         return auto to autoWhitelist
     }
 
-    private suspend fun ensureSelector(context: Context, key: String, name: Int, groups: List<Long>, firstTier: String): Long {
+    private suspend fun ensureSelector(
+        context: Context, key: String, name: Int, groups: List<Long>, firstTier: String, connectivityUrl: String,
+    ): Long {
         val stored = store.getLong(key) ?: 0L
         // Without a server of its own a selector would only stand in for one: the home screen keeps offering to add
         // a server, and the selectors appear with the first one.
@@ -253,7 +256,7 @@ object TrafficModes {
         // AutoSelectorProfiles.writes. The read and the write here run in one database write transaction, which
         // excludes every other writer of the database, the other process included, so this save starts from the
         // latest stored JSON and keeps whatever `:bg` wrote before it. Only the fields the runtime never writes
-        // (groups, tiers, strategy) are changed, and only when they differ; should a stale `:bg` save put older
+        // (groups, tiers, strategy, network check) are changed, and only when they differ; should a stale `:bg` save put older
         // values back, the next ensure (every application, app start and group change) sets them again. The check
         // settings move once per ManagedAuto.TUNING_VERSION, so a classic edit stays; a running core takes them up at
         // its next start or reload, never through a restart of its own.
@@ -263,14 +266,14 @@ object TrafficModes {
             SagerDatabase.instance.runInTransaction(Callable {
                 val existing = AutoSelectorProfiles.load(stored) ?: return@Callable false
                 val tuning = store.getLong(tuningKey) ?: 0L
-                val update = ManagedAuto.update(existing, groups, firstTier, tuning)
+                val update = ManagedAuto.update(existing, groups, firstTier, connectivityUrl, tuning)
                 if (update.save) AutoSelectorProfiles.save(stored, existing)
                 if (update.tuning != tuning) store.putLong(tuningKey, update.tuning)
                 true
             })
         }
         if (kept) return stored
-        val selector = ManagedAuto.create(context.getString(name), groups, firstTier)
+        val selector = ManagedAuto.create(context.getString(name), groups, firstTier, connectivityUrl)
         val profile = ProfileManager.addProfile(selector, selectorGroup())
         store.putLong(key, profile.id)
         store.putLong(tuningKey, ManagedAuto.TUNING_VERSION)

@@ -1,10 +1,12 @@
 package io.nekohasekai.sagernet.simple.modes
 
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
+import io.nekohasekai.sagernet.simple.config.SimpleConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** The managed «Авто» selectors and the one move of their check settings (TrafficModes.ensureSelector). */
 class ManagedAutoTest {
@@ -13,28 +15,43 @@ class ManagedAutoTest {
     private val tier = "^(?!.*(wl)).*$"
     private val done = ManagedAuto.TUNING_VERSION
     private val pending = ManagedAuto.PENDING_PASSIVE
+    private val check = "https://ya.ru/"
 
-    /** A selector as the simple UI made it before the check settings moved: the AutoSelector defaults. */
+    /**
+     * A selector as the simple UI made it before the check settings moved: the AutoSelector defaults. Its network
+     * check is already the managed one, so that only the move of the check settings is under test.
+     */
     private fun oldSelector() = AutoSelector().apply {
         name = "Авто"
         gids = ArrayList(groups)
         strategy = AutoSelector.STRATEGY_PRIORITY
         tiers = arrayListOf(AutoSelector.Tier(-1, tier))
+        connectivityURL = check
     }
+
+    private fun config(allowed: List<String>) = SimpleConfig(
+        version = 1,
+        probesAllowed = allowed,
+        probesBlocked = listOf("https://www.google.com/generate_204"),
+        whitelistDns = listOf("77.88.8.8"),
+        wlKeywords = listOf("БС"),
+        timeHosts = listOf("ya.ru"),
+    )
 
     /** What the database holds after a save: the JSON parsed again (normalize included). */
     private fun stored(selector: AutoSelector) = AutoSelector().apply { parseFromJson(selector.exportToJson()) }
 
-    private fun update(selector: AutoSelector, tuning: Long) = ManagedAuto.update(selector, groups, tier, tuning)
+    private fun update(selector: AutoSelector, tuning: Long) = ManagedAuto.update(selector, groups, tier, check, tuning)
 
     @Test
     fun newSelectorTakesTheFastSettings() {
-        val selector = stored(ManagedAuto.create("Авто", groups, tier))
+        val selector = stored(ManagedAuto.create("Авто", groups, tier, check))
         assertTrue(selector.passive)
         assertEquals(ManagedAuto.WATCH_INTERVAL_SEC, ManagedAuto.watchIntervalSec(selector, managed = true))
         assertEquals(groups, selector.gids)
         assertEquals(listOf(AutoSelector.Tier(-1, tier)), selector.tiers)
         assertTrue(selector.prioritized)
+        assertEquals(check, selector.connectivityURL)
         // Left at the defaults on purpose.
         assertEquals(AutoSelector().expected, selector.expected)
         assertEquals(AutoSelector().intervalSec, selector.intervalSec)
@@ -126,9 +143,43 @@ class ManagedAutoTest {
     @Test
     fun groupsAndTiersAreStillKeptUpToDate() {
         val selector = oldSelector().apply { passive = true }
-        assertTrue(ManagedAuto.update(selector, listOf(9L), "other", done).save)
+        assertTrue(ManagedAuto.update(selector, listOf(9L), "other", check, done).save)
         assertEquals(listOf(9L), selector.gids)
         assertEquals(listOf(AutoSelector.Tier(-1, "other")), selector.tiers)
         assertTrue(selector.passive)
+    }
+
+    // ------------------------------------------------------------------------------------------------ network check
+
+    /** The network check is the first address that answers in a whitelisted network, never the global direct test URL. */
+    @Test
+    fun theNetworkCheckIsTheFirstAllowedProbe() {
+        // A refused address would be skipped, but its message needs Android resources; the parser lets none through.
+        assertEquals("https://vk.com/", ManagedAuto.connectivityUrl(config(listOf("https://vk.com/", "https://ya.ru/"))))
+        val bundled = SimpleConfig.parse(File("src/simple/assets/simple/config.json").readText())
+        assertEquals(bundled.probesAllowed.first(), ManagedAuto.connectivityUrl(bundled))
+    }
+
+    /** A selector made before it had one (empty: the global direct test URL) takes the network check. */
+    @Test
+    fun aSelectorWithoutANetworkCheckTakesIt() {
+        val selector = oldSelector().apply {
+            passive = true
+            connectivityURL = ""
+        }
+        assertEquals(ManagedAuto.Update(save = true, tuning = done), update(selector, done))
+        assertEquals(check, stored(selector).connectivityURL)
+    }
+
+    /** A new address in the configuration moves it; an edit in the classic editor is put back like the tiers. */
+    @Test
+    fun theNetworkCheckFollowsTheConfiguration() {
+        val selector = oldSelector().apply { passive = true }
+        assertTrue(ManagedAuto.update(selector, groups, tier, "https://vk.com/", done).save)
+        assertEquals("https://vk.com/", selector.connectivityURL)
+        selector.connectivityURL = "https://www.google.com/generate_204"
+        assertTrue(ManagedAuto.update(selector, groups, tier, "https://vk.com/", done).save)
+        assertEquals("https://vk.com/", selector.connectivityURL)
+        assertFalse(ManagedAuto.update(selector, groups, tier, "https://vk.com/", done).save)
     }
 }
