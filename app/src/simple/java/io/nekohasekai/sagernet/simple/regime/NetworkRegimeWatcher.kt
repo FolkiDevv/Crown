@@ -112,8 +112,10 @@ object NetworkRegimeWatcher {
         /** SystemClock.elapsedRealtime at the start of the last check, null before the first one. */
         var lastCheckMs: Long? = null
 
-        /** The network and its stored result the hint checks in a row count for ([SelectorHint.MAX_IN_ROW]). */
-        var hintKey: String? = null
+        /**
+         * Hint checks in a row ([SelectorHint.MAX_IN_ROW]): a new network, or a check of any reason that changes the
+         * result, starts the count again, so only repeats of the same result are capped.
+         */
         var hintsInRow = 0
 
         /** Whether a physical network was reported in this run yet: the first one is the check of the connection. */
@@ -271,6 +273,7 @@ object NetworkRegimeWatcher {
         val previous = owner.network
         if (network == previous) return@synchronized
         owner.network = network
+        owner.hintsInRow = 0
         // The warning was about the network before; the new one's check brings it back if it is found without whitelists.
         stopWarning(owner)
         WhitelistZoneState.changed(app, network?.networkHandle, fromWatcher = true)
@@ -327,12 +330,6 @@ object NetworkRegimeWatcher {
         val stored = RegimeStore.read()?.takeIf { it.network == handle }
         synchronized(lock) {
             if (session !== owner || owner.network != network) return
-            // A new network or a changed result starts the count again: only repeats of the same result are capped.
-            val key = "$handle:${stored?.regime?.key}"
-            if (owner.hintKey != key) {
-                owner.hintKey = key
-                owner.hintsInRow = 0
-            }
             val reason = SelectorHint.decide(
                 SelectorHint.Input(
                     status = status,
@@ -430,6 +427,7 @@ object NetworkRegimeWatcher {
                 ProbeGate.Verdict.ACCEPTED -> {
                     Logs.i("simple regime: $tag: ${regime.key} applied (service change: ${change.name.lowercase()})")
                     owner.applied = regime.key
+                    if (regime.key != previous) synchronized(lock) { owner.hintsInRow = 0 }
                     ConnectionTelemetry.onRegimeChanged(previous, regime.key)
                     updateWarning(owner, ticket.network)
                     WhitelistZoneState.changed(app, ticket.network, fromWatcher = true)
