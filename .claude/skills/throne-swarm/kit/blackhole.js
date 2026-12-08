@@ -31,26 +31,38 @@ setInterval(() => {
   down = now;
 }, 100);
 
-for (const pair of pairs) {
-  const [listenPort, targetPort] = pair.split(':').map(Number);
+const ports = pairs.map((pair) => {
+  const p = pair.split(':').map(Number);
+  if (p.length !== 2 || !p.every((n) => Number.isInteger(n) && n > 0 && n < 65536)) {
+    console.error(`bad pair: ${pair} (expected <listen-port>:<target-port>)`);
+    process.exit(2);
+  }
+  return p;
+});
+
+for (const [listenPort, targetPort] of ports) {
   net.createServer((client) => {
     client.on('error', () => {});
     client.setNoDelay(true);
     if (down) { swallow(client); return; }   // accepted, read, never answered
     const upstream = net.connect(targetPort, '127.0.0.1');
-    upstream.on('error', () => client.destroy());
+    let cut = false;
+    upstream.on('error', () => { if (!cut) client.destroy(); });
     upstream.setNoDelay(true);
     const link = {
+      // The client stays open and unanswered; the server side goes, so its own idle timeout cannot close the client.
       cut() {
+        cut = true;
         client.unpipe(upstream); upstream.unpipe(client);
-        swallow(client); swallow(upstream);
+        swallow(client);
+        upstream.destroy();
         live.delete(link);
       },
     };
     live.add(link);
     client.pipe(upstream); upstream.pipe(client);
-    const close = () => { live.delete(link); client.destroy(); upstream.destroy(); };
-    client.on('close', close); upstream.on('close', close);
+    client.on('close', () => { live.delete(link); upstream.destroy(); });
+    upstream.on('close', () => { live.delete(link); if (!cut) client.destroy(); });
   }).listen(listenPort, '127.0.0.1');
 }
 console.log(`blackhole relay ${pairs.join(' ')}, ctl ${ctl}`);
