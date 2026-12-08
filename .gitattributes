@@ -1,2 +1,5 @@
 # The swarm kit runs in Git Bash and inside a Linux container: CRLF breaks it.
 .claude/skills/**/*.sh text eol=lf
+# Core patches apply byte for byte, and their script runs on Linux.
+core-patches/**/*.patch -text
+core-patches/*.sh text eol=lf

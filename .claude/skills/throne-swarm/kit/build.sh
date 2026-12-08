@@ -4,17 +4,21 @@ set -euo pipefail
 REF=$1; NAME=$2
 rm -rf /work/$NAME && git clone -q /src /work/$NAME && cd /work/$NAME && git checkout -q "$REF"
 CORE_REF=$(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties | tr -d '\r[:space:]')
+# The core build is cached per Throne ref and per set of core patches (core-patches/README.md).
+CORE=core-$CORE_REF
+if [ -f core-patches/apply.sh ]; then CORE=$CORE-$(git ls-files -s core-patches | sha256sum | cut -c1-12); fi
 # Both files: a build cut off between them left the AAR alone, and every retry then failed at the copy below.
-if [ ! -s /cache/core-$CORE_REF/ThroneCore.aar ] || [ ! -s /cache/core-$CORE_REF/sing-box.json ]; then
+if [ ! -s /cache/$CORE/ThroneCore.aar ] || [ ! -s /cache/$CORE/sing-box.json ]; then
   T=/work/Throne-$CORE_REF; rm -rf $T; git init -q $T; git -C $T remote add origin https://github.com/throneproj/Throne
   git -C $T fetch -q --depth 1 origin "$CORE_REF"; git -C $T checkout -q --detach FETCH_HEAD
-  mkdir -p /cache/core-$CORE_REF
-  (cd $T && DEST=/cache/core-$CORE_REF bash script/build_android.sh)
+  if [ -f core-patches/apply.sh ]; then bash core-patches/apply.sh $T; fi
+  mkdir -p /cache/$CORE
+  (cd $T && DEST=/cache/$CORE bash script/build_android.sh)
   TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' $T/script/build_android.sh)
-  (cd $T/core && CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$TAGS,with_purego" ./cmd/schemagen -o /cache/core-$CORE_REF/sing-box.json)
+  (cd $T/core && CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$TAGS,with_purego" ./cmd/schemagen -o /cache/$CORE/sing-box.json)
 fi
 mkdir -p app/libs app/src/main/assets/schema
-cp /cache/core-$CORE_REF/ThroneCore.aar app/libs/; cp /cache/core-$CORE_REF/sing-box.json app/src/main/assets/schema/
+cp /cache/$CORE/ThroneCore.aar app/libs/; cp /cache/$CORE/sing-box.json app/src/main/assets/schema/
 # routeprofiles + dashboard (same as .github/actions)
 D=app/src/main/assets/routeprofiles; mkdir -p $D/profile
 curl -fsSL --retry 3 -o $D/srslist.h https://raw.githubusercontent.com/throneproj/routeprofiles/rule-set/srslist.h
