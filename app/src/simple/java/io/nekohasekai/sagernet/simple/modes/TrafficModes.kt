@@ -21,7 +21,6 @@ import io.nekohasekai.sagernet.route.RouteRule
 import io.nekohasekai.sagernet.route.RouteShare
 import io.nekohasekai.sagernet.simple.config.SimpleConfig
 import io.nekohasekai.sagernet.simple.config.SimpleConfigRepo
-import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import io.nekohasekai.sagernet.simple.servers.CountryChoice
 import io.nekohasekai.sagernet.simple.servers.ServerCatalog
 import io.nekohasekai.sagernet.simple.servers.ServerList
@@ -378,12 +377,10 @@ object TrafficModes {
     }
 
     /**
-     * The routing [mode] runs now, the one place of the rule: «Авто» follows the network check's result, but only one
-     * found in the physical network the device is in now (design.md D6, RegimeStore); until there is one it routes like
-     * «Умный».
+     * The routing profile [mode] runs, the one place of the rule. «Авто» runs the smart one in any network and follows
+     * the network check's result by clash mode instead (AutoRegime.wanted).
      */
-    fun routingNow(mode: TrafficMode): Routing =
-        TrafficModePlan.routing(mode, whitelistsDetected = mode == TrafficMode.AUTO && RegimeStore.whitelistsDetected())
+    fun routingNow(mode: TrafficMode): Routing = TrafficModePlan.routing(mode)
 
     /** What [syncCountrySelector] did to the chosen country. */
     enum class CountrySync { NONE, CHANGED, GONE }

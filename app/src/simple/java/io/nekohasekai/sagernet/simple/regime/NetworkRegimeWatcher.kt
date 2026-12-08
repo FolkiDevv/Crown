@@ -16,6 +16,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.simple.config.SimpleConfigRepo
+import io.nekohasekai.sagernet.simple.modes.AutoRegime
 import io.nekohasekai.sagernet.simple.modes.RunningCore
 import io.nekohasekai.sagernet.simple.modes.ServiceChange
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
@@ -29,13 +30,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Finds out whether the physical network has whitelists while the VPN is on (design.md D6, traffic-modes "Моменты
@@ -82,8 +80,8 @@ object NetworkRegimeWatcher {
     private const val CONNECT_WAIT_MS = 60_000L
     private const val POLL_MS = 500L
 
-    /** How long the stop of the service waits for «Авто» to go back to the smart rules. */
-    private const val REVERT_WAIT_MS = 2_000L
+    /** A mode was applied (UI process): the running core takes the clash mode it asks for (AutoRegime). */
+    private const val ACTION_SYNC_RULES = "io.nekohasekai.sagernet.simple.SYNC_AUTO_RULES"
 
     /** How often the notification about a configuration for whitelists outside the whitelists comes again. */
     private const val REMIND_INTERVAL_MS = 15 * 60_000L
@@ -151,6 +149,7 @@ object NetworkRegimeWatcher {
             override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
                 ACTION_WARNING_OFF -> onWarningOff(started)
                 ACTION_VERIFY -> verifyLater(started, "asked by the UI process")
+                ACTION_SYNC_RULES -> onRulesSyncRequested(started)
                 else -> onCheckRequested(started)
             }
         }.also { register(it) }
@@ -183,11 +182,20 @@ object NetworkRegimeWatcher {
         }
         // A choice the UI process applied while this first core connected was asked for before anyone listened.
         verifyLater(started, "VPN connected")
+        started.scope.launch(Dispatchers.IO) { AutoRegime.sync("VPN connected") }
     }
 
-    /** SimpleHooks: the service stopped for good (not a restart in place); no more checks until the next start. */
+    /** The physical network the running watcher sees (its results are accepted for it), null while the VPN is off or none. */
+    fun physicalNetwork(): Long? = session?.network?.networkHandle
+
+    /**
+     * SimpleHooks: the service stopped for good (not a restart in place); no more checks until the next start. With
+     * the VPN off the device may change networks unnoticed: the next core takes the stored result only if it is still
+     * that network (AutoRegime.wanted), so «Авто» needs nothing put back here.
+     */
     fun serviceStopped() {
-        if (stopWatching()) routeSmartWhileOff()
+        stopWatching()
+        runCatching { RegimeStore.setWhitelistRulesRunning(false) }.onFailure { Logs.w(it) }
     }
 
     /** Ends the running session; false when none ran. */
@@ -213,34 +221,6 @@ object NetworkRegimeWatcher {
     }
 
     /**
-     * With the VPN off the device may change networks unnoticed, and the next connection must not start with the
-     * whitelist rules of a network it is no longer in (traffic-modes "Моменты проверки белых списков": until the
-     * current network has a result, «Авто» routes like «Умный»). So «Авто» goes back to the smart rules now; the stored
-     * result is kept, and the check on the next connection applies it again if it is still that network. A watcher
-     * started meanwhile (a quick reconnect) wins: its results are newer.
-     *
-     * It runs before the service reports Stopped (SimpleHooks), so the screens that read the state on Stopped already
-     * find the smart rules; a slow database gets [REVERT_WAIT_MS], after which it finishes in the background.
-     */
-    private fun routeSmartWhileOff() {
-        val revert = GlobalScope.async(Dispatchers.IO) {
-            try {
-                val stored = RegimeStore.read() ?: return@async
-                if (stored.regime != Regime.WHITELIST) return@async
-                val (verdict, change) = TrafficModeApplier.applyRegime(app, stored, whitelist = false) { _, _ ->
-                    if (session == null) ProbeGate.Verdict.ACCEPTED else ProbeGate.Verdict.SUPERSEDED
-                }
-                if (verdict == ProbeGate.Verdict.ACCEPTED && change != ServiceChange.NONE) {
-                    Logs.i("simple regime: VPN off, «Авто» routes like «Умный» until the next connection checks its network")
-                }
-            } catch (e: Exception) {
-                Logs.w(e)
-            }
-        }
-        runBlocking { withTimeoutOrNull(REVERT_WAIT_MS) { revert.await() } }
-    }
-
-    /**
      * The user chose «Авто», or a configuration for whitelists, in the simple UI (UI process): a running watcher checks
      * the current network. With the VPN off nobody receives it, and the check runs when the VPN connects.
      */
@@ -263,6 +243,15 @@ object NetworkRegimeWatcher {
      */
     fun requestVerify(context: Context) {
         context.sendBroadcast(Intent(ACTION_VERIFY).setPackage(context.packageName))
+    }
+
+    /**
+     * TrafficModeApplier applied a mode: a running watcher sets the clash mode the stored state asks for now
+     * (AutoRegime), since «Авто» and the other modes on the smart profile run the same config. With the VPN off nobody
+     * receives it, and the next core sets it when it starts.
+     */
+    fun requestRulesSync(context: Context) {
+        context.sendBroadcast(Intent(ACTION_SYNC_RULES).setPackage(context.packageName))
     }
 
     // ------------------------------------------------------------------------------------------------ events
@@ -297,6 +286,14 @@ object NetworkRegimeWatcher {
 
     private fun onWarningOff(owner: Session) = synchronized(lock) {
         if (session === owner) stopWarning(owner)
+    }
+
+    private fun onRulesSyncRequested(owner: Session) = synchronized(lock) {
+        if (session !== owner) return@synchronized
+        owner.scope.launch(Dispatchers.IO) {
+            AutoRegime.sync("mode applied")
+            WhitelistZoneState.changed(app, currentNetwork(owner), fromWatcher = true)
+        }
     }
 
     private fun onCheckRequested(owner: Session) = synchronized(lock) {
@@ -423,6 +420,8 @@ object NetworkRegimeWatcher {
             val (verdict, change) = TrafficModeApplier.applyRegime(app, RegimeRecord(regime, ticket.network)) { m, rev ->
                 gate.verdict(ticket, currentNetwork(owner), m, rev)
             }
+            // The result in effect without a rebuild; a core about to be reloaded takes it when it starts.
+            if (verdict == ProbeGate.Verdict.ACCEPTED) AutoRegime.sync("$tag: ${regime.key}")
             when (verdict) {
                 ProbeGate.Verdict.ACCEPTED -> {
                     Logs.i("simple regime: $tag: ${regime.key} applied (service change: ${change.name.lowercase()})")
@@ -460,6 +459,11 @@ object NetworkRegimeWatcher {
         if (stored?.network == ticket.network) return
         val (verdict, change) = TrafficModeApplier.applyRegime(app, RegimeRecord(null, ticket.network)) { _, _ ->
             if (gate.isLatest(ticket)) ProbeGate.Verdict.ACCEPTED else ProbeGate.Verdict.SUPERSEDED
+        }
+        if (verdict == ProbeGate.Verdict.ACCEPTED) {
+            AutoRegime.sync("network ${ticket.network} not checked yet")
+            // The mode card follows the rules even when this network's check ends without a result.
+            WhitelistZoneState.changed(app, ticket.network, fromWatcher = true)
         }
         if (verdict == ProbeGate.Verdict.ACCEPTED && stored != null) {
             Logs.i(
@@ -615,6 +619,7 @@ object NetworkRegimeWatcher {
         val filter = IntentFilter(ACTION_CHECK).apply {
             addAction(ACTION_WARNING_OFF)
             addAction(ACTION_VERIFY)
+            addAction(ACTION_SYNC_RULES)
         }
         val permission = "${app.packageName}.SERVICE"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
