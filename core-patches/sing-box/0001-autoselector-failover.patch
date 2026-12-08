@@ -1,0 +1,435 @@
+From 24b57bf01955648818c12a780183f7f62927a058 Mon Sep 17 00:00:00 2001
+From: FolkiDevv <FolkiDevv@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 19:33:23 +0300
+Subject: [PATCH] autoselector: fail over only to a member that answered after
+ the selected one failed
+
+When the selected member fails its watch probe, the group moved to the next
+member its rings still rated healthy, often one that had stopped answering
+together with it, and found out one watch interval later. A chain of such
+members cost one watch interval each.
+
+The failed watch probe now starts a check of the members the group could move
+to, best ranked first, in batches of the active size. Until the check ends the
+selection moves only to a member that answered after it began, members that
+failed it neither qualify nor rank above the others, and the selected member
+keeps its place if it answers. When every member of the active tier fails, the
+group moves straight to the next tier.
+---
+ protocol/group/autoselector.go               | 106 ++++++++++++-
+ protocol/group/autoselector_failover_test.go | 149 +++++++++++++++++++
+ protocol/group/autoselector_health.go        |  29 +++-
+ 3 files changed, 277 insertions(+), 7 deletions(-)
+ create mode 100644 protocol/group/autoselector_failover_test.go
+
+diff --git a/protocol/group/autoselector.go b/protocol/group/autoselector.go
+index d64fdbcd..144b3377 100644
+--- a/protocol/group/autoselector.go
++++ b/protocol/group/autoselector.go
+@@ -270,6 +270,12 @@ type AutoSelector struct {
+ 	sweepPending       bool
+ 	lastSweepAt        time.Time
+ 
++	// Set while the selected member's failed watch probe is being checked against the rest of the group: until the
++	// check ends, the selection moves only to a member that answered after it began. Zero otherwise.
++	failoverSince time.Time
++	// Replaces the probe in tests.
++	probeFunc func(detour adapter.Outbound) (time.Duration, error)
++
+ 	connAccess    sync.Mutex
+ 	connOK        bool
+ 	connCheckedAt time.Time
+@@ -824,6 +830,8 @@ func (s *AutoSelector) InterfaceUpdated(_ context.Context) {
+ 			health.networkAt = now
+ 		}
+ 		s.sweepPending = true
++		// A failover check running now measures the old network.
++		s.failoverSince = time.Time{}
+ 	}
+ 	if paused || !s.started || s.suspended {
+ 		s.access.Unlock()
+@@ -917,6 +925,7 @@ func (s *AutoSelector) watchSelected(detour adapter.Outbound) {
+ 				health.put(value, now)
+ 			} else {
+ 				health.lastOK = now
++				health.probeOK = now
+ 			}
+ 			health.lastDialErr = ""
+ 			health.clearCooldown()
+@@ -930,7 +939,7 @@ func (s *AutoSelector) watchSelected(detour adapter.Outbound) {
+ 	}
+ 	// One failed probe is a signal, not a verdict — it goes into the ring
+ 	// like any other and the ranking decides what it is worth. What it does
+-	// buy is an immediate round over the active tier, so the answer comes in
++	// buy is an immediate check of the active tier, so the answer comes in
+ 	// seconds rather than at the next tick.
+ 	s.access.Lock()
+ 	health, loaded := s.members[detour.Tag()]
+@@ -945,10 +954,80 @@ func (s *AutoSelector) watchSelected(detour adapter.Outbound) {
+ 			health.lastDialErr = err.Error()
+ 		}
+ 	}
++	// The check begins after the failure just recorded, so the selected member keeps its place if it answers there.
++	since := now.Add(time.Nanosecond)
++	s.failoverSince = since
+ 	s.evaluateLocked(now)
+ 	s.access.Unlock()
+ 	s.logger.Debug("auto-selector: selected member ", detour.Tag(), " failed its watch probe, checking the active tier")
+-	s.requestRound()
++	s.checkFailover(since)
++}
++
++// maxFailoverBatches bounds how long one failed watch probe holds the watch loop: each batch costs one probe timeout.
++const maxFailoverBatches = 3
++
++// checkFailover probes the members the group could move to, best ranked first, and lets the selection move only to
++// one that answers. Moving on older measurements walks the selection down a chain of dead members, one watch
++// interval each: when the selected member stops answering, the others often stopped with it, and their rings still
++// say they are fine. A member that answered or failed since the check began is not probed again.
++func (s *AutoSelector) checkFailover(since time.Time) {
++	defer func() {
++		s.access.Lock()
++		if s.failoverSince.Equal(since) {
++			s.failoverSince = time.Time{}
++			s.evaluateLocked(time.Now())
++		}
++		s.access.Unlock()
++	}()
++	for i := 0; i < maxFailoverBatches; i++ {
++		s.access.Lock()
++		if !s.failoverSince.Equal(since) {
++			// A network change or an outage ended the check.
++			s.access.Unlock()
++			return
++		}
++		batch := s.failoverBatchLocked(since)
++		s.access.Unlock()
++		if len(batch) == 0 {
++			return
++		}
++		startedAt := time.Now()
++		results := s.probeBatch(batch, true)
++		if len(results) == 0 {
++			return
++		}
++		s.commitRound(results, startedAt)
++		select {
++		case <-s.close:
++			return
++		default:
++		}
++	}
++}
++
++// failoverBatchLocked returns, in rank order, the members still to check: every one ranked above the selected member
++// until that one answers. A member is checked once it answered or failed since the check began.
++func (s *AutoSelector) failoverBatchLocked(since time.Time) []string {
++	current := s.selectedTCP.Load()
++	batch := make([]string, 0, s.activeSize)
++	for _, node := range s.ranked {
++		health, loaded := s.members[node.tag]
++		if !loaded {
++			continue
++		}
++		confirmed := health.confirmedSince(since)
++		if current != nil && node.tag == current.Tag() && confirmed {
++			break
++		}
++		if confirmed || health.refutedSince(since) {
++			continue
++		}
++		batch = append(batch, node.tag)
++		if len(batch) >= s.activeSize {
++			break
++		}
++	}
++	return batch
+ }
+ 
+ // recoveringLocked returns the higher-priority member the group would move back up to once it settles, while its
+@@ -1166,6 +1245,9 @@ func (s *AutoSelector) probeBatch(batch []string, urgent bool) []probeResult {
+ }
+ 
+ func (s *AutoSelector) probe(detour adapter.Outbound) (time.Duration, error) {
++	if s.probeFunc != nil {
++		return s.probeFunc(detour)
++	}
+ 	ctx, cancel := context.WithTimeout(s.ctx, s.probeTimeout)
+ 	defer cancel()
+ 	delay, err := warmURLTest(ctx, s.link, detour)
+@@ -1423,6 +1505,7 @@ func (s *AutoSelector) enterSuspended(now time.Time, since time.Time) {
+ 	}
+ 	s.suspended = true
+ 	s.suspendedSince = now
++	s.failoverSince = time.Time{}
+ 	since = rollbackSince(now, since)
+ 	rolledSamples := 0
+ 	rolledCooldowns := 0
+@@ -1600,6 +1683,10 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
+ 		if s.passive {
+ 			node.suspect = health.passive.suspect(now)
+ 		}
++		if !s.failoverSince.IsZero() {
++			node.confirmed = health.confirmedSince(s.failoverSince)
++			node.refuted = health.refutedSince(s.failoverSince)
++		}
+ 		if byPriority {
+ 			node.priority = s.priority[tag]
+ 			// The fail-back gate is for moving to a member; one already carrying traffic keeps its place.
+@@ -1641,7 +1728,7 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
+ }
+ 
+ func (s *AutoSelector) qualifies(node *rankedNode) bool {
+-	if node.tier != tierHealthy || node.suspect || node.slow {
++	if node.tier != tierHealthy || node.suspect || node.slow || node.refuted {
+ 		return false
+ 	}
+ 	return node.stats.FailRatio() <= s.failTolerance
+@@ -1698,6 +1785,19 @@ func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []
+ 		}
+ 	}
+ 	current := s.selectedFor(network)
++	if !s.failoverSince.IsZero() && len(candidates) > 0 {
++		// A failover check is running: move only to a member that answered it, and stay put until one has.
++		confirmed := make([]*rankedNode, 0, len(candidates))
++		for _, node := range candidates {
++			if node.confirmed {
++				confirmed = append(confirmed, node)
++			}
++		}
++		if len(confirmed) == 0 {
++			return
++		}
++		candidates = confirmed
++	}
+ 
+ 	if len(candidates) == 0 {
+ 		// Nothing qualified for this network. Keep whatever we have if it still
+diff --git a/protocol/group/autoselector_failover_test.go b/protocol/group/autoselector_failover_test.go
+new file mode 100644
+index 00000000..1f256766
+--- /dev/null
++++ b/protocol/group/autoselector_failover_test.go
+@@ -0,0 +1,149 @@
++package group
++
++import (
++	"os"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/adapter"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++// failoverSelector is a priority group whose members answered every check so far, with p1 selected.
++func failoverSelector(t *testing.T, tiers [][]string, members ...string) *AutoSelector {
++	t.Helper()
++	s := prioritySelector(t, tiers, members...)
++	s.concurrency = len(members)
++	s.close = make(chan struct{})
++	past := time.Now().Add(-time.Minute)
++	for _, tag := range members {
++		putAt(s.members[tag], past, 100*time.Millisecond, 100*time.Millisecond, 100*time.Millisecond)
++	}
++	s.evaluateLocked(time.Now())
++	if got := selectedTag(s); got != "p1" {
++		t.Fatalf("selected = %q, want p1", got)
++	}
++	return s
++}
++
++// answering makes the listed members answer every probe and the rest time out, and records who was probed.
++func answering(s *AutoSelector, alive ...string) *[]string {
++	var (
++		access sync.Mutex
++		probed []string
++	)
++	s.probeFunc = func(detour adapter.Outbound) (time.Duration, error) {
++		access.Lock()
++		probed = append(probed, detour.Tag())
++		access.Unlock()
++		for _, tag := range alive {
++			if detour.Tag() == tag {
++				return 50 * time.Millisecond, nil
++			}
++		}
++		return rttFailed, E.Cause(os.ErrDeadlineExceeded, "probe ", detour.Tag())
++	}
++	return &probed
++}
++
++func TestFailoverSkipsMembersThatFailTheCheck(t *testing.T) {
++	s := failoverSelector(t, [][]string{{"p1", "p2", "p3"}}, "p1", "p2", "p3", "bs")
++	answering(s, "bs")
++
++	// Their rings still rate p2 and p3 healthy; moving there would cost a watch interval each.
++	s.watchSelected(s.outbounds["p1"])
++	if got := selectedTag(s); got != "bs" {
++		t.Fatalf("selected = %q, want bs: the whole tier failed the check", got)
++	}
++	if s.lastSwitchReason != "best available" {
++		t.Fatalf("reason = %q", s.lastSwitchReason)
++	}
++	if !s.failoverSince.IsZero() {
++		t.Fatal("the check must end with its probes")
++	}
++	// Once the check is over, the failed members' older successes do not pull the group back up.
++	s.evaluateLocked(time.Now())
++	if got := selectedTag(s); got != "bs" {
++		t.Fatalf("selected = %q after the check, want bs", got)
++	}
++}
++
++func TestFailoverWaitsForTheCheckBeforeMoving(t *testing.T) {
++	s := failoverSelector(t, [][]string{{"p1", "p2"}}, "p1", "p2", "bs")
++	// One failure is enough to cost p1 its place, so the group moves at once without the check.
++	s.failTolerance = 0.2
++	var seen []string
++	var access sync.Mutex
++	s.probeFunc = func(detour adapter.Outbound) (time.Duration, error) {
++		access.Lock()
++		seen = append(seen, selectedTag(s))
++		access.Unlock()
++		if detour.Tag() == "p2" {
++			return 50 * time.Millisecond, nil
++		}
++		return rttFailed, E.Cause(os.ErrDeadlineExceeded, "probe ", detour.Tag())
++	}
++	s.watchSelected(s.outbounds["p1"])
++	// The first probe is the watch probe itself.
++	if len(seen) < 2 {
++		t.Fatal("the failed watch probe must start a check")
++	}
++	for _, tag := range seen[1:] {
++		if tag != "p1" {
++			t.Fatalf("selection moved to %q before the check answered", tag)
++		}
++	}
++	if got := selectedTag(s); got != "p2" {
++		t.Fatalf("selected = %q, want p2: it answered the check", got)
++	}
++}
++
++func TestFailoverKeepsSelectedMemberThatAnswersTheCheck(t *testing.T) {
++	s := failoverSelector(t, [][]string{{"p1", "p2"}}, "p1", "p2", "bs")
++	probed := answering(s, "p1", "p2", "bs")
++	// The watch probe fails; the check is the second opinion.
++	next := s.probeFunc
++	watched := false
++	s.probeFunc = func(detour adapter.Outbound) (time.Duration, error) {
++		if !watched {
++			watched = true
++			return rttFailed, E.Cause(os.ErrDeadlineExceeded, "probe ", detour.Tag())
++		}
++		return next(detour)
++	}
++
++	s.watchSelected(s.outbounds["p1"])
++	if !watched || len(*probed) == 0 {
++		t.Fatal("the failed watch probe must start a check")
++	}
++	if got := selectedTag(s); got != "p1" {
++		t.Fatalf("selected = %q, want p1: one failed probe is not a verdict", got)
++	}
++	if !s.failoverSince.IsZero() {
++		t.Fatal("the check must end once the selected member answers")
++	}
++}
++
++func TestFailoverChecksInBatchesDownTheRanking(t *testing.T) {
++	s := failoverSelector(t, [][]string{{"p1", "p2", "p3", "p4"}}, "p1", "p2", "p3", "p4", "bs")
++	s.activeSize = 2
++	probed := answering(s, "bs")
++
++	s.watchSelected(s.outbounds["p1"])
++	if got := selectedTag(s); got != "bs" {
++		t.Fatalf("selected = %q, want bs once every ordinary member failed the check", got)
++	}
++	// The watch probe, then each member once: no member is probed twice by the check.
++	count := map[string]int{}
++	for _, tag := range *probed {
++		count[tag]++
++	}
++	if len(*probed) != 6 || count["p1"] != 2 {
++		t.Fatalf("probed %v, want p1 twice (watch and check) and every other member once", *probed)
++	}
++	s.evaluateLocked(time.Now())
++	if got := selectedTag(s); got != "bs" {
++		t.Fatalf("selected = %q after the check, want bs", got)
++	}
++}
+diff --git a/protocol/group/autoselector_health.go b/protocol/group/autoselector_health.go
+index 6b274d68..2c7826db 100644
+--- a/protocol/group/autoselector_health.go
++++ b/protocol/group/autoselector_health.go
+@@ -71,7 +71,10 @@ type memberHealth struct {
+ 	dialFail      int
+ 	lastDialErr   string
+ 
+-	lastOK    time.Time
++	lastOK time.Time
++	// The most recent probe that answered. Unlike lastOK, a dial that only completed a handshake does not set it: a
++	// server that accepts connections and never answers would pass for alive.
++	probeOK   time.Time
+ 	lastProbe time.Time
+ 	networkAt time.Time
+ 	probes    int
+@@ -114,9 +117,20 @@ func (h *memberHealth) put(value time.Duration, at time.Time) {
+ 	case rttUntested:
+ 	default:
+ 		h.lastOK = at
++		h.probeOK = at
+ 	}
+ }
+ 
++// confirmedSince reports a probe answering after since, with no failure after it.
++func (h *memberHealth) confirmedSince(since time.Time) bool {
++	return h.probeOK.After(since) && !h.probeOK.Before(h.lastFailure)
++}
++
++// refutedSince reports a failed probe or dial from since on that no answering probe outdated.
++func (h *memberHealth) refutedSince(since time.Time) bool {
++	return !h.lastFailure.Before(since) && !h.confirmedSince(since)
++}
++
+ func (h *memberHealth) noteFailure(at time.Time) {
+ 	if at.After(h.lastFailure) {
+ 		h.lastFailure = at
+@@ -304,6 +318,9 @@ type rankedNode struct {
+ 	suspect bool
+ 	// Healthy, but its latency is over max_rtt.
+ 	slow bool
++	// Set only during a failover check: the member answered since it began, or failed since.
++	confirmed bool
++	refuted   bool
+ }
+ 
+ func (n *rankedNode) state() string {
+@@ -339,15 +356,19 @@ func stableByPrior(nodes []*rankedNode, prior map[string]int) {
+ 	})
+ }
+ 
+-// sortNodes orders by tier, then by average, failures and deviation. Suspect
+-// members, then slow ones, follow the other healthy ones. byPriority puts
+-// settled healthy members first, then orders every tier by priority.
++// sortNodes orders by tier, then by average, failures and deviation. Members
++// refuted by a failover check, then suspect ones, then slow ones, follow the
++// other healthy ones. byPriority puts settled healthy members first, then
++// orders every tier by priority.
+ func sortNodes(nodes []*rankedNode, byPriority bool) {
+ 	sort.SliceStable(nodes, func(i, j int) bool {
+ 		l, r := nodes[i], nodes[j]
+ 		if l.tier != r.tier {
+ 			return l.tier < r.tier
+ 		}
++		if l.tier == tierHealthy && l.refuted != r.refuted {
++			return r.refuted
++		}
+ 		if l.tier == tierHealthy && l.suspect != r.suspect {
+ 			return r.suspect
+ 		}
+-- 
+2.56.1.windows.2
+
