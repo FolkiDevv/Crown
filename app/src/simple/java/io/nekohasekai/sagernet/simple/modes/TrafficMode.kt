@@ -67,14 +67,13 @@ object TrafficModePlan {
         if (mode == TrafficMode.APPS && selectedApps.none { it.isNotBlank() }) TrafficMode.AUTO else mode
 
     /**
-     * The routing of [mode]. «Авто» follows the network check ([whitelistsDetected]: whitelists were found in the
-     * current physical network, design.md D6; otherwise it routes like «Умный»); «Только выбранные приложения» uses
-     * the smart profile.
+     * The routing profile of [mode]: «Белые списки» has its own, every other mode the smart one. «Авто» keeps the smart
+     * profile in any network: its config carries the whitelist rules as well, and the network check's result switches
+     * between the two by clash mode, without a rebuild (AutoRegime, #104).
      */
-    fun routing(mode: TrafficMode, whitelistsDetected: Boolean): Routing = when (mode) {
+    fun routing(mode: TrafficMode): Routing = when (mode) {
         TrafficMode.WHITELIST -> Routing.WHITELIST
-        TrafficMode.AUTO -> if (whitelistsDetected) Routing.WHITELIST else Routing.SMART
-        TrafficMode.SMART, TrafficMode.APPS -> Routing.SMART
+        TrafficMode.AUTO, TrafficMode.SMART, TrafficMode.APPS -> Routing.SMART
     }
 
     /**
@@ -101,7 +100,8 @@ object TrafficModePlan {
 
     /**
      * The server to run: the user's own choice stays (traffic-modes spec "Ручной выбор сервера сохраняется"); only a
-     * choice of one of the managed auto-selectors follows the routing.
+     * choice of one of the managed auto-selectors follows the routing. «Авто» runs the «Авто» selector in any network:
+     * it holds the servers for whitelists too, after the ordinary ones; «Авто · белые списки» is the mode «Белые списки».
      */
     fun server(selected: Long, auto: Long, autoWhitelist: Long, routing: Routing): Long {
         if (selected <= 0L || (selected != auto && selected != autoWhitelist)) return selected
@@ -150,17 +150,19 @@ object TrafficModePlan {
     /**
      * What the mode card of the home screen shows: the mode actually in effect, read from the upstream keys, so a
      * routing profile picked in the classic interface shows as [ModeCard.CUSTOM] rather than as a mode that is not
-     * running. [mode] is the stored choice; it only tells «Авто» from a mode picked by hand.
+     * running. [mode] is the stored choice; it only tells «Авто» from a mode picked by hand. [whitelistRules]: the
+     * running core routes by the whitelist rules «Авто» carries (RegimeStore.whitelistRulesRunning).
      */
-    fun card(mode: TrafficMode, currentRouteId: Long, managed: Managed, scope: PerAppScope): ModeCard {
+    fun card(mode: TrafficMode, currentRouteId: Long, managed: Managed, scope: PerAppScope, whitelistRules: Boolean): ModeCard {
         val includeOnly = scope.enabled && !scope.bypass && clean(scope.packages).isNotEmpty()
         return when {
+            // «Авто» of a version that switched routing profiles, until its next application.
             managed.whitelistRoute > 0L && currentRouteId == managed.whitelistRoute ->
                 if (mode == TrafficMode.AUTO) ModeCard.AUTO_WHITELIST else ModeCard.WHITELIST
 
             managed.smartRoute > 0L && currentRouteId == managed.smartRoute -> when {
                 includeOnly -> ModeCard.APPS
-                mode == TrafficMode.AUTO -> ModeCard.AUTO_SMART
+                mode == TrafficMode.AUTO -> if (whitelistRules) ModeCard.AUTO_WHITELIST else ModeCard.AUTO_SMART
                 else -> ModeCard.SMART
             }
 

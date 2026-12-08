@@ -11,6 +11,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepo
 import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.ktx.Logs
+import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -281,7 +282,9 @@ class ModesViewModel(application: Application, private val saved: SavedStateHand
                 val scope = PerAppScope(DataStore.proxyApps, DataStore.bypass, TrafficModePlan.parseList(DataStore.individual))
                 ModesUiState(
                     mode = mode,
-                    card = TrafficModePlan.card(mode, DataStore.currentRouteId, TrafficModes.managedIds(), scope),
+                    card = TrafficModePlan.card(
+                        mode, DataStore.currentRouteId, TrafficModes.managedIds(), scope, RegimeStore.whitelistRulesRunning(),
+                    ),
                     selectedApps = TrafficModes.selectedApps().size,
                     bypassApps = TrafficModes.bypassApps().size,
                     fallback = TrafficModes.fallbackNotice(),

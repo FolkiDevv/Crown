@@ -17,6 +17,8 @@ class RoutingInput @JvmOverloads constructor(
     @JvmField val selectors: SelectorStore = SelectorStore.NONE,
     /** Null skips the core check: members are then checked structurally only. */
     @JvmField val memberCheck: MemberCheck? = null,
+    /** Crown: rules of a second clash mode the config carries next to [profile]'s own ([ClashModeOverlay]). */
+    @JvmField val overlay: ClashModeOverlay? = null,
 ) {
     companion object {
         /** The built-in Default profile (RouteProfile::GetDefaultChain) and no rule-set names. */

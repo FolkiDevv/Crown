@@ -1209,6 +1209,13 @@ class ConfigGenerator @JvmOverloads constructor(
             appendDnsRoute(headRules, jsonObjectOf("domain_suffix" to JsonValues.stringArray(state.dnsTunnelDomains)), Tags.DNS_DIRECT, false, race)
         }
 
+        // Crown (#104): in the overlay's clash mode every query the head rules leave goes through the tunnel, as the
+        // whitelist routing profile's own DNS sends it (no direct sites, no FakeIP).
+        val overlay = routing.overlay?.takeIf { !state.forTest }
+        if (overlay != null) {
+            appendDnsRoute(rules, jsonObjectOf("clash_mode" to overlay.mode), Tags.DNS_REMOTE, settings.remoteDnsDisableIpv6, race)
+        }
+
         if (settings.fakeDns) {
             val fakeServer = jsonObjectOf("tag" to Tags.DNS_FAKE, "type" to "fakeip", "inet4_range" to "198.18.0.0/15")
             // No inet6_range makes the transport answer AAAA empty itself; the rule stays on both types.
@@ -1426,6 +1433,16 @@ class ConfigGenerator @JvmOverloads constructor(
         if (!state.forTest) io.nekohasekai.sagernet.simple.telemetry.TelemetryRoute.rule(settings.telemetryHost)?.let {
             rules.add(it)
             origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, io.nekohasekai.sagernet.simple.telemetry.TelemetryRoute.RULE_NAME))
+        }
+        // Crown (#104): the rules of the overlay's clash mode, then its catch-all, ahead of the profile's rules.
+        val overlay = routing.overlay?.takeIf { !state.forTest }
+        if (overlay != null) {
+            for (rule in overlay.rules + listOf(jsonObjectOf("action" to "route", "outbound" to overlay.final))) {
+                val tagged = rule.copy()
+                tagged["clash_mode"] = overlay.mode
+                rules.add(tagged)
+                origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, overlay.name))
+            }
         }
         // The build copy lacks the disabled rules; an origin names a rule by its place in the stored profile.
         val storedIndexes = routing.profile?.rules?.withIndex()?.filter { !it.value.disabled }?.map { it.index }.orEmpty()
