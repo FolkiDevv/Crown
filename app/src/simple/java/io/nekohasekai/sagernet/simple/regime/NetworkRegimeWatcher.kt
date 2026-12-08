@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.SystemClock
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
+import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorRuntime
+import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorStatus
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
@@ -39,7 +41,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Finds out whether the physical network has whitelists while the VPN is on (design.md D6, traffic-modes "Моменты
  * проверки белых списков"). Lives in `:bg`: SimpleHooks starts it with the service and stops it with the service, so
  * with the VPN off nothing is checked. A check runs when the VPN connects, when the physical network changes, when the
- * user chooses «Авто» ([requestCheck]) and every 15 minutes in a mobile network. Checks run in «Авто», and in any mode
+ * user chooses «Авто» ([requestCheck]), every 15 minutes in a mobile network, and in a mobile network with the screen on
+ * as soon as the running «Авто» hints at whitelists ([SelectorHint], [onSelectorPoll]). Checks run in «Авто», and in any mode
  * while a configuration for whitelists is in effect (the mode «Белые списки», a server for whitelists chosen by hand:
  * traffic-modes «Подсказка вне зоны белых списков»); a choice of one asks for a check too.
  *
@@ -68,6 +71,9 @@ object NetworkRegimeWatcher {
 
     /** The check in a mobile network repeats this often. */
     private const val MOBILE_INTERVAL_MS = 15 * 60_000L
+
+    /** How often the running auto-selector's state is read for a [SelectorHint]. */
+    private const val HINT_POLL_MS = 5_000L
 
     /** The wait before the second look at an inconclusive or partial result. */
     private const val RECHECK_DELAY_MS = 3_000L
@@ -102,6 +108,13 @@ object NetworkRegimeWatcher {
         @Volatile
         var network: Network? = null
         var check: Job? = null
+
+        /** SystemClock.elapsedRealtime at the start of the last check, null before the first one. */
+        var lastCheckMs: Long? = null
+
+        /** The network and its stored result the hint checks in a row count for ([SelectorHint.MAX_IN_ROW]). */
+        var hintKey: String? = null
+        var hintsInRow = 0
 
         /** Whether a physical network was reported in this run yet: the first one is the check of the connection. */
         var sawNetwork = false
@@ -152,6 +165,18 @@ object NetworkRegimeWatcher {
             while (isActive) {
                 delay(MOBILE_INTERVAL_MS)
                 onTimer(started)
+            }
+        }
+        started.scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(HINT_POLL_MS)
+                try {
+                    onSelectorPoll(started)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logs.w(e)
+                }
             }
         }
         // A choice the UI process applied while this first core connected was asked for before anyone listened.
@@ -285,6 +310,54 @@ object NetworkRegimeWatcher {
         if (cellular) start(owner, network, "15-minute timer, mobile network")
     }
 
+    /**
+     * Every [HINT_POLL_MS]: the running managed auto-selector's state as AutoSelectorRuntime last read it from the core,
+     * and a check when [SelectorHint] finds one due. The database is read only when the state itself hints something.
+     */
+    private fun onSelectorPoll(owner: Session) {
+        if (session !== owner) return
+        val network = owner.network ?: return
+        val status = AutoSelectorStatus.parse(AutoSelectorRuntime.statusJson(false))
+        if (SelectorHint.signal(status) == null || !SagerNet.power.isInteractive) return
+        val managed = TrafficModes.managedIds()
+        val handle = network.networkHandle
+        val cellular = SagerNet.connectivity.getNetworkCapabilities(network)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        val mode = if (TrafficModes.isModeStored()) TrafficModes.mode() else null
+        val stored = RegimeStore.read()?.takeIf { it.network == handle }
+        synchronized(lock) {
+            if (session !== owner || owner.network != network) return
+            // A new network or a changed result starts the count again: only repeats of the same result are capped.
+            val key = "$handle:${stored?.regime?.key}"
+            if (owner.hintKey != key) {
+                owner.hintKey = key
+                owner.hintsInRow = 0
+            }
+            val reason = SelectorHint.decide(
+                SelectorHint.Input(
+                    status = status,
+                    autoId = managed.auto,
+                    autoWhitelistId = managed.autoWhitelist,
+                    mode = mode,
+                    hasNetwork = true,
+                    cellular = cellular,
+                    screenOn = true,
+                    whitelistsDetected = stored?.whitelistsIn(handle) == true,
+                    checkRunning = owner.check?.isActive == true,
+                    nowMs = SystemClock.elapsedRealtime(),
+                    lastCheckMs = owner.lastCheckMs,
+                    hintsInRow = owner.hintsInRow,
+                )
+            ) ?: return
+            owner.hintsInRow++
+            start(
+                owner, network,
+                "hint ${owner.hintsInRow}/${SelectorHint.MAX_IN_ROW} in this network: ${reason.text}, " +
+                    "${status.membersAlive} of ${status.membersTotal} alive, tier ${status.selectedPriority}",
+            )
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ checks
 
     /** Under [lock]: cancels the check in flight and starts the next one on [network]. */
@@ -298,6 +371,7 @@ object NetworkRegimeWatcher {
             -1L
         }
         val ticket = gate.begin(network.networkHandle, revision, mode)
+        owner.lastCheckMs = SystemClock.elapsedRealtime()
         owner.check?.cancel()
         owner.check = owner.scope.launch { run(owner, network, ticket, reason) }
     }
