@@ -1251,6 +1251,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val dnsLocalObj = DnsServers.buildDnsObj(settings.underlyingDns.ifEmpty { "local" }, state.forTest)
         dnsLocalObj["tag"] = Tags.DNS_LOCAL
         servers.add(dnsLocalObj)
+        state.dnsLocalBuilt = true
 
         // Each resolver's rule is prepended to the head rules in turn (:1150-1165), so the last one leads.
         val echRules = ArrayList<JsonObject>()
@@ -1467,7 +1468,13 @@ class ConfigGenerator @JvmOverloads constructor(
             else -> OutboundIds.toName(defaultOutbound)
         }
         if (settings.trafficStats) routeObj["find_process"] = true
-        routeObj["default_domain_resolver"] = directDomainResolver(buildContext)
+        // Crown (#109): with the whitelist overlay, server hostnames resolve through the network's own DNS, which the
+        // whitelists leave open; the direct DNS, which the user or the operator may point elsewhere, may be closed there.
+        routeObj["default_domain_resolver"] = if (overlay != null && state.dnsLocalBuilt) {
+            jsonObjectOf("server" to Tags.DNS_LOCAL, "strategy" to buildContext.directDomainStrategy())
+        } else {
+            directDomainResolver(buildContext)
+        }
         if (settings.vpnMode) routeObj["auto_detect_interface"] = true
         state.coreConfig["route"] = routeObj
     }
