@@ -576,7 +576,8 @@ class SimpleActivity : AppCompatActivity() {
 
             Intent.ACTION_SEND_MULTIPLE -> {
                 @Suppress("DEPRECATION")
-                val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                    .orEmpty().filterIsInstance<Uri>()
                 if (streams.size == 1) add.openFile(streams[0], external = true) else openClassicImport(intent, streams)
             }
         }
@@ -595,12 +596,16 @@ class SimpleActivity : AppCompatActivity() {
                         .setAction(Intent.ACTION_SEND_MULTIPLE)
                         .setType(source.type)
                         .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(streams))
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        .addFlags(source.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         .putExtra(SimpleUi.EXTRA_OPEN_CLASSIC, true)
                 ).also { it.clipData = source.clipData }
             )
         } catch (e: ActivityNotFoundException) {
             Logs.w(e)
+        } catch (e: SecurityException) {
+            // Shared without the right to read them: nothing is imported, as for one such file.
+            Logs.w(e)
+            add.fileUnreadable(streams[0].lastPathSegment ?: streams[0].toString())
         }
     }
 

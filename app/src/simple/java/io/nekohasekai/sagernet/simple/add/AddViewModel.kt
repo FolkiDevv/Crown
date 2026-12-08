@@ -78,7 +78,10 @@ sealed interface AddEvent {
     /** A routing profile link: the classic interface imports it. */
     data class OpenClassic(val text: String) : AddEvent
 
-    /** A Throne backup: the classic interface restores it (Tools › Backup through BackupEntry). */
+    /**
+     * A Throne backup: the classic interface restores it (Tools › Backup through BackupEntry). A zip of profiles goes
+     * the same way: the classic import unpacks it and confirms what it adds.
+     */
     data class OpenBackup(val uri: Uri) : AddEvent
 }
 
@@ -159,7 +162,8 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * A file chosen here or opened from another app (design.md D4): a Throne backup goes to the stock restore
-     * ([AddEvent.OpenBackup]); anything else is read as text and imported, from an [external] file (opened or shared
+     * ([AddEvent.OpenBackup]), and so does a zip of profiles, which the classic import unpacks and confirms (as for a
+     * file from another app); anything else is read as text and imported, from an [external] file (opened or shared
      * from another app) after [confirmLink] as for a link. The check runs here, not in the activity, so a slow cloud
      * file survives the activity being recreated meanwhile.
      */
@@ -167,7 +171,7 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             imports.withLock {
                 val app = getApplication<Application>()
-                if (reading { SimpleImport.isBackup(app, uri) }) {
+                if (reading { SimpleImport.isBackup(app, uri) || SimpleImport.isZip(app, uri) }) {
                     mutableState.update { it.copy(busy = null) }
                     eventChannel.send(AddEvent.OpenBackup(uri))
                     return@withLock

@@ -292,7 +292,8 @@ class MainActivity : ThemedActivity(),
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 @Suppress("DEPRECATION")
-                val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                    .orEmpty().filterIsInstance<Uri>()
                 if (streams.size == 1) openFile(streams[0]) else SubscribeFlows.importUris(this, streams, external = true)
             }
         }

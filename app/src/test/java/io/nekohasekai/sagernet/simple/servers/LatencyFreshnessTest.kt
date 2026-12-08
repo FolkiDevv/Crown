@@ -17,6 +17,8 @@ class LatencyFreshnessTest {
         assertEquals(80, LatencyFreshness.shown(80, testedAt = now - 60, cutoff = cutoff))
         assertEquals(80, LatencyFreshness.shown(80, testedAt = now - LatencyFreshness.MAX_AGE_S, cutoff = cutoff))
         assertEquals(-1, LatencyFreshness.shown(-1, testedAt = now - 60, cutoff = cutoff))
+        // A failure while the local network was down says nothing about the server: not tested.
+        assertEquals(0, LatencyFreshness.shown(ProxyEntity.LATENCY_INCONCLUSIVE, testedAt = now - 60, cutoff = cutoff))
         assertEquals(
             ProxyEntity.LATENCY_CONNECT_ONLY,
             LatencyFreshness.shown(ProxyEntity.LATENCY_CONNECT_ONLY, testedAt = now - 60, cutoff = cutoff),

@@ -274,7 +274,12 @@ class BaseService {
                         proxy.box, proxy.core, DataStore.testUrl, DataStore.urlTestTimeoutMs,
                         exitsThroughVpn(proxy.profile),
                     )
-                }.also { if (record) telemetry.onLatency(source, proxy.profile.id, it, null) } // Crown (touch point 27)
+                }.also {
+                    // Crown (touch point 27); a failure while the local network was down says nothing about the server
+                    if (record && it != ProxyEntity.LATENCY_INCONCLUSIVE) {
+                        telemetry.onLatency(source, proxy.profile.id, it, null)
+                    }
+                }
             } catch (e: Exception) {
                 if (record) telemetry.onLatency(source, proxy.profile.id, null, e.readableMessage)
                 error(Protocols.genFriendlyMsg(e.readableMessage))

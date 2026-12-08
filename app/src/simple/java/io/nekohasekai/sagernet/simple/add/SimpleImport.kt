@@ -475,6 +475,24 @@ object SimpleImport {
         false
     }
 
+    /** A zip (a local file header, or an empty archive's end record): the classic import unpacks it. */
+    fun isZip(context: Context, uri: Uri): Boolean = try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val head = ByteArray(4)
+            var n = 0
+            while (n < 4) {
+                val r = input.read(head, n, 4 - n)
+                if (r < 0) break
+                n += r
+            }
+            n == 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() &&
+                (head[2].toInt() == 3 && head[3].toInt() == 4 || head[2].toInt() == 5 && head[3].toInt() == 6)
+        } == true
+    } catch (e: Exception) {
+        Logs.w("simple add: reading $uri", e)
+        false
+    }
+
     private const val MAX_FILE_SIZE = 50L * 1024 * 1024
 
     class FileError(val name: String, val tooLarge: Boolean) : Exception()
