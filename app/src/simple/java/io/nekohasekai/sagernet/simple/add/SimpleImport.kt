@@ -480,7 +480,7 @@ object SimpleImport {
     class FileError(val name: String, val tooLarge: Boolean) : Exception()
 
     /**
-     * The text of a file that is no backup, read the way the classic import reads it (SubscribeFlows.importUri: at
+     * The text of a file that is no backup, read the way the classic import reads it (SubscribeFlows.importUris: at
      * most 50 MB, a BOM names the encoding, binary data is no text); null when it is not text.
      */
     fun readFile(context: Context, uri: Uri): String? {

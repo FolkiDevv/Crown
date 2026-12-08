@@ -42,6 +42,7 @@ import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.database.preference.OnPreferenceDataStoreChangeListener
 import io.nekohasekai.sagernet.database.backup.BackupEntry
 import io.nekohasekai.sagernet.databinding.LayoutMainBinding
+import io.nekohasekai.sagernet.group.SubscriptionClient
 import io.nekohasekai.sagernet.ktx.alert
 import io.nekohasekai.sagernet.ktx.isPreview
 import io.nekohasekai.sagernet.ktx.launchCustomTab
@@ -264,9 +265,9 @@ class MainActivity : ThemedActivity(),
     }
 
     /**
-     * VIEW links and files, SEND streams and texts, and the texts of the QR scanner ([EXTRA_IMPORT_TEXTS]). crown: all
-     * but the scanner's come from another app, and the profiles they would add are confirmed first; an intent reopened
-     * from Recents imports nothing again.
+     * VIEW links and files, SEND / SEND_MULTIPLE streams and texts, and the texts of the QR scanner
+     * ([EXTRA_IMPORT_TEXTS]). crown: all but the scanner's come from another app, and the profiles they would add are
+     * confirmed first; an intent reopened from Recents imports nothing again.
      */
     private fun handleImportIntent(intent: Intent) {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
@@ -288,6 +289,11 @@ class MainActivity : ThemedActivity(),
                 } else {
                     intent.getStringExtra(Intent.EXTRA_TEXT)?.let { SubscribeFlows.importText(this, it, external = true) }
                 }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                @Suppress("DEPRECATION")
+                val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                if (streams.size == 1) openFile(streams[0]) else SubscribeFlows.importUris(this, streams, external = true)
             }
         }
     }
@@ -312,7 +318,9 @@ class MainActivity : ThemedActivity(),
     private fun openFile(uri: Uri) {
         // Sniffing the backup magic may read a cloud file over the network.
         runOnDefaultDispatcher {
-            if (!BackupEntry.open(this@MainActivity, uri)) SubscribeFlows.importUri(this@MainActivity, uri, external = true)
+            if (!BackupEntry.open(this@MainActivity, uri)) {
+                SubscribeFlows.importUris(this@MainActivity, listOf(uri), external = true)
+            }
         }
     }
 
@@ -338,9 +346,18 @@ class MainActivity : ThemedActivity(),
      * A profile link opened from outside, crown: or profiles shared or sent in a file by another app: confirmed (the
      * first one's name and their number), then imported into the current group.
      */
-    suspend fun importProfile(link: String) {
-        val result = try {
-            ProfileImport.parse(link, SettingsMapper.xrayVlessPreference(), SettingsMapper.buildContext())
+    suspend fun importProfile(link: String) =
+        confirmImport(listOf(SubscriptionClient.ImportFile(link))) { SubscribeFlows.importText(this, link) }
+
+    /** crown: the documents of files another app opened or shared, confirmed like [importProfile]. */
+    suspend fun importProfiles(files: List<SubscriptionClient.ImportFile>) =
+        confirmImport(files) { SubscribeFlows.importConfirmed(this, files) }
+
+    private suspend fun confirmImport(files: List<SubscriptionClient.ImportFile>, import: () -> Unit) {
+        val results = try {
+            files.map {
+                ProfileImport.parse(it.text, SettingsMapper.xrayVlessPreference(), SettingsMapper.buildContext(), it.name)
+            }
         } catch (e: Exception) {
             onMainDispatcher {
                 alert(e.readableMessage).show()
@@ -352,10 +369,10 @@ class MainActivity : ThemedActivity(),
             onMainDispatcher { alert(getString(R.string.validation_import_unparsed)).show() }
             return
         }
-        for (message in result.messages) Logs.w(message)
-        val profile = result.outbounds.firstOrNull()
+        for (message in results.flatMap { it.messages }) Logs.w(message)
+        val profile = results.firstNotNullOfOrNull { it.outbounds.firstOrNull() }
         if (profile == null) {
-            val report = result.report()
+            val report = ProfileImport.Result(emptyList(), results.flatMap { it.reports }).report()
             onMainDispatcher {
                 if (report.hasProblems()) {
                     SubscriptionReportDialog.show(this@MainActivity, getString(R.string.validation_import_title), report.text())
@@ -367,7 +384,7 @@ class MainActivity : ThemedActivity(),
         }
 
         // crown: several profiles: the first one's name with their number, "Name (3 profiles)".
-        val count = result.outbounds.size
+        val count = results.sumOf { it.outbounds.size }
         val name = if (count > 1) {
             "${profile.displayName()} (${resources.getQuantityString(R.plurals.grp_profile_count, count, count)})"
         } else {
@@ -378,7 +395,7 @@ class MainActivity : ThemedActivity(),
                 .setMessage(getString(R.string.profile_import_message, name))
                 .setPositiveButton(R.string.yes) { _, _ ->
                     displayFragmentWithId(R.id.nav_configuration)
-                    SubscribeFlows.importText(this@MainActivity, link)
+                    import()
                 }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()

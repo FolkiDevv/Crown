@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.ui
 
+import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -11,6 +12,7 @@ import io.nekohasekai.sagernet.database.GroupRepo
 import io.nekohasekai.sagernet.databinding.LayoutRouteRemotePromptBinding
 import io.nekohasekai.sagernet.databinding.LayoutSubscribeChoiceBinding
 import io.nekohasekai.sagernet.group.SubscriptionClient
+import io.nekohasekai.sagernet.group.SubscriptionClient.ImportFile
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.onMainDispatcher
@@ -19,14 +21,17 @@ import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.outbound.link.Base64Strict
 import io.nekohasekai.sagernet.simple.add.CrownLinks
 import io.nekohasekai.sagernet.ui.route.RouteImports
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.nio.charset.Charset
+import java.util.zip.ZipInputStream
 
 /**
  * The desktop's import entry points (mainwindow_deeplink.cpp): pasted, scanned or shared text
  * (import_or_handle_deeplink, import_text), the throne:// deep links and the "Add this subscription?" prompt.
- * Imports go to group [gid] of each call, the current group when it is negative; an archived or subscription group
- * takes none (importTargetAccepted).
+ * Imports go to group [gid] of each call, the current group when it is negative; an archived group takes none
+ * (importTargetAccepted).
  */
 object SubscribeFlows {
 
@@ -36,10 +41,14 @@ object SubscribeFlows {
     private const val MAX_IMPORT_FILE_SIZE = 50L * 1024 * 1024
 
     /**
-     * Text from the clipboard, a scan or a share: http(s) URL → the desktop's 3-way choice, links/documents → import into [gid] (current group when negative).
-     * crown: [external] text (shared or opened by another app) imports links/documents only once the user confirms them.
+     * Text from the clipboard, a scan or a share: http(s) URL → the desktop's 3-way choice, links/documents → import
+     * into [gid] (current group when negative). [fileName] is the base name of the file the text came from; only the
+     * document import uses it. crown: [external] text (shared or opened by another app) imports links/documents only
+     * once the user confirms them.
      */
-    fun importText(activity: FragmentActivity, text: String, gid: Long = -1L, external: Boolean = false) {
+    fun importText(
+        activity: FragmentActivity, text: String, gid: Long = -1L, fileName: String = "", external: Boolean = false,
+    ) {
         val content = CrownLinks.toThrone(text).trim()
         if (content.isEmpty()) return
         if (content.startsWith("throne://")) {
@@ -54,7 +63,7 @@ object SubscribeFlows {
             chooseUrlImport(activity, content, gid)
             return
         }
-        importInto(activity, content, gid, external)
+        importInto(activity, listOf(ImportFile(content, fileName)), gid, external)
     }
 
     /** Several payloads at once (importFromFiles): each URL or deep link on its own, the rest as one import. */
@@ -117,27 +126,45 @@ object SubscribeFlows {
         return SubscribeLink(data.substring(0, hash).trim(), Uri.decode(data.substring(hash + 1)))
     }
 
-    /** A file opened or shared from outside that is not a backup: its text is imported like pasted text (importFromFiles), crown: or like shared text when [external]. */
-    fun importUri(activity: FragmentActivity, uri: Uri, gid: Long = -1L, external: Boolean = false) {
+    /**
+     * importFromFiles for files picked, opened or shared (backups already taken out): each file's text, or each entry
+     * of a zip (Android extra), named after its file; URLs and deep links on their own, the rest as one import. What
+     * cannot be read is logged, and shown only when nothing else is left to import. crown: [external] files (opened or
+     * shared by another app) are imported like shared text, once confirmed.
+     */
+    fun importUris(activity: FragmentActivity, uris: List<Uri>, gid: Long = -1L, external: Boolean = false) {
+        if (uris.isEmpty()) return
         runOnDefaultDispatcher {
-            val name = displayName(uri)
-            val text: String? = try {
-                readText(uri, name)
-            } catch (e: Exception) {
-                Logs.w(e)
-                val message = (e as? ImportFileException)?.message ?: activity.getString(R.string.grp_file_cannot_open, name)
-                onMainDispatcher { notify(activity, message) }
-                return@runOnDefaultDispatcher
-            }
+            val payloads = ArrayList<ImportFile>()
+            val problems = ArrayList<String>()
+            for (uri in uris) readPayloads(activity, uri, payloads, problems)
+            for (problem in problems) Logs.w(problem)
             onMainDispatcher {
-                if (text.isNullOrBlank()) {
-                    notify(activity, activity.getString(R.string.grp_file_not_readable, name))
-                } else if (!activity.isFinishing && !activity.isDestroyed) {
-                    importText(activity, text, gid, external)
+                if (activity.isFinishing || activity.isDestroyed) return@onMainDispatcher
+                when {
+                    payloads.isNotEmpty() -> importPayloads(activity, payloads, gid, external)
+                    problems.size == 1 -> notify(activity, problems[0])
+                    problems.isNotEmpty() -> SubscriptionReportDialog.show(
+                        activity, activity.getString(R.string.validation_import_title), problems.joinToString("\n")
+                    )
                 }
             }
         }
     }
+
+    private fun importPayloads(activity: FragmentActivity, payloads: List<ImportFile>, gid: Long, external: Boolean) {
+        val batch = ArrayList<ImportFile>()
+        for (payload in payloads) {
+            val text = CrownLinks.toThrone(payload.text).trim()
+            val single = text.startsWith("http://") || text.startsWith("https://") || text.startsWith("throne://") ||
+                subscribeLink(text) != null
+            if (single) importText(activity, text, gid, payload.name, external) else batch.add(payload)
+        }
+        if (batch.isNotEmpty()) importInto(activity, batch, gid, external)
+    }
+
+    /** crown: the profiles of another app's [files] the user confirmed ([MainActivity.importProfiles]). */
+    fun importConfirmed(activity: FragmentActivity, files: List<ImportFile>) = importInto(activity, files, -1L)
 
     // ------------------------------------------------------------------------------------------------ flows
 
@@ -145,7 +172,7 @@ object SubscribeFlows {
     private fun openDeepLink(activity: FragmentActivity, link: String, gid: Long, external: Boolean) {
         val command = Uri.parse(link).host.orEmpty()
         when {
-            command.equals("add", ignoreCase = true) -> importInto(activity, link, gid, external)
+            command.equals("add", ignoreCase = true) -> importInto(activity, listOf(ImportFile(link)), gid, external)
             RouteImports.isRouteLink(link) -> importRoute(activity, link)
             command.equals("addsub", ignoreCase = true) -> {
                 val sub = subscribeLink(link) ?: return
@@ -214,15 +241,18 @@ object SubscribeFlows {
      * ImportText into the group, then "Imported N profile(s)" unless MainActivity's report popup already said so, or
      * why the group takes no imports.
      */
-    private fun importInto(activity: FragmentActivity, content: String, gid: Long, external: Boolean = false) {
+    private fun importInto(activity: FragmentActivity, content: String, gid: Long) =
+        importInto(activity, listOf(ImportFile(content)), gid)
+
+    private fun importInto(activity: FragmentActivity, files: List<ImportFile>, gid: Long, external: Boolean = false) {
         // crown: profiles from another app are confirmed first ("Import profile?"), as a profile link opened from outside.
         if (external) {
-            (activity as? MainActivity)?.let { runOnDefaultDispatcher { it.importProfile(content) } }
+            (activity as? MainActivity)?.let { runOnDefaultDispatcher { it.importProfiles(files) } }
             return
         }
         runOnDefaultDispatcher {
             val message = try {
-                val result = SubscriptionClient.importText(content, gid)
+                val result = SubscriptionClient.importFiles(files, gid)
                 if (result.reported && activity is MainActivity) return@runOnDefaultDispatcher
                 result.refused ?: activity.getString(R.string.grp_imported_count, result.count)
             } catch (e: Exception) {
@@ -249,31 +279,89 @@ object SubscribeFlows {
 
     private class ImportFileException(message: String) : Exception(message)
 
-    private fun displayName(uri: Uri): String {
-        val name = runCatching {
-            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+
+    /** QFileInfo::completeBaseName: the file name without its directory and last extension ("a.b.ovpn" → "a.b"). */
+    fun fileBaseName(path: String): String = path.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.')
+
+    /** The documents of [uri] into [payloads], or why not into [problems]. */
+    private fun readPayloads(context: Context, uri: Uri, payloads: MutableList<ImportFile>, problems: MutableList<String>) {
+        val displayName = queryDisplayName(uri) ?: uri.lastPathSegment?.takeIf { uri.scheme == "file" }
+        val name = displayName ?: uri.lastPathSegment ?: uri.toString()
+        try {
+            val bytes = app.contentResolver.openInputStream(uri)!!.use { readCapped(context, it, name) }
+            if (isZip(bytes)) {
+                readZip(context, bytes, name, payloads, problems)
+                return
             }
-        }.getOrNull()
-        return name ?: uri.lastPathSegment ?: uri.toString()
+            val text = decodeImportedText(bytes)?.trim()
+            if (text.isNullOrEmpty()) problems.add(context.getString(R.string.grp_file_not_readable, name))
+            else payloads.add(ImportFile(text, displayName?.let(::fileBaseName).orEmpty()))
+        } catch (e: Exception) {
+            Logs.w(e)
+            problems.add((e as? ImportFileException)?.message ?: context.getString(R.string.grp_file_cannot_open, name))
+        }
     }
 
-    /** The file's text, or null when it is not text (decodeImportedText); throws when it cannot be read. */
-    private fun readText(uri: Uri, name: String): String? {
-        val bytes = app.contentResolver.openInputStream(uri)!!.use { input ->
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(64 * 1024)
-            var total = 0L
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                total += read
-                if (total > MAX_IMPORT_FILE_SIZE) throw ImportFileException(app.getString(R.string.grp_file_too_large, name))
-                out.write(buffer, 0, read)
-            }
-            out.toByteArray()
+    /** At most [limit] bytes of [input]; more throws, naming [name]. */
+    private fun readCapped(context: Context, input: InputStream, name: String, limit: Long = MAX_IMPORT_FILE_SIZE): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > limit) throw ImportFileException(context.getString(R.string.grp_file_too_large, name))
+            out.write(buffer, 0, read)
         }
-        return decodeImportedText(bytes)
+        return out.toByteArray()
+    }
+
+    /** A local file header, or the end record of an empty archive. */
+    private fun isZip(bytes: ByteArray): Boolean = bytes.size >= 4 && bytes[0] == 'P'.code.toByte() &&
+        bytes[1] == 'K'.code.toByte() && (bytes[2].toInt() == 3 && bytes[3].toInt() == 4 || bytes[2].toInt() == 5 && bytes[3].toInt() == 6)
+
+    /** Each entry of the zip [name] as a file of its own, named after the entry; macOS metadata is skipped. */
+    private fun readZip(context: Context, bytes: ByteArray, name: String, payloads: MutableList<ImportFile>, problems: MutableList<String>) {
+        val found = ArrayList<ImportFile>()
+        val unreadable = ArrayList<String>()
+        try {
+            readZipEntries(context, bytes, name, Charsets.UTF_8, found, unreadable)
+        } catch (_: IllegalArgumentException) {
+            // Entry names in a legacy code page (no UTF-8 flag) do not decode as UTF-8; a single-byte charset reads any.
+            found.clear()
+            unreadable.clear()
+            readZipEntries(context, bytes, name, Charsets.ISO_8859_1, found, unreadable)
+        }
+        payloads.addAll(found)
+        problems.addAll(unreadable)
+        if (found.isEmpty() && unreadable.isEmpty()) problems.add(context.getString(R.string.grp_file_not_readable, name))
+    }
+
+    private fun readZipEntries(
+        context: Context, bytes: ByteArray, name: String, charset: Charset,
+        found: MutableList<ImportFile>, unreadable: MutableList<String>,
+    ) {
+        // The cap covers the inflated total, so a zip bomb stops at it.
+        var total = 0L
+        ZipInputStream(ByteArrayInputStream(bytes), charset).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val path = entry.name
+                val base = path.substringAfterLast('/').substringAfterLast('\\')
+                if (entry.isDirectory || base.isEmpty() || base.startsWith("._") || path.startsWith("__MACOSX/")) continue
+                val data = readCapped(context, zip, name, MAX_IMPORT_FILE_SIZE - total)
+                total += data.size
+                val text = decodeImportedText(data)?.trim()
+                if (text.isNullOrEmpty()) unreadable.add(context.getString(R.string.grp_file_not_readable, "$name/$path"))
+                else found.add(ImportFile(text, fileBaseName(path)))
+            }
+        }
     }
 
     /** A BOM names the encoding (and is dropped); otherwise text with NULs or many control bytes is not a config. */
