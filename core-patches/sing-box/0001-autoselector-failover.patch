@@ -1,4 +1,4 @@
-From 24b57bf01955648818c12a780183f7f62927a058 Mon Sep 17 00:00:00 2001
+From df6b1e9e7704939ba4cbe2767896bce1149800fc Mon Sep 17 00:00:00 2001
 From: FolkiDevv <FolkiDevv@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 19:33:23 +0300
 Subject: [PATCH] autoselector: fail over only to a member that answered after
@@ -16,14 +16,14 @@ failed it neither qualify nor rank above the others, and the selected member
 keeps its place if it answers. When every member of the active tier fails, the
 group moves straight to the next tier.
 ---
- protocol/group/autoselector.go               | 106 ++++++++++++-
- protocol/group/autoselector_failover_test.go | 149 +++++++++++++++++++
- protocol/group/autoselector_health.go        |  29 +++-
- 3 files changed, 277 insertions(+), 7 deletions(-)
+ protocol/group/autoselector.go               | 108 ++++++++-
+ protocol/group/autoselector_failover_test.go | 227 +++++++++++++++++++
+ protocol/group/autoselector_health.go        |  38 +++-
+ 3 files changed, 362 insertions(+), 11 deletions(-)
  create mode 100644 protocol/group/autoselector_failover_test.go
 
 diff --git a/protocol/group/autoselector.go b/protocol/group/autoselector.go
-index d64fdbcd..144b3377 100644
+index d64fdbcd..1c614512 100644
 --- a/protocol/group/autoselector.go
 +++ b/protocol/group/autoselector.go
 @@ -270,6 +270,12 @@ type AutoSelector struct {
@@ -52,7 +52,7 @@ index d64fdbcd..144b3377 100644
  				health.put(value, now)
  			} else {
  				health.lastOK = now
-+				health.probeOK = now
++				health.noteProbeOK(now)
  			}
  			health.lastDialErr = ""
  			health.clearCooldown()
@@ -165,10 +165,11 @@ index d64fdbcd..144b3377 100644
  	since = rollbackSince(now, since)
  	rolledSamples := 0
  	rolledCooldowns := 0
-@@ -1600,6 +1683,10 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
+@@ -1600,6 +1683,11 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
  		if s.passive {
  			node.suspect = health.passive.suspect(now)
  		}
++		node.lastFailed = health.lastFailure.After(health.probeOK)
 +		if !s.failoverSince.IsZero() {
 +			node.confirmed = health.confirmedSince(s.failoverSince)
 +			node.refuted = health.refutedSince(s.failoverSince)
@@ -176,7 +177,18 @@ index d64fdbcd..144b3377 100644
  		if byPriority {
  			node.priority = s.priority[tag]
  			// The fail-back gate is for moving to a member; one already carrying traffic keeps its place.
-@@ -1641,7 +1728,7 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
+@@ -1622,7 +1710,9 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
+ 
+ 	eligible := make([]*rankedNode, 0, len(ordered))
+ 	for _, node := range ordered {
+-		if s.qualifies(node) {
++		// While a failover check runs, only a member that answered it may take the selection, so members not yet
++		// checked must not take the qualified places either.
++		if s.qualifies(node) && (s.failoverSince.IsZero() || node.confirmed) {
+ 			eligible = append(eligible, node)
+ 		}
+ 	}
+@@ -1641,7 +1731,7 @@ func (s *AutoSelector) evaluateLocked(now time.Time) {
  }
  
  func (s *AutoSelector) qualifies(node *rankedNode) bool {
@@ -185,37 +197,56 @@ index d64fdbcd..144b3377 100644
  		return false
  	}
  	return node.stats.FailRatio() <= s.failTolerance
-@@ -1698,6 +1785,19 @@ func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []
+@@ -1653,7 +1743,7 @@ func (s *AutoSelector) failing(byTag map[string]*rankedNode, detour adapter.Outb
+ 		return false
+ 	}
+ 	node, loaded := byTag[detour.Tag()]
+-	return !loaded || node.tier != tierHealthy || node.suspect || node.stats.FailRatio() > s.failTolerance
++	return !loaded || node.tier != tierHealthy || node.suspect || node.refuted || node.stats.FailRatio() > s.failTolerance
+ }
+ 
+ // refreshActiveSetLocked runs after the selection is settled: under the priority strategy every member above the
+@@ -1698,6 +1788,10 @@ func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []
  		}
  	}
  	current := s.selectedFor(network)
-+	if !s.failoverSince.IsZero() && len(candidates) > 0 {
-+		// A failover check is running: move only to a member that answered it, and stay put until one has.
-+		confirmed := make([]*rankedNode, 0, len(candidates))
-+		for _, node := range candidates {
-+			if node.confirmed {
-+				confirmed = append(confirmed, node)
-+			}
-+		}
-+		if len(confirmed) == 0 {
-+			return
-+		}
-+		candidates = confirmed
++	if !s.failoverSince.IsZero() && len(candidates) == 0 {
++		// A failover check is running and no member answered it yet: stay put. Its end falls back if none does.
++		return
 +	}
  
  	if len(candidates) == 0 {
  		// Nothing qualified for this network. Keep whatever we have if it still
+@@ -1737,7 +1831,7 @@ func (s *AutoSelector) updateNetworkSelectionLocked(network string, qualified []
+ 	// qualifies is only slower, so its open connections finish where they are.
+ 	if current != nil {
+ 		if node, loaded := byTag[current.Tag()]; loaded && s.qualifies(node) {
+-			if node.latency <= candidates[0].latency+s.tolerance {
++			if node.latency <= candidates[0].latency+s.tolerance || candidates[0].lastFailed {
+ 				return
+ 			}
+ 			s.setSelectedLocked(s.outbounds[candidates[0].tag], network, "faster member", now, false)
+@@ -1771,7 +1865,7 @@ func (s *AutoSelector) updatePrioritySelectionLocked(network string, candidates
+ 			best = node
+ 		}
+ 	}
+-	if best == nil || incumbent.latency <= best.latency+s.tolerance {
++	if best == nil || incumbent.latency <= best.latency+s.tolerance || best.lastFailed {
+ 		return
+ 	}
+ 	s.setSelectedLocked(s.outbounds[best.tag], network, "faster member", now, false)
 diff --git a/protocol/group/autoselector_failover_test.go b/protocol/group/autoselector_failover_test.go
 new file mode 100644
-index 00000000..1f256766
+index 00000000..7b2e2cb9
 --- /dev/null
 +++ b/protocol/group/autoselector_failover_test.go
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,227 @@
 +package group
 +
 +import (
 +	"os"
 +	"sync"
++	"syscall"
 +	"testing"
 +	"time"
 +
@@ -360,8 +391,85 @@ index 00000000..1f256766
 +		t.Fatalf("selected = %q after the check, want bs", got)
 +	}
 +}
++
++func TestFailoverInterruptsTheRefutedMember(t *testing.T) {
++	s := failoverSelector(t, [][]string{{"p1", "p2"}}, "p1", "p2", "bs")
++	s.started = true
++	s.interruptExternalConnections = true
++	answering(s, "bs")
++	onP1 := &closeFlag{}
++	s.interruptGroup.Add(onP1, true)
++
++	// Two failures in five checks still pass the fail tolerance; failing the check is what moves the group.
++	s.watchSelected(s.outbounds["p1"])
++	if got := selectedTag(s); got != "bs" {
++		t.Fatalf("selected = %q, want bs", got)
++	}
++	if !onP1.closed {
++		t.Fatal("leaving a member that failed the check must interrupt its connections")
++	}
++}
++
++func TestFailoverConfirmedMemberIsNotCrowdedOut(t *testing.T) {
++	s := failoverSelector(t, [][]string{{"p1", "p2", "p3", "slow"}}, "p1", "p2", "p3", "slow")
++	s.expected = 1
++	now := time.Now()
++	s.failoverSince = now
++	s.members["p1"].put(rttFailed, now.Add(time.Second))
++	// p2 and p3 are not checked yet and still rate faster on older samples.
++	s.members["slow"].put(400*time.Millisecond, now.Add(time.Second))
++	s.evaluateLocked(now.Add(2 * time.Second))
++	if got := selectedTag(s); got != "slow" {
++		t.Fatalf("selected = %q, want slow: the only member that answered the check", got)
++	}
++}
++
++func TestFailoverHoldsWhileNothingQualifies(t *testing.T) {
++	s := prioritySelector(t, nil, "p1", "fresh")
++	now := time.Now()
++	s.members["p1"].put(100*time.Millisecond, now.Add(-time.Minute))
++	s.evaluateLocked(now)
++	if got := selectedTag(s); got != "p1" {
++		t.Fatalf("selected = %q, want p1", got)
++	}
++	s.failoverSince = now
++	// A failed dial puts p1 in cooldown while the check runs.
++	s.members["p1"].penalize(now.Add(time.Second), dialBackoff, syscall.ECONNREFUSED)
++	s.evaluateLocked(now.Add(time.Second))
++	if got := selectedTag(s); got != "p1" {
++		t.Fatalf("selected = %q, want p1 held until the check answers: fresh was never checked", got)
++	}
++}
++
++func TestFasterMemberMustHaveAnsweredItsLatestProbe(t *testing.T) {
++	past := time.Now().Add(-time.Minute)
++	s := prioritySelector(t, nil, "steady", "quick")
++	s.strategy = StrategyLatency
++	putAt(s.members["steady"], past, 300*time.Millisecond, 300*time.Millisecond, 300*time.Millisecond)
++	putAt(s.members["quick"], past, 400*time.Millisecond, 400*time.Millisecond, 400*time.Millisecond)
++	s.evaluateLocked(time.Now())
++	if got := selectedTag(s); got != "steady" {
++		t.Fatalf("selected = %q, want steady", got)
++	}
++	// quick's older samples now rate it faster, but its latest probe failed.
++	putAt(s.members["quick"], past.Add(10*time.Second), 20*time.Millisecond, 20*time.Millisecond, 20*time.Millisecond, 20*time.Millisecond, rttFailed)
++	s.evaluateLocked(time.Now())
++	if got := selectedTag(s); got != "steady" {
++		t.Fatalf("selected = %q, want steady: quick's latest probe failed", got)
++	}
++}
++
++func TestProbeOKKeepsTheLatestAnswer(t *testing.T) {
++	now := time.Now()
++	h := newMemberHealth("a", 10, time.Hour)
++	h.put(100*time.Millisecond, now)
++	h.put(100*time.Millisecond, now.Add(-time.Second))
++	if !h.probeOK.Equal(now) {
++		t.Fatalf("probeOK = %v, want %v: an earlier result committed late must not rewind it", h.probeOK, now)
++	}
++}
 diff --git a/protocol/group/autoselector_health.go b/protocol/group/autoselector_health.go
-index 6b274d68..2c7826db 100644
+index 6b274d68..dcf08d56 100644
 --- a/protocol/group/autoselector_health.go
 +++ b/protocol/group/autoselector_health.go
 @@ -71,7 +71,10 @@ type memberHealth struct {
@@ -376,14 +484,21 @@ index 6b274d68..2c7826db 100644
  	lastProbe time.Time
  	networkAt time.Time
  	probes    int
-@@ -114,9 +117,20 @@ func (h *memberHealth) put(value time.Duration, at time.Time) {
+@@ -114,9 +117,27 @@ func (h *memberHealth) put(value time.Duration, at time.Time) {
  	case rttUntested:
  	default:
  		h.lastOK = at
-+		h.probeOK = at
++		h.noteProbeOK(at)
  	}
  }
  
++// noteProbeOK keeps the latest answer: a slow round commits its earlier results after a faster check.
++func (h *memberHealth) noteProbeOK(at time.Time) {
++	if at.After(h.probeOK) {
++		h.probeOK = at
++	}
++}
++
 +// confirmedSince reports a probe answering after since, with no failure after it.
 +func (h *memberHealth) confirmedSince(since time.Time) bool {
 +	return h.probeOK.After(since) && !h.probeOK.Before(h.lastFailure)
@@ -397,17 +512,19 @@ index 6b274d68..2c7826db 100644
  func (h *memberHealth) noteFailure(at time.Time) {
  	if at.After(h.lastFailure) {
  		h.lastFailure = at
-@@ -304,6 +318,9 @@ type rankedNode struct {
+@@ -304,6 +325,11 @@ type rankedNode struct {
  	suspect bool
  	// Healthy, but its latency is over max_rtt.
  	slow bool
++	// Its latest probe or dial failed: it does not take the selection as a faster member.
++	lastFailed bool
 +	// Set only during a failover check: the member answered since it began, or failed since.
 +	confirmed bool
 +	refuted   bool
  }
  
  func (n *rankedNode) state() string {
-@@ -339,15 +356,19 @@ func stableByPrior(nodes []*rankedNode, prior map[string]int) {
+@@ -339,15 +365,19 @@ func stableByPrior(nodes []*rankedNode, prior map[string]int) {
  	})
  }
  
