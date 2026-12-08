@@ -7,6 +7,7 @@ import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.config.ClashModeOverlay
 import io.nekohasekai.sagernet.outbound.config.Tags
 import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
+import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
 import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import io.throneproj.mobile.Instance
 
@@ -51,10 +52,14 @@ object AutoRegime {
 
     /**
      * The clash mode the stored state asks for: the whitelist rules while «Авто» found whitelists in the physical
-     * network the device is in now (TrafficModes.routingNow's rule for the network: a result of another network does
-     * not count), the routing profile's own otherwise.
+     * network the device is in now (a result of another network does not count), the routing profile's own otherwise.
+     * The network is the watcher's own (the one its results are accepted for): DefaultNetworkListener, which
+     * RegimeStore.currentNetwork follows, may report a change tens of seconds after the check of the new network ended.
      */
-    fun wanted(): String = wanted(TrafficModes.mode(), RegimeStore.whitelistsDetected())
+    fun wanted(): String {
+        val network = NetworkRegimeWatcher.physicalNetwork() ?: RegimeStore.currentNetwork()
+        return wanted(TrafficModes.mode(), RegimeStore.read()?.whitelistsIn(network) == true)
+    }
 
     fun wanted(mode: TrafficMode, whitelistsDetected: Boolean): String =
         if (mode == TrafficMode.AUTO && whitelistsDetected) WHITELIST else DEFAULT

@@ -182,7 +182,11 @@ object NetworkRegimeWatcher {
         }
         // A choice the UI process applied while this first core connected was asked for before anyone listened.
         verifyLater(started, "VPN connected")
+        started.scope.launch(Dispatchers.IO) { AutoRegime.sync("VPN connected") }
     }
+
+    /** The physical network the running watcher sees (its results are accepted for it), null while the VPN is off or none. */
+    fun physicalNetwork(): Long? = session?.network?.networkHandle
 
     /**
      * SimpleHooks: the service stopped for good (not a restart in place); no more checks until the next start. With
@@ -456,7 +460,11 @@ object NetworkRegimeWatcher {
         val (verdict, change) = TrafficModeApplier.applyRegime(app, RegimeRecord(null, ticket.network)) { _, _ ->
             if (gate.isLatest(ticket)) ProbeGate.Verdict.ACCEPTED else ProbeGate.Verdict.SUPERSEDED
         }
-        if (verdict == ProbeGate.Verdict.ACCEPTED) AutoRegime.sync("network ${ticket.network} not checked yet")
+        if (verdict == ProbeGate.Verdict.ACCEPTED) {
+            AutoRegime.sync("network ${ticket.network} not checked yet")
+            // The mode card follows the rules even when this network's check ends without a result.
+            WhitelistZoneState.changed(app, ticket.network, fromWatcher = true)
+        }
         if (verdict == ProbeGate.Verdict.ACCEPTED && stored != null) {
             Logs.i(
                 "simple regime: physical network ${ticket.network}, the result of network ${stored?.network ?: "-"} " +
