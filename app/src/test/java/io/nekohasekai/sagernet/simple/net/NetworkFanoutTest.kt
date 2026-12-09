@@ -162,7 +162,8 @@ class NetworkFanoutTest {
         returnsPromptly(name = "main") { runBlocking { fanout.start("late", late.listener).await() } }
         assertEquals(listOf<Int?>(2), late.seen.toList())
         val threads = recorder.threads + late.threads
-        assertTrue(threads.toString(), threads.isNotEmpty() && threads.all { it == "fanout-worker" })
+        // With assertions on, kotlinx.coroutines appends " @coroutine#N" to the thread name.
+        assertTrue(threads.toString(), threads.isNotEmpty() && threads.all { it.startsWith("fanout-worker") })
     }
 
     @Test
