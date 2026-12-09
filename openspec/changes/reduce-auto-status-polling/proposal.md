@@ -78,7 +78,7 @@
 
 ## Impact
 - **Код:** `bg/autoselector/AutoSelectorRuntime.kt` (`startMonitor`), `simple/regime/NetworkRegimeWatcher.kt`
-  (`onSelectorPoll`).
+  (`onSelectorPoll`), `bg/BaseService.kt` (`registerCallback` будит монитор при регистрации колбэка переднего плана или экрана статуса).
 - **Upstream:** `AutoSelectorRuntime` — файл upstream без точки правки для этого места: новая точка правки или патч,
   предлагаемый upstream (изменение полезно и там).
 - **Ядро throne, сборка, инструменты:** не затрагиваются.
