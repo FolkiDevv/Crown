@@ -40,9 +40,10 @@ import kotlinx.coroutines.withContext
 
 /**
  * Finds out whether the physical network has whitelists while the VPN is on (design.md D6, traffic-modes "Моменты
- * проверки белых списков"). Lives in `:bg`: SimpleHooks starts it with the service and stops it with the service, so
- * with the VPN off nothing is checked. A check runs when the VPN connects, when the physical network changes, when the
- * user chooses «Авто» ([requestCheck]), every 15 minutes in a mobile network, and in a mobile network with the screen on
+ * проверки белых списков"). Lives in `:bg`: SimpleHooks starts it when the service starts to connect and stops it
+ * with the service, so with the VPN off nothing is checked. A check runs as soon as the VPN starts to connect,
+ * when the physical network changes, when the user chooses «Авто» ([requestCheck]), every 15 minutes in a mobile
+ * network, and in a mobile network with the screen on
  * as soon as the running «Авто» hints at whitelists, and with the screen on in any network as soon as it hints that
  * whitelists found there ended ([SelectorHint], [onSelectorPoll]). Checks run in «Авто», and in any mode
  * while a configuration for whitelists is in effect (the mode «Белые списки», a server for whitelists chosen by hand:
@@ -148,6 +149,10 @@ object NetworkRegimeWatcher {
         /** Whether a physical network was reported in this run yet: the first one is the check of the connection. */
         var sawNetwork = false
 
+        /** The service reported Connected in this run ([serviceStarted]); before it no warning is shown ([updateWarning]). */
+        @Volatile
+        var connected = false
+
         /** A result changed the routing while the service was not connected: waits for Connected, then reloads. */
         var pendingReload: Job? = null
 
@@ -222,12 +227,16 @@ object NetworkRegimeWatcher {
         val stored: RegimeRecord?,
     )
 
-    /** SimpleHooks: a core is about to report Connected; the first one of a connection starts the watcher. */
-    fun serviceStarted() = synchronized(lock) {
+    /**
+     * SimpleHooks: the service reports Connecting. The first start of a connection starts the watcher, so the network is
+     * checked while the core is built: a verdict stored before the core starts is the clash mode it starts with
+     * (AutoRegime). A restart in place finds it running.
+     */
+    fun serviceConnecting() = synchronized(lock) {
         if (session != null) return@synchronized
         val started = Session(CoroutineScope(SupervisorJob() + Dispatchers.Default))
         session = started
-        Logs.i("simple regime: watcher started with the VPN")
+        Logs.i("simple regime: watcher started with the VPN connecting")
         started.receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
                 ACTION_WARNING_OFF -> onWarningOff(started)
@@ -266,9 +275,28 @@ object NetworkRegimeWatcher {
                 }
             }
         }
+    }
+
+    /**
+     * SimpleHooks: a core is about to report Connected; the first one of a connection does what needs it connected.
+     * A watcher that did not start with the connect ([serviceConnecting] failed) starts now.
+     */
+    fun serviceStarted() {
+        val owner = synchronized(lock) {
+            if (session == null) serviceConnecting()
+            val owner = session ?: return
+            if (owner.connected) return
+            owner.connected = true
+            owner
+        }
+        Logs.i("simple regime: the VPN connected")
         // A choice the UI process applied while this first core connected was asked for before anyone listened.
-        verifyLater(started, "VPN connected")
-        started.scope.launch(Dispatchers.IO) { AutoRegime.sync("VPN connected") }
+        verifyLater(owner, "VPN connected")
+        owner.scope.launch(Dispatchers.IO) {
+            AutoRegime.sync("VPN connected")
+            // A check that ended before Connected kept its warning back ([updateWarning]).
+            currentNetwork(owner)?.let { updateWarning(owner, it) }
+        }
     }
 
     /** The physical network the running watcher sees (its results are accepted for it), null while the VPN is off or none. */
@@ -304,8 +332,8 @@ object NetworkRegimeWatcher {
 
     /**
      * SimpleHooks: the service stopped for good (not a restart in place); no more checks until the next start. With
-     * the VPN off the device may change networks unnoticed: the next core takes the stored result only if it is still
-     * that network (AutoRegime.wanted), so «Авто» needs nothing put back here.
+     * the VPN off the device may change networks unnoticed: the next connection holds the stored result only until its
+     * network has a result, at most [RegimeHold.MAX_MS] ([hold]), so «Авто» needs nothing put back here.
      */
     fun serviceStopped() {
         stopWatching()
@@ -393,7 +421,7 @@ object NetworkRegimeWatcher {
             return@synchronized
         }
         val first = !owner.sawNetwork
-        val reason = if (first) "VPN connected" else "network changed"
+        val reason = if (!first) "network changed" else if (owner.connected) "VPN connected" else "VPN connecting"
         owner.sawNetwork = true
         // For the home screen's count of working servers: only health from after this moment is about this network.
         val handle = network.networkHandle
@@ -401,7 +429,11 @@ object NetworkRegimeWatcher {
         owner.scope.launch(Dispatchers.IO) {
             runCatching { RegimeStore.writeNetworkSince(handle, seenAt) }.onFailure { Logs.w(it) }
         }
-        when (if (first) Hold.NONE else hold(owner, handle)) {
+        // The first network of a connection holds too: the result stored before it (usually the clash mode the core's
+        // cache starts with) stays while the core is built, so a check that ends after the core started does not
+        // switch it to the smart rules and back. No change came before it that could flap back: its verdict, checked or
+        // remembered, applies at once, without the settle time.
+        when (hold(owner, handle, settleMs = if (first) 0L else RegimeHold.SETTLE_MS)) {
             // A network that comes back keeps its handle, but its check starts over: what was found in it before is gone.
             Hold.NONE -> owner.lastResult = null
             // Kept: it is of the network whose result is in force, and counts again if that one comes back.
@@ -412,11 +444,12 @@ object NetworkRegimeWatcher {
     }
 
     /**
-     * Under [lock], a network change to [handle] (not the first network of the run): the stored result stays in force
-     * until [handle] has held [RegimeHold.SETTLE_MS] and has a result of its own, at most [RegimeHold.MAX_MS]
-     * ([RegimeHold]). A network that comes back while its result is still in force changes nothing.
+     * Under [lock], a network change to [handle] (also the first network of the run): the stored result stays in force
+     * until [handle] has held [settleMs] ([RegimeHold.SETTLE_MS], 0 for the first network of a connection) and has a
+     * result of its own, at most [RegimeHold.MAX_MS] ([RegimeHold]). A network that comes back while its result is still
+     * in force changes nothing.
      */
-    private fun hold(owner: Session, handle: Long): Hold {
+    private fun hold(owner: Session, handle: Long, settleMs: Long): Hold {
         val stored = try {
             RegimeStore.read()?.network
         } catch (e: Exception) {
@@ -458,17 +491,18 @@ object NetworkRegimeWatcher {
                 }
                 Logs.i(
                     "simple regime: physical network $handle, the result of network $stored stays in force until " +
-                        "$handle holds ${RegimeHold.SETTLE_MS} ms and has its own result, at most ${RegimeHold.MAX_MS} ms"
+                        "$handle holds $settleMs ms and has its own result, at most ${RegimeHold.MAX_MS} ms"
                 )
             }
 
             RegimeHold.Arrival.CONTINUE ->
                 Logs.i("simple regime: physical network $handle, the result of network $held still in force")
         }
-        owner.heldArrivedMs = SystemClock.elapsedRealtime()
+        // [awaitSettled] counts [RegimeHold.SETTLE_MS] from it: a shorter [settleMs] moves it back.
+        owner.heldArrivedMs = SystemClock.elapsedRealtime() - (RegimeHold.SETTLE_MS - settleMs)
         owner.settle?.cancel()
         owner.settle = owner.scope.launch {
-            delay(RegimeHold.SETTLE_MS)
+            delay(settleMs)
             onSettled(owner, handle)
         }
         return Hold.HOLDING
@@ -898,7 +932,8 @@ object NetworkRegimeWatcher {
             null
         }
         synchronized(lock) {
-            if (session !== owner || owner.network?.networkHandle != network) return
+            // Before Connected nothing warns (also a start that fails); [serviceStarted] looks again then.
+            if (session !== owner || owner.network?.networkHandle != network || !owner.connected) return
             if (use == null) return stopWarning(owner)
             if (owner.warning?.isActive == true) return
             Logs.i("simple wl zone: configuration for whitelists (${use.name.lowercase()}) in network $network without whitelists")

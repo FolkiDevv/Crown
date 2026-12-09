@@ -1,7 +1,7 @@
 package io.nekohasekai.sagernet.simple.modes
 
 import io.nekohasekai.sagernet.R
-import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.bg.CoreRuntime
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.config.ClashModeOverlay
@@ -70,9 +70,13 @@ object AutoRegime {
 
     private val lock = Any()
 
-    /** `:bg`: the running core, if there is one, takes the clash mode [wanted] asks for now. */
+    /**
+     * `:bg`: the running core, if there is one, takes the clash mode [wanted] asks for now. Only a started one: a core
+     * still being built (the network check runs while the service connects) reads the stored state in
+     * SimpleHooks.onCoreStarted, which comes right after it is attached as running.
+     */
     fun sync(reason: String) {
-        val box = DataStore.baseService?.data?.proxy?.boxOrNull ?: return
+        val box = CoreRuntime.running?.instance ?: return
         try {
             applyTo(box, reason)
         } catch (e: Exception) {
