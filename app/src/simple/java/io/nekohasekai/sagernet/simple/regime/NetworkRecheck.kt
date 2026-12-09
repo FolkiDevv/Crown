@@ -36,14 +36,27 @@ object NetworkRecheck {
         else -> null
     }
 
+    /** A check on these signals at most this often in one network: the network decides when they come. */
+    const val TRIGGER_MIN_INTERVAL_MS = 60_000L
+
     /**
-     * Whether [trigger] starts a check of the current network now. Leaving a portal always does: a result found behind
-     * the portal is not the network's. VALIDATED comes a second or two after every ordinary network appears, while its
+     * Whether [trigger] starts a check of the current network now. Leaving a portal does: a result found behind the
+     * portal is not the network's. VALIDATED comes a second or two after every ordinary network appears, while its
      * own check runs: it starts one only when no check runs and the last one ended without a verdict ([awaitingVerdict]),
-     * so a working network is not checked twice and a running check is never cut short.
+     * so a working network is not checked twice and a running check is never cut short. Either waits
+     * [TRIGGER_MIN_INTERVAL_MS] after the last check these signals started in this network ([sinceLastTriggerMs], null
+     * when none), so a network that flips them cannot loop checks.
      */
-    fun startsCheck(trigger: Trigger, checkRunning: Boolean, awaitingVerdict: Boolean): Boolean = when (trigger) {
-        Trigger.PORTAL_LEFT -> true
-        Trigger.VALIDATED -> !checkRunning && awaitingVerdict
+    fun startsCheck(
+        trigger: Trigger,
+        checkRunning: Boolean,
+        awaitingVerdict: Boolean,
+        sinceLastTriggerMs: Long?,
+    ): Boolean {
+        if (sinceLastTriggerMs != null && sinceLastTriggerMs < TRIGGER_MIN_INTERVAL_MS) return false
+        return when (trigger) {
+            Trigger.PORTAL_LEFT -> true
+            Trigger.VALIDATED -> !checkRunning && awaitingVerdict
+        }
     }
 }

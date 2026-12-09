@@ -116,6 +116,9 @@ object NetworkRegimeWatcher {
          */
         var retries = 0
 
+        /** SystemClock.elapsedRealtime of the last check [onRecheck] started in this network, null before one. */
+        var lastTriggerMs: Long? = null
+
         /**
          * SystemClock.elapsedRealtime at the start of the last check, null before the first one. A retry does not move
          * it: retries must not hold back a [SelectorHint] check.
@@ -279,6 +282,7 @@ object NetworkRegimeWatcher {
         owner.network = network
         owner.hintsInRow = 0
         owner.retries = 0
+        owner.lastTriggerMs = null
         cancelRetry(owner)
         // The warning was about the network before; the new one's check brings it back if it is found without whitelists.
         stopWarning(owner)
@@ -305,7 +309,10 @@ object NetworkRegimeWatcher {
     private fun onRecheck(owner: Session, network: Network, trigger: NetworkRecheck.Trigger) = synchronized(lock) {
         if (session !== owner || owner.network != network) return@synchronized
         val running = owner.check?.isActive == true
-        if (!NetworkRecheck.startsCheck(trigger, running, awaitingVerdict = owner.retries > 0)) return@synchronized
+        val now = SystemClock.elapsedRealtime()
+        val since = owner.lastTriggerMs?.let { now - it }
+        if (!NetworkRecheck.startsCheck(trigger, running, awaitingVerdict = owner.retries > 0, since)) return@synchronized
+        owner.lastTriggerMs = now
         start(owner, network, trigger.text)
     }
 

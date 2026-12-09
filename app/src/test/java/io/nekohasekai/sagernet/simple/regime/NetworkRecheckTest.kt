@@ -53,19 +53,30 @@ class NetworkRecheckTest {
     /** An ordinary network: VALIDATED comes while its own check runs, or after it found a verdict. */
     @Test
     fun validatedDoesNotDoubleTheCheckOfAWorkingNetwork() {
-        assertFalse(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = true, awaitingVerdict = false))
-        assertFalse(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = false, awaitingVerdict = false))
-        assertFalse(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = true, awaitingVerdict = true))
+        assertFalse(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = true, awaitingVerdict = false, sinceLastTriggerMs = null))
+        assertFalse(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = false, awaitingVerdict = false, sinceLastTriggerMs = null))
+        assertFalse(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = true, awaitingVerdict = true, sinceLastTriggerMs = null))
     }
 
     @Test
     fun validatedChecksANetworkWithoutVerdict() {
-        assertTrue(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = false, awaitingVerdict = true))
+        assertTrue(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = false, awaitingVerdict = true, sinceLastTriggerMs = null))
     }
 
     @Test
     fun leavingPortalAlwaysChecks() {
-        assertTrue(NetworkRecheck.startsCheck(Trigger.PORTAL_LEFT, checkRunning = true, awaitingVerdict = false))
-        assertTrue(NetworkRecheck.startsCheck(Trigger.PORTAL_LEFT, checkRunning = false, awaitingVerdict = false))
+        assertTrue(NetworkRecheck.startsCheck(Trigger.PORTAL_LEFT, checkRunning = true, awaitingVerdict = false, sinceLastTriggerMs = null))
+        assertTrue(NetworkRecheck.startsCheck(Trigger.PORTAL_LEFT, checkRunning = false, awaitingVerdict = false, sinceLastTriggerMs = null))
+    }
+
+    /** A network that flips the signals gets at most one check on them a minute. */
+    @Test
+    fun signalsWaitAfterTheLastCheckTheyStarted() {
+        val soon = NetworkRecheck.TRIGGER_MIN_INTERVAL_MS - 1
+        assertFalse(NetworkRecheck.startsCheck(Trigger.PORTAL_LEFT, checkRunning = false, awaitingVerdict = true, sinceLastTriggerMs = soon))
+        assertFalse(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = false, awaitingVerdict = true, sinceLastTriggerMs = soon))
+        val later = NetworkRecheck.TRIGGER_MIN_INTERVAL_MS
+        assertTrue(NetworkRecheck.startsCheck(Trigger.PORTAL_LEFT, checkRunning = false, awaitingVerdict = false, sinceLastTriggerMs = later))
+        assertTrue(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = false, awaitingVerdict = true, sinceLastTriggerMs = later))
     }
 }
