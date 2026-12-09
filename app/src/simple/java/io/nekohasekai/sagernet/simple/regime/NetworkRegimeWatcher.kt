@@ -424,8 +424,12 @@ object NetworkRegimeWatcher {
             return Hold.NONE
         }
         val held = owner.held
-        // A result of the network before was stored meanwhile (it raced this change): that one is in force now.
-        if (held != null && stored != held) endHold(owner)
+        // A result of the network before was stored meanwhile (it raced this change): that one is in force now, and a
+        // finding of any other network is not in force any more.
+        if (held != null && stored != held) {
+            endHold(owner)
+            if (owner.lastResult?.network != stored) owner.lastResult = null
+        }
         val known = owner.lastResult?.takeIf { it.network == handle }?.regime
         when (RegimeHold.arrival(handle, held, stored, known)) {
             RegimeHold.Arrival.NONE -> return Hold.NONE
@@ -493,6 +497,8 @@ object NetworkRegimeWatcher {
      */
     private fun afterStored(owner: Session, handle: Long): Boolean {
         if (session !== owner) return false
+        // The result in force is [handle]'s now: a finding of another network does not count any more.
+        if (owner.lastResult?.network != handle) owner.lastResult = null
         val now = owner.network ?: return false
         if (now.networkHandle == handle) {
             commitHold(owner, handle)
@@ -524,9 +530,9 @@ object NetworkRegimeWatcher {
                 if (still && RegimeStore.read()?.network != handle) ProbeGate.Verdict.ACCEPTED else ProbeGate.Verdict.SUPERSEDED
             }
             if (verdict != ProbeGate.Verdict.ACCEPTED) return@withContext
-            synchronized(lock) {
-                afterStored(owner, handle)
+            val current = synchronized(lock) {
                 forgetPollFacts(owner)
+                afterStored(owner, handle)
             }
             val age = (System.currentTimeMillis() - recent.atMs) / 1000
             AutoRegime.sync("network $handle: its result ${recent.regime.key} from $age s ago")
@@ -535,8 +541,11 @@ object NetworkRegimeWatcher {
                     "its check confirms it (service change: ${change.name.lowercase()})"
             )
             owner.applied = recent.regime.key
-            WhitelistZoneState.changed(app, handle, fromWatcher = true)
-            updateWarning(owner, handle)
+            // A network change meanwhile told the home screen about the network now; this must not come after it.
+            if (current) {
+                WhitelistZoneState.changed(app, handle, fromWatcher = true)
+                updateWarning(owner, handle)
+            }
             oweReload(owner, change)
         }
     }
