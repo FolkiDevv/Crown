@@ -107,7 +107,22 @@ object NetworkRegimeWatcher {
         var network: Network? = null
         var check: Job? = null
 
-        /** SystemClock.elapsedRealtime at the start of the last check, null before the first one. */
+        /** A retry of a check without a verdict ([retryLater]); null while none waits. Any new check cancels it. */
+        var retry: Job? = null
+
+        /**
+         * Retries in a row in this network: a new network, or a check with a verdict, starts the count again, so above
+         * zero the last check of this network ended without a verdict.
+         */
+        var retries = 0
+
+        /** SystemClock.elapsedRealtime of the last check [onRecheck] started in this network, null before one. */
+        var lastTriggerMs: Long? = null
+
+        /**
+         * SystemClock.elapsedRealtime at the start of the last check, null before the first one. A retry does not move
+         * it: retries must not hold back a [SelectorHint] check.
+         */
         var lastCheckMs: Long? = null
 
         /**
@@ -153,7 +168,10 @@ object NetworkRegimeWatcher {
                 else -> onCheckRequested(started)
             }
         }.also { register(it) }
-        val monitor = PhysicalNetworkMonitor { onNetwork(started, it) }
+        val monitor = PhysicalNetworkMonitor(
+            onChange = { onNetwork(started, it) },
+            onRecheck = { network, why -> onRecheck(started, network, why) },
+        )
         if (monitor.start()) {
             started.monitor = monitor
         } else {
@@ -263,6 +281,9 @@ object NetworkRegimeWatcher {
         if (network == previous) return@synchronized
         owner.network = network
         owner.hintsInRow = 0
+        owner.retries = 0
+        owner.lastTriggerMs = null
+        cancelRetry(owner)
         // The warning was about the network before; the new one's check brings it back if it is found without whitelists.
         stopWarning(owner)
         WhitelistZoneState.changed(app, network?.networkHandle, fromWatcher = true)
@@ -282,6 +303,17 @@ object NetworkRegimeWatcher {
             runCatching { RegimeStore.writeNetworkSince(handle, seenAt) }.onFailure { Logs.w(it) }
         }
         start(owner, network, reason)
+    }
+
+    /** The monitor's thread: the current network left a captive portal or became validated ([NetworkRecheck]). */
+    private fun onRecheck(owner: Session, network: Network, trigger: NetworkRecheck.Trigger) = synchronized(lock) {
+        if (session !== owner || owner.network != network) return@synchronized
+        val running = owner.check?.isActive == true
+        val now = SystemClock.elapsedRealtime()
+        val since = owner.lastTriggerMs?.let { now - it }
+        if (!NetworkRecheck.startsCheck(trigger, running, awaitingVerdict = owner.retries > 0, since)) return@synchronized
+        owner.lastTriggerMs = now
+        start(owner, network, trigger.text)
     }
 
     private fun onWarningOff(owner: Session) = synchronized(lock) {
@@ -355,7 +387,7 @@ object NetworkRegimeWatcher {
     // ------------------------------------------------------------------------------------------------ checks
 
     /** Under [lock]: cancels the check in flight and starts the next one on [network]. */
-    private fun start(owner: Session, network: Network, reason: String) {
+    private fun start(owner: Session, network: Network, reason: String, retry: Boolean = false) {
         var mode: TrafficMode? = null
         val revision = try {
             mode = if (TrafficModes.isModeStored()) TrafficModes.mode() else null
@@ -365,7 +397,8 @@ object NetworkRegimeWatcher {
             -1L
         }
         val ticket = gate.begin(network.networkHandle, revision, mode)
-        owner.lastCheckMs = SystemClock.elapsedRealtime()
+        if (!retry) owner.lastCheckMs = SystemClock.elapsedRealtime()
+        cancelRetry(owner)
         owner.check?.cancel()
         owner.check = owner.scope.launch { run(owner, network, ticket, reason) }
     }
@@ -409,14 +442,15 @@ object NetworkRegimeWatcher {
                 Logs.i("simple regime: $tag (second look): ${result.summary()} in ${result.elapsedMs} ms -> ${result.regime.key}")
                 if (result.inconclusive) {
                     Logs.i("simple regime: $tag: the network went away during the check, the traffic mode stays as it is")
-                    return
+                    return retryLater(owner, network, ticket, "after the network went away")
                 }
             }
             val regime = result.regime
             if (regime == Regime.NO_INTERNET) {
                 Logs.i("simple regime: $tag: no internet, the traffic mode stays as it is")
-                return
+                return retryLater(owner, network, ticket, "after no internet")
             }
+            synchronized(lock) { if (gate.isLatest(ticket)) owner.retries = 0 }
             val (verdict, change) = TrafficModeApplier.applyRegime(app, RegimeRecord(regime, ticket.network)) { m, rev ->
                 gate.verdict(ticket, currentNetwork(owner), m, rev)
             }
@@ -448,6 +482,39 @@ object NetworkRegimeWatcher {
         } catch (e: Exception) {
             Logs.w("simple regime: $tag failed", e)
         }
+    }
+
+    /**
+     * After the latest check of the current [network] ended without a verdict: the same network is checked again after
+     * [NetworkRecheck.retryDelayMs], at most [NetworkRecheck.MAX_RETRIES] times in a row; then only the usual reasons.
+     */
+    private fun retryLater(owner: Session, network: Network, ticket: ProbeGate.Ticket<Long>, after: String) =
+        synchronized(lock) {
+            if (session !== owner || owner.network != network || !gate.isLatest(ticket)) return@synchronized
+            val retry = owner.retries + 1
+            val wait = NetworkRecheck.retryDelayMs(retry) ?: return@synchronized Logs.i(
+                "simple regime: no more retries in network ${ticket.network} ($after), checks wait for the usual reasons"
+            )
+            owner.retries = retry
+            val reason = "retry $retry/${NetworkRecheck.MAX_RETRIES} $after"
+            Logs.i("simple regime: $reason in network ${ticket.network} in $wait ms")
+            cancelRetry(owner)
+            owner.retry = owner.scope.launch {
+                delay(wait)
+                synchronized(lock) {
+                    // Cancelled under the lock by a new check, a network change or the stop: a late wake-up does nothing.
+                    // The retry belongs to the checked network only, never to the one after it.
+                    if (!isActive || session !== owner || currentNetwork(owner) != ticket.network) return@launch
+                    owner.retry = null
+                    start(owner, network, reason, retry = true)
+                }
+            }
+        }
+
+    /** Under [lock]: a retry waiting is not needed any more. */
+    private fun cancelRetry(owner: Session) {
+        owner.retry?.cancel()
+        owner.retry = null
     }
 
     /**
