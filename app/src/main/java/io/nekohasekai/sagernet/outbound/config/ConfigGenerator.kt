@@ -1055,6 +1055,8 @@ class ConfigGenerator @JvmOverloads constructor(
             "dial_retries" to AutoSelector.DIAL_RETRIES,
             "interrupt_exist_connections" to selector.interruptOnSwitch,
         )
+        // Crown (touch point 22): the managed «Авто» gives up on a silent server sooner
+        io.nekohasekai.sagernet.simple.SimpleHooks.probeTimeoutMs(selectorId)?.let { group["timeout"] = "${it}ms" }
         if (warm.isNotEmpty()) group["warm"] = warm
         if (pinnedTag.isNotEmpty()) group["pinned"] = pinnedTag
         if (selector.maxRTTms > 0) group["max_rtt"] = "${selector.maxRTTms}ms"
