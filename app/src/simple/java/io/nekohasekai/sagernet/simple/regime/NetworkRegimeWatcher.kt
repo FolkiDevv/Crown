@@ -332,8 +332,8 @@ object NetworkRegimeWatcher {
 
     /**
      * SimpleHooks: the service stopped for good (not a restart in place); no more checks until the next start. With
-     * the VPN off the device may change networks unnoticed: the next core takes the stored result only if it is still
-     * that network (AutoRegime.wanted), so «Авто» needs nothing put back here.
+     * the VPN off the device may change networks unnoticed: the next connection holds the stored result only until its
+     * network has a result, at most [RegimeHold.MAX_MS] ([hold]), so «Авто» needs nothing put back here.
      */
     fun serviceStopped() {
         stopWatching()
@@ -429,7 +429,10 @@ object NetworkRegimeWatcher {
         owner.scope.launch(Dispatchers.IO) {
             runCatching { RegimeStore.writeNetworkSince(handle, seenAt) }.onFailure { Logs.w(it) }
         }
-        when (if (first) Hold.NONE else hold(owner, handle)) {
+        // The first network of a connection holds too: the result stored before it (usually the clash mode the core's
+        // cache starts with) stays while the core is built, so a check that ends after the core started does not
+        // switch it to the smart rules and back.
+        when (hold(owner, handle)) {
             // A network that comes back keeps its handle, but its check starts over: what was found in it before is gone.
             Hold.NONE -> owner.lastResult = null
             // Kept: it is of the network whose result is in force, and counts again if that one comes back.
@@ -440,7 +443,7 @@ object NetworkRegimeWatcher {
     }
 
     /**
-     * Under [lock], a network change to [handle] (not the first network of the run): the stored result stays in force
+     * Under [lock], a network change to [handle] (also the first network of the run): the stored result stays in force
      * until [handle] has held [RegimeHold.SETTLE_MS] and has a result of its own, at most [RegimeHold.MAX_MS]
      * ([RegimeHold]). A network that comes back while its result is still in force changes nothing.
      */
