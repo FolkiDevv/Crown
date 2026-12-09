@@ -95,7 +95,8 @@ class SagerNet : Application(),
                 AutoSelectorRuntime.install()
                 // Warm the default-network cache so a box's interface monitor gets its interface synchronously.
                 runOnDefaultDispatcher {
-                    DefaultNetworkListener.start(this@SagerNet) {
+                    // Crown (touch point 35): inline, ahead of BaseService's listener that writes the same field.
+                    DefaultNetworkListener.startInline(this@SagerNet) {
                         underlyingNetwork = it
                     }
                 }
@@ -125,7 +126,7 @@ class SagerNet : Application(),
             AppLocale.applyStored()
             UpdateManager.onAppStart(this)
             runOnDefaultDispatcher {
-                DefaultNetworkListener.start(this) {
+                DefaultNetworkListener.startInline(this) {
                     underlyingNetwork = it
                 }
 
@@ -266,6 +267,8 @@ class SagerNet : Application(),
                 .apply { if (reason != null) putExtra(io.nekohasekai.sagernet.simple.telemetry.SessionEndReason.EXTRA, reason) }
         )
 
+        // Crown (touch point 35): written by the network listeners on their own threads, read on others.
+        @Volatile
         var underlyingNetwork: Network? = null
 
         var appVersionNameForDisplay = {

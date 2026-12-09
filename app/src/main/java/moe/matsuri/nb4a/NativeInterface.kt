@@ -29,7 +29,11 @@ import io.throneproj.mobile.PlatformInterface
 import io.throneproj.mobile.StringIterator
 import io.throneproj.mobile.TunOptions
 import io.throneproj.mobile.WIFIState
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import moe.matsuri.nb4a.net.LocalResolverImpl
 import java.net.Inet6Address
 import java.net.InetSocketAddress
@@ -39,6 +43,10 @@ import java.util.Collections
 import java.util.WeakHashMap
 import io.throneproj.mobile.NetworkInterface as CoreNetworkInterface
 import io.throneproj.mobile.Notification as CoreNotification
+
+// Crown (#131): the box waits this long for its first default interface; a box listener's LinkProperties retry step.
+private const val START_MONITOR_WAIT_MS = 3_000L
+private const val RETRY_DELAY_MS = 100L
 
 class NativeInterface : PlatformInterface {
 
@@ -93,19 +101,27 @@ class NativeInterface : PlatformInterface {
         return PackageCache.snapshot().packagesOf(uid)
     }
 
-    // Registered synchronously so DefaultInterface() is populated before the box's first dial.
+    // Registered synchronously so DefaultInterface() is populated before the box's first dial. Crown (#131): the wait
+    // covers this box's own first update only, and is bounded: the box starts without it rather than hang.
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
-        runBlocking {
-            DefaultNetworkListener.start(defaultInterfaceMonitorKey(listener)) { network ->
-                checkDefaultInterfaceUpdate(listener, network)
+        val updated = runBlocking {
+            withTimeoutOrNull(START_MONITOR_WAIT_MS) {
+                DefaultNetworkListener.start(defaultInterfaceMonitorKey(listener)) { network ->
+                    checkDefaultInterfaceUpdate(listener, network)
+                }
             }
+        }
+        if (updated == null) {
+            Logs.w(
+                "startDefaultInterfaceMonitor: no default interface after ${START_MONITOR_WAIT_MS}ms, " +
+                    "the box starts without it and gets it when the update finishes"
+            )
         }
     }
 
+    // Crown (#131): does not wait for any listener, its own callback in progress included.
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
-        runBlocking {
-            DefaultNetworkListener.stop(defaultInterfaceMonitorKey(listener))
-        }
+        DefaultNetworkListener.stop(defaultInterfaceMonitorKey(listener))
     }
 
     private class IfaceReportState {
@@ -130,7 +146,9 @@ class NativeInterface : PlatformInterface {
             ifaceReportStates.getOrPut(listener) { IfaceReportState() }
         }
 
-    private fun clearInterface(listener: InterfaceUpdateListener, state: IfaceReportState) {
+    private suspend fun clearInterface(listener: InterfaceUpdateListener, state: IfaceReportState) {
+        // A stopped listener's callback never reports to its closed box (stop does not wait for it).
+        currentCoroutineContext().ensureActive()
         state.name = null
         state.index = Int.MIN_VALUE
         state.network = null
@@ -138,23 +156,24 @@ class NativeInterface : PlatformInterface {
         listener.updateDefaultInterface("", -1, false, false)
     }
 
-    private fun checkDefaultInterfaceUpdate(listener: InterfaceUpdateListener, network: Network?) {
+    private suspend fun checkDefaultInterfaceUpdate(listener: InterfaceUpdateListener, network: Network?) {
         val state = reportState(listener)
         if (network == null) {
             clearInterface(listener, state)
             return
         }
-        // LinkProperties / NetworkInterface may lag behind the callback briefly.
+        // LinkProperties / NetworkInterface may lag behind the callback briefly. Crown (#131): delay, not Thread.sleep, so a
+        // stop cancels the wait.
         repeat(10) {
             val linkProperties = SagerNet.connectivity.getLinkProperties(network)
             if (linkProperties == null) {
-                Thread.sleep(100)
+                delay(RETRY_DELAY_MS)
                 return@repeat
             }
             val interfaceIndex = try {
                 NetworkInterface.getByName(linkProperties.interfaceName).index
             } catch (e: Exception) {
-                Thread.sleep(100)
+                delay(RETRY_DELAY_MS)
                 return@repeat
             }
             val capabilities = SagerNet.connectivity.getNetworkCapabilities(network)
@@ -167,6 +186,7 @@ class NativeInterface : PlatformInterface {
             // Capability-change storms repeat the same interface; skip them without a JNI round trip. A metering change
             // alone (a Wi-Fi marked metered) is still reported so the core re-reads its interfaces, but is no switch.
             if (sameInterface && state.isExpensive == isExpensive) return
+            currentCoroutineContext().ensureActive()
             val changed = !sameInterface && state.reported
             state.reported = true
             state.name = linkProperties.interfaceName
@@ -185,8 +205,11 @@ class NativeInterface : PlatformInterface {
     // switch is applied once per new network to the running VPN instance only.
     private fun onDefaultInterfaceChanged(network: Network) {
         if (!DataStore.networkChangeResetConnections) return
-        if (lastResetNetwork == network) return
-        lastResetNetwork = network
+        // Crown (#131): the boxes' listeners run concurrently now; one of them takes the reset.
+        synchronized(this) {
+            if (lastResetNetwork == network) return
+            lastResetNetwork = network
+        }
         DataStore.baseService?.data?.proxy?.boxOrNull?.resetNetwork()
     }
 
