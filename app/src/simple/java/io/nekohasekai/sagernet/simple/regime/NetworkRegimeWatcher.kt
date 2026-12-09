@@ -133,6 +133,10 @@ object NetworkRegimeWatcher {
          */
         var hintsInRow = 0
 
+        /** Only [onSelectorPoll]: the last tier signal it saw, and when «Авто» last came back to an ordinary server (network, ms). */
+        var lastTier: SelectorHint.TierSeen? = null
+        var returned: Pair<Long, Long>? = null
+
         /** Whether a physical network was reported in this run yet: the first one is the check of the connection. */
         var sawNetwork = false
 
@@ -394,9 +398,15 @@ object NetworkRegimeWatcher {
         if (session !== owner) return
         val network = owner.network ?: return
         val status = AutoSelectorStatus.parse(AutoSelectorRuntime.statusJson(false))
-        val signal = SelectorHint.signal(status) ?: return
-        if (!SagerNet.power.isInteractive) return
+        val signal = SelectorHint.signal(status)
         val handle = network.networkHandle
+        // Seen with the screen off too: the check may wait for the screen, the return must not be missed.
+        if (signal == SelectorHint.Reason.WHITELIST_TIER || signal == SelectorHint.Reason.ORDINARY_TIER) {
+            val seen = SelectorHint.TierSeen(handle, status.selectorId, signal)
+            if (SelectorHint.returned(owner.lastTier, seen)) owner.returned = handle to SystemClock.elapsedRealtime()
+            owner.lastTier = seen
+        }
+        if (signal == null || !SagerNet.power.isInteractive) return
         if (SelectorHint.answered(signal, owner.lastResult?.takeIf { it.network == handle }?.regime)) return
         // A change meanwhile ([forgetPollFacts]) makes what was read here stale: this poll then decides nothing.
         val (epoch, kept) = synchronized(lock) { owner.pollFactsEpoch to owner.pollFacts }
@@ -430,6 +440,7 @@ object NetworkRegimeWatcher {
                     lastCheckMs = owner.lastCheckMs,
                     hintsInRow = owner.hintsInRow,
                     normalDetected = facts.stored?.regime == Regime.NORMAL,
+                    returnedMs = owner.returned?.takeIf { it.first == handle }?.second,
                 )
             ) ?: return
             owner.hintsInRow++

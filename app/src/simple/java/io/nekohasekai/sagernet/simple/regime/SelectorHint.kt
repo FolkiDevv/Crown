@@ -53,6 +53,8 @@ object SelectorHint {
         val hintsInRow: Int,
         /** The stored result says an ordinary network (no whitelists) in this very network. */
         val normalDetected: Boolean = false,
+        /** Monotonic ms of the last [returned] in this network, null when none was seen in this session. */
+        val returnedMs: Long? = null,
     )
 
     /**
@@ -70,6 +72,18 @@ object SelectorHint {
         if (status.selectedPriority == 0) return Reason.ORDINARY_TIER
         return null
     }
+
+    /** A tier signal ([Reason.WHITELIST_TIER] or [Reason.ORDINARY_TIER]) of a selector the watcher saw in a network. */
+    data class TierSeen(val network: Long, val selectorId: Long, val reason: Reason)
+
+    /**
+     * Whether «Авто» came back to an ordinary server: the last tier signal seen ([last]) was [Reason.WHITELIST_TIER] of
+     * the same selector in the same network, and [now] is [Reason.ORDINARY_TIER]. Only such a return hints that
+     * whitelists ended: «Авто» still on an ordinary server it never left (whitelists found before the core noticed
+     * them) says nothing, and a check on it would only spend [MAX_IN_ROW].
+     */
+    fun returned(last: TierSeen?, now: TierSeen): Boolean =
+        now.reason == Reason.ORDINARY_TIER && last == now.copy(reason = Reason.WHITELIST_TIER)
 
     /**
      * Whether the result of this run in force in this network ([regime], null = none known) already answers [reason],
@@ -94,8 +108,10 @@ object SelectorHint {
                 // Only «Авто» has the servers for whitelists in its second tier («Авто · белые списки» the ordinary ones).
                 Reason.WHITELIST_TIER -> Reason.WHITELIST_TIER.takeIf { cellular && id == autoId && !whitelistsDetected }
                 // Whitelists let no ordinary server answer, so «Авто» back on one says they ended. In any network: in
-                // Wi-Fi no timer checks again.
-                Reason.ORDINARY_TIER -> Reason.ORDINARY_TIER.takeIf { id == autoId && whitelistsDetected }
+                // Wi-Fi no timer checks again. Once per return that came after the last check.
+                Reason.ORDINARY_TIER -> Reason.ORDINARY_TIER.takeIf {
+                    id == autoId && whitelistsDetected && returnedMs != null && (lastCheckMs == null || returnedMs > lastCheckMs)
+                }
             } ?: return null
             val interval = if (normalDetected && reason != Reason.ORDINARY_TIER) MIN_INTERVAL_AFTER_NORMAL_MS else MIN_INTERVAL_MS
             if (lastCheckMs != null && nowMs - lastCheckMs < interval) return null

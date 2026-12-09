@@ -43,6 +43,8 @@ class SelectorHintLiftTest {
         nowMs = 1_000_000L,
         lastCheckMs = 1_000_000L - SelectorHint.MIN_INTERVAL_MS,
         hintsInRow = 0,
+        // «Авто» came back from a server for whitelists a moment ago, after the last check.
+        returnedMs = 1_000_000L - 1_000L,
     )
 
     @Test
@@ -111,6 +113,40 @@ class SelectorHintLiftTest {
         assertNull(SelectorHint.decide(unknown.copy(status = secondTier, lastCheckMs = soon)))
         assertNull(SelectorHint.decide(unknown.copy(status = noneAlive, lastCheckMs = now - SelectorHint.MIN_INTERVAL_MS + 1)))
         assertEquals(Reason.WHITELIST_TIER, SelectorHint.decide(unknown.copy(status = secondTier, lastCheckMs = now - SelectorHint.MIN_INTERVAL_MS)))
+    }
+
+    @Test
+    fun anOrdinaryServerNeverLeftAsksNothing() {
+        // Whitelists found while «Авто» still ran on an ordinary server: no return, no check, no hint spent.
+        assertNull(SelectorHint.decide(input().copy(returnedMs = null)))
+        assertNull(SelectorHint.decide(input().copy(returnedMs = null, lastCheckMs = null)))
+        // A return before any check of this session counts.
+        assertEquals(Reason.ORDINARY_TIER, SelectorHint.decide(input().copy(returnedMs = 1L, lastCheckMs = null)))
+    }
+
+    @Test
+    fun oneCheckPerReturnAfterTheLastCheck() {
+        val now = input().nowMs
+        // The return came before the last check: that check already saw it.
+        assertNull(SelectorHint.decide(input().copy(returnedMs = now - SelectorHint.MIN_INTERVAL_MS - 1)))
+        assertNull(SelectorHint.decide(input().copy(returnedMs = now - SelectorHint.MIN_INTERVAL_MS)))
+        // A return right after a check waits out the minute, then checks.
+        val early = input().copy(lastCheckMs = now - 10_000L, returnedMs = now - 5_000L)
+        assertNull(SelectorHint.decide(early))
+        assertEquals(Reason.ORDINARY_TIER, SelectorHint.decide(early.copy(nowMs = now + 50_000L)))
+    }
+
+    @Test
+    fun onlyAReturnOfTheSameSelectorInTheSameNetworkFromTheServersForWhitelistsCounts() {
+        val net = 5L
+        val back = SelectorHint.TierSeen(net, auto, Reason.ORDINARY_TIER)
+        assertTrue(SelectorHint.returned(SelectorHint.TierSeen(net, auto, Reason.WHITELIST_TIER), back))
+        assertFalse(SelectorHint.returned(null, back))
+        assertFalse(SelectorHint.returned(back, back))
+        assertFalse(SelectorHint.returned(SelectorHint.TierSeen(net, 99L, Reason.WHITELIST_TIER), back))
+        assertFalse(SelectorHint.returned(SelectorHint.TierSeen(6L, auto, Reason.WHITELIST_TIER), back))
+        val up = SelectorHint.TierSeen(net, auto, Reason.WHITELIST_TIER)
+        assertFalse(SelectorHint.returned(back, up))
     }
 
     @Test
