@@ -11,106 +11,47 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.ktx.Logs
-import kotlinx.coroutines.CompletableDeferred
+import io.nekohasekai.sagernet.simple.net.NetworkFanout
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.channels.actor
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.SupervisorJob
+import moe.matsuri.nb4a.GoRefKey
 import java.net.UnknownHostException
 
 object DefaultNetworkListener {
-    private sealed class NetworkMessage {
-        class Start(val key: Any, val listener: (Network?) -> Unit) : NetworkMessage() {
-            val processed = CompletableDeferred<Unit>()
-        }
-        class Get : NetworkMessage() {
-            val response = CompletableDeferred<Network>()
-        }
+    // Crown (touch point 35, #131): each listener runs on its own coroutine on Dispatchers.IO, in event order; start/stop
+    // and the system callbacks never wait for a listener, and no listener runs on the main thread (see NetworkFanout).
+    private val fanout = NetworkFanout<Network>(
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("DefaultNetworkListener")),
+        register = { register() },
+        unregister = { unregister() },
+        label = { key ->
+            if (key is GoRefKey) "box${key.refnum}" else key.javaClass.simpleName.ifEmpty { key.javaClass.name }
+        },
+        clock = SystemClock::elapsedRealtime,
+        log = object : NetworkFanout.Log {
+            override fun info(message: String) = Logs.i(message)
+            override fun debug(message: String) = Logs.d(message)
+            override fun warn(message: String, error: Throwable?) =
+                if (error == null) Logs.w(message) else Logs.w(message, error)
+        },
+    )
 
-        class Stop(val key: Any) : NetworkMessage()
-
-        class Put(val network: Network) : NetworkMessage()
-        class Update(val network: Network) : NetworkMessage()
-        class Lost(val network: Network) : NetworkMessage()
-    }
-
-    private val networkActor = GlobalScope.actor<NetworkMessage>(Dispatchers.Unconfined) {
-        val listeners = mutableMapOf<Any, (Network?) -> Unit>()
-        var network: Network? = null
-        val pendingRequests = arrayListOf<NetworkMessage.Get>()
-        for (message in channel) when (message) {
-            is NetworkMessage.Start -> {
-                try {
-                    if (listeners.isEmpty()) register()
-                    listeners[message.key] = message.listener
-                    if (network != null) message.listener(network)
-                    message.processed.complete(Unit)
-                } catch (error: Throwable) {
-                    val removed = listeners.remove(message.key) != null
-                    if (removed && listeners.isEmpty()) runCatching { unregister() }
-                    message.processed.completeExceptionally(error)
-                }
-            }
-            is NetworkMessage.Get -> {
-                check(listeners.isNotEmpty()) { "Getting network without any listeners is not supported" }
-                if (network == null) pendingRequests += message else message.response.complete(
-                    network
-                )
-            }
-            is NetworkMessage.Stop -> if (listeners.isNotEmpty() && // was not empty
-                listeners.remove(message.key) != null && listeners.isEmpty()
-            ) {
-                network = null
-                unregister()
-            }
-
-            is NetworkMessage.Put -> {
-                // Diagnostics: network event timeline for night / airplane mode (compare with Go UpdateDefaultInterface)
-                // elapsed covers every listener, which run synchronously (the Unconfined actor runs on the callback thread)
-                val start = SystemClock.elapsedRealtime()
-                network = message.network
-                pendingRequests.forEach { it.response.complete(message.network) }
-                pendingRequests.clear()
-                listeners.values.forEach { it(network) }
-                Logs.i("DefaultNetworkListener Put network=${message.network} listeners=${listeners.size} elapsed=${SystemClock.elapsedRealtime() - start}ms thread=${Thread.currentThread().name}")
-            }
-            is NetworkMessage.Update -> if (network == message.network) {
-                // This event storms (onCapabilitiesChanged) while switching networks or on a flaky signal: debug level
-                val start = SystemClock.elapsedRealtime()
-                listeners.values.forEach {
-                    it(
-                        network
-                    )
-                }
-                Logs.d("DefaultNetworkListener Update network=${message.network} listeners=${listeners.size} elapsed=${SystemClock.elapsedRealtime() - start}ms thread=${Thread.currentThread().name}")
-            }
-            is NetworkMessage.Lost -> if (network == message.network) {
-                val start = SystemClock.elapsedRealtime()
-                network = null
-                listeners.values.forEach { it(null) }
-                Logs.i("DefaultNetworkListener Lost network=${message.network} listeners=${listeners.size} elapsed=${SystemClock.elapsedRealtime() - start}ms thread=${Thread.currentThread().name}")
-            }
-        }
-    }
-
-    suspend fun start(key: Any, listener: (Network?) -> Unit) {
-        val message = NetworkMessage.Start(key, listener)
-        networkActor.send(message)
-        // send only queues the message; the Start branch and the cached network's first callback may still be pending.
-        // Wait for processed, or a test box created meanwhile may get default=nil from the Go monitor
+    /** Returns once this listener has had the known network (at once when none is known); never waits for others. */
+    suspend fun start(key: Any, listener: suspend (Network?) -> Unit) {
+        // Wait for the first callback, or a test box created meanwhile may get default=nil from the Go monitor
         // and its first dial fails before updateDefaultInterface(wlan0, index).
-        message.processed.await()
+        fanout.start(key, listener).await()
     }
 
     suspend fun get() = if (fallback) @TargetApi(23) {
         SagerNet.connectivity.activeNetwork
             ?: throw UnknownHostException() // failed to listen, return current if available
-    } else NetworkMessage.Get().run {
-        networkActor.send(this)
-        response.await()
-    }
+    } else fanout.awaitNetwork().await()
 
-    suspend fun stop(key: Any) = networkActor.send(NetworkMessage.Stop(key))
+    /** The listener gets no more events; does not wait for a callback in progress. */
+    fun stop(key: Any) = fanout.stop(key)
 
     // NB: below API 26 this runs on ConnectivityThread; 26+ dispatches through the callbackHandler given to register
     // onto a dedicated worker thread (dispatching to the main thread through mainHandler once blocked the UI
@@ -118,7 +59,7 @@ object DefaultNetworkListener {
     private object Callback : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             Logs.d("DefaultNetworkListener onAvailable enter network=$network thread=${Thread.currentThread().name}")
-            runBlocking { networkActor.send(NetworkMessage.Put(network)) }
+            fanout.put(network)
         }
 
         override fun onCapabilitiesChanged(
@@ -126,15 +67,16 @@ object DefaultNetworkListener {
         ) { // it's a good idea to refresh capabilities
             // Storm source: debug per event (info would flood the log)
             Logs.d("DefaultNetworkListener onCapabilitiesChanged enter network=$network thread=${Thread.currentThread().name}")
-            runBlocking { networkActor.send(NetworkMessage.Update(network)) }
+            fanout.update(network)
         }
 
         override fun onLost(network: Network) {
             Logs.d("DefaultNetworkListener onLost enter network=$network thread=${Thread.currentThread().name}")
-            runBlocking { networkActor.send(NetworkMessage.Lost(network)) }
+            fanout.lost(network)
         }
     }
 
+    @Volatile
     private var fallback = false
     private val request = NetworkRequest.Builder().apply {
         addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
