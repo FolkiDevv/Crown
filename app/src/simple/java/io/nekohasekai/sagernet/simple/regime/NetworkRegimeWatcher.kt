@@ -498,7 +498,7 @@ object NetworkRegimeWatcher {
                 return
             }
             Logs.i("simple regime: $tag ($reason) started")
-            var result = NetworkProber.probe(network, SimpleConfigRepo.current())
+            var result = NetworkProber.probe(network, SimpleConfigRepo.current(), stopAtNormal = true)
             Logs.i("simple regime: $tag: ${result.summary()} in ${result.elapsedMs} ms -> ${result.regime.key}")
             // A network that went away during the check leaves partial answers, which can read as whitelists (some
             // allowed addresses answered before the drop, nothing after). Such a result, and whitelists with an
@@ -506,7 +506,7 @@ object NetworkRegimeWatcher {
             if (result.inconclusive || result.partial) {
                 Logs.i("simple regime: $tag: ${if (result.inconclusive) "inconclusive" else "partial"}, checking again in ${RECHECK_DELAY_MS} ms")
                 delay(RECHECK_DELAY_MS)
-                result = NetworkProber.probe(network, SimpleConfigRepo.current())
+                result = NetworkProber.probe(network, SimpleConfigRepo.current(), stopAtNormal = true)
                 Logs.i("simple regime: $tag (second look): ${result.summary()} in ${result.elapsedMs} ms -> ${result.regime.key}")
                 if (result.inconclusive) {
                     Logs.i("simple regime: $tag: the network went away during the check, the traffic mode stays as it is")
