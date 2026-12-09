@@ -24,6 +24,12 @@ object AutoSelectorProfiles {
 
     const val TYPE = "autoselector"
 
+    /**
+     * How long a ranking that a start waits on waits for another test session to free the engine before the start goes
+     * ahead on the pool as it stands (Crown, touch point 34).
+     */
+    const val ENGINE_BUSY_START_MS = 5_000L
+
     /** Held by every :bg writer that loads a selector, changes it and saves it whole, so none undoes another's change. */
     val writes = Mutex()
 
@@ -151,7 +157,9 @@ object AutoSelectorProfiles {
      * [onMeasuring] runs before the tests with their count. With [startEarly], once enough candidates work
      * ([AutoSelectorPlanner.startQuorum]) the pool is reranked with the stale members not re-measured yet as untested
      * and [startEarly] runs while the tests go on; the full rerank is then the caller's ([rerankChanges]). Returns
-     * whether it started early.
+     * whether it started early. Crown (touch point 34): with [startEarly], another session holding the test engine for
+     * [ENGINE_BUSY_START_MS] starts early too, on the pool as it stands; once the engine is free, the candidates that
+     * session measured meanwhile are not tested again.
      */
     suspend fun rank(
         id: Long,
@@ -159,6 +167,7 @@ object AutoSelectorProfiles {
         onMeasuring: suspend (Int) -> Unit = {},
         startEarly: (suspend () -> Unit)? = null,
     ): Boolean {
+        val listedAt = System.currentTimeMillis() / 1000
         val sweep = withContext(Dispatchers.IO) {
             val selector = load(id) ?: return@withContext null
             // Stale members do not count as working until this sweep re-measures them.
@@ -179,13 +188,20 @@ object AutoSelectorProfiles {
                 // The early build takes the working members first; the core probes the unmeasured rest itself.
                 withContext(Dispatchers.IO) { writes.withLock { rerank(id, untrusted) } }
                 Logs.i(
-                    "[Auto selector] $found working profiles found; starting now while the remaining $remaining are " +
-                        "still being measured."
+                    if (sweep.engineBusy) "[Auto selector] Another test is using the test engine; starting now on the " +
+                        "current pool, the $remaining profiles are measured once it ends."
+                    else "[Auto selector] $found working profiles found; starting now while the remaining $remaining " +
+                        "are still being measured."
                 )
                 startEarly?.invoke()
             }
             sweep.checkQuorum()
-            TestEngine.queueUrlTests(sweep.needed, sweep::onResult)
+            TestEngine.queueUrlTests(
+                ENGINE_BUSY_START_MS,
+                onBusy = { if (startEarly != null) sweep.onEngineBusy() },
+                ids = { withContext(Dispatchers.IO) { sweep.left(listedAt) } },
+                onResult = sweep::onResult,
+            )
             // An early start the sweep's end overtook is moot: the full ranking is ready now.
             val started = sweep.end()
             if (started) early.join() else early.cancel()
@@ -256,6 +272,29 @@ object AutoSelectorProfiles {
             if (synchronized(this) { quorum > 0 && workingBefore + working.size >= quorum }) quorumMet.complete(Unit)
         }
 
+        /** Another session held the test engine too long: the start goes ahead without the quorum (touch point 34). */
+        @Volatile
+        var engineBusy = false
+            private set
+
+        fun onEngineBusy() {
+            engineBusy = true
+            quorumMet.complete(Unit)
+        }
+
+        /**
+         * What is left of [needed] once the engine is free (touch point 34): a result stored since [listedAt], when the
+         * list was made, came from another session meanwhile and counts as this sweep's.
+         */
+        fun left(listedAt: Long): List<Long> {
+            val meanwhile = ProfileManager.getProfiles(needed).filter { measuredSince(it.latency, it.latencyAt, listedAt) }
+            if (meanwhile.isEmpty()) return needed
+            meanwhile.forEach(::onResult)
+            val done = meanwhile.mapTo(HashSet()) { it.id }
+            Logs.i("[Auto selector] ${done.size} of ${needed.size} profiles were measured by another test meanwhile.")
+            return needed.filter { it !in done }
+        }
+
         /**
          * Takes the early start unless the sweep ended first: the working count, how many are left to measure, and
          * the [stale] members not re-measured yet.
@@ -275,3 +314,10 @@ object AutoSelectorProfiles {
         }
     }
 }
+
+/**
+ * Whether a stored result ([latency] at [latencyAt]) came in at or after [since]; untested and no-network results do
+ * not count (Crown, touch point 34).
+ */
+internal fun measuredSince(latency: Int, latencyAt: Long, since: Long): Boolean =
+    AutoSelectorPlanner.hasLatencyResult(latency) && latencyAt >= since
