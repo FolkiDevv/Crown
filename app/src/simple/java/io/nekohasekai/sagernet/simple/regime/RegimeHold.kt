@@ -39,14 +39,18 @@ object RegimeHold {
     /**
      * A change to [network]: [held] is the network the running hold keeps the result of (null = no hold), [stored] the
      * network of the stored result (null = none stored), [known] what this run's checks found in [network] (null =
-     * nothing yet).
+     * nothing yet). A hold whose network is not the stored one any more is over: a result of another network was
+     * stored while the change came in, and that one is in force.
      */
-    fun arrival(network: Long, held: Long?, stored: Long?, known: Regime?): Arrival = when {
-        held == null && (stored == null || stored == network) -> Arrival.NONE
-        held == null -> Arrival.START
-        network != held -> Arrival.CONTINUE
-        known == Regime.NORMAL || known == Regime.WHITELIST -> Arrival.BACK
-        else -> Arrival.BACK_CHECK
+    fun arrival(network: Long, held: Long?, stored: Long?, known: Regime?): Arrival {
+        val holding = held?.takeIf { it == stored }
+        return when {
+            holding == null && (stored == null || stored == network) -> Arrival.NONE
+            holding == null -> Arrival.START
+            network != holding -> Arrival.CONTINUE
+            known == Regime.NORMAL || known == Regime.WHITELIST -> Arrival.BACK
+            else -> Arrival.BACK_CHECK
+        }
     }
 
     /** How long a result of a network that arrived at [arrivedMs] still waits at [nowMs] during a hold. */

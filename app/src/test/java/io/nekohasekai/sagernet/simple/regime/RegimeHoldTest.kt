@@ -28,21 +28,32 @@ class RegimeHoldTest {
     fun aQuickFlapBackToTheNetworkInForceChangesNothing() {
         // wifi (whitelist, in force) -> cell -> wifi again within the settle time.
         assertEquals(Arrival.START, RegimeHold.arrival(cell, held = null, stored = wifi, known = null))
-        assertEquals(Arrival.BACK, RegimeHold.arrival(wifi, held = wifi, stored = null, known = Regime.WHITELIST))
-        assertEquals(Arrival.BACK, RegimeHold.arrival(wifi, held = wifi, stored = null, known = Regime.NORMAL))
+        assertEquals(Arrival.BACK, RegimeHold.arrival(wifi, held = wifi, stored = wifi, known = Regime.WHITELIST))
+        assertEquals(Arrival.BACK, RegimeHold.arrival(wifi, held = wifi, stored = wifi, known = Regime.NORMAL))
     }
 
     @Test
     fun backToTheNetworkInForceWithoutAFindingOfThisRunIsChecked() {
-        assertEquals(Arrival.BACK_CHECK, RegimeHold.arrival(wifi, held = wifi, stored = null, known = null))
-        assertEquals(Arrival.BACK_CHECK, RegimeHold.arrival(wifi, held = wifi, stored = null, known = Regime.NO_INTERNET))
+        assertEquals(Arrival.BACK_CHECK, RegimeHold.arrival(wifi, held = wifi, stored = wifi, known = null))
+        assertEquals(Arrival.BACK_CHECK, RegimeHold.arrival(wifi, held = wifi, stored = wifi, known = Regime.NO_INTERNET))
     }
 
     @Test
     fun twoQuickChangesKeepTheResultOfTheNetworkInForce() {
         // wifi -> cell -> wifi2 (a new handle): the hold keeps wifi's result, only the settle starts again.
         assertEquals(Arrival.START, RegimeHold.arrival(cell, held = null, stored = wifi, known = null))
-        assertEquals(Arrival.CONTINUE, RegimeHold.arrival(wifi2, held = wifi, stored = null, known = null))
+        assertEquals(Arrival.CONTINUE, RegimeHold.arrival(wifi2, held = wifi, stored = wifi, known = null))
+    }
+
+    @Test
+    fun aResultOfTheNewNetworkStoredWhileTheOldOneCameBackEndsTheHold() {
+        // wifi (whitelist, in force) -> cell; cell's result is stored just as wifi comes back: cell's result is in
+        // force now, so wifi is not "back to its own result" — it starts a hold of cell's result and is checked.
+        assertEquals(Arrival.START, RegimeHold.arrival(wifi, held = wifi, stored = cell, known = Regime.WHITELIST))
+        // The same race while going on to a third network: a hold of cell's result, not of wifi's.
+        assertEquals(Arrival.START, RegimeHold.arrival(wifi2, held = wifi, stored = cell, known = null))
+        // Stored result of the very network that arrives: no hold.
+        assertEquals(Arrival.NONE, RegimeHold.arrival(cell, held = wifi, stored = cell, known = null))
     }
 
     @Test
