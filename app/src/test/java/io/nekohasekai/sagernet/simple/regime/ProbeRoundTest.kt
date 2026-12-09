@@ -66,6 +66,44 @@ class ProbeRoundTest {
     }
 
     @Test
+    fun aSlowAllowedAddressDoesNotHoldTheCheck() = runBlocking {
+        // Three allowed and one blocked address answer; the fourth allowed one would take its whole timeout.
+        val requests = Requests()
+        val round = round(requests, stopAtNormal = true)
+        settle()
+        (allowed - "a3").forEach { requests.answer(it, REACHABLE) }
+        settle()
+        assertFalse(round.isCompleted)
+        requests.answer("b0", REACHABLE)
+        val (a, b) = round.await()
+        assertEquals(listOf(REACHABLE, REACHABLE, REACHABLE, SKIPPED), a)
+        assertEquals(listOf(REACHABLE, SKIPPED, SKIPPED, SKIPPED), b)
+        assertTrue(requests.cancelled.containsAll(listOf("a3", "b1", "b2", "b3")))
+        val result = NetworkProber.Result(a, b, elapsedMs = 0)
+        assertEquals(Regime.NORMAL, result.regime)
+        assertFalse(result.inconclusive || result.partial)
+        assertEquals("allowed 3/4, blocked 1/4 reachable, 4 not awaited", result.summary())
+    }
+
+    @Test
+    fun threeSlowBlockedAddressesDoNotHoldTheCheck() = runBlocking {
+        // Every allowed address answers, one blocked address answers fast and the other three would time out.
+        val requests = Requests()
+        val round = round(requests, stopAtNormal = true)
+        settle()
+        allowed.forEach { requests.answer(it, REACHABLE) }
+        requests.answer("b3", REACHABLE)
+        val (a, b) = round.await()
+        assertEquals(List(4) { REACHABLE }, a)
+        assertEquals(listOf(SKIPPED, SKIPPED, SKIPPED, REACHABLE), b)
+        assertEquals(listOf("b0", "b1", "b2"), requests.cancelled.sorted())
+        val result = NetworkProber.Result(a, b, elapsedMs = 0)
+        assertEquals(Regime.NORMAL, result.regime)
+        assertFalse(result.inconclusive || result.partial)
+        assertEquals("allowed 4/4, blocked 1/4 reachable, 3 not awaited", result.summary())
+    }
+
+    @Test
     fun answersBeforeTheExitStayAndANetworkLostBeforeItStillMakesTheCheckInconclusive() = runBlocking {
         val requests = Requests()
         val round = round(requests, stopAtNormal = true)
