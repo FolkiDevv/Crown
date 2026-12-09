@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.simple.regime
 
+import android.os.SystemClock
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.DataStore
 
@@ -14,7 +15,31 @@ object RegimeStore {
 
     fun read(): RegimeRecord? = RegimeRecord.parse(DataStore.configurationStore.getString(KEY_REGIME))
 
-    fun write(record: RegimeRecord) = DataStore.configurationStore.putString(KEY_REGIME, record.encode())
+    /**
+     * Stores [record] as the result in force. A verdict ([RegimeRecord.regime] set) is also remembered for its network
+     * in [KEY_RECENT], unless [remember] is false (a verdict taken from there: its age stays). Only `:bg` writes, inside
+     * TrafficModeApplier.applyRegime's transaction.
+     */
+    fun write(record: RegimeRecord, remember: Boolean = true) {
+        DataStore.configurationStore.putString(KEY_REGIME, record.encode())
+        val regime = record.regime ?: return
+        if (!remember) return
+        val recent = DataStore.configurationStore.getString(KEY_RECENT)
+        DataStore.configurationStore.putString(
+            KEY_RECENT,
+            RecentRegimes.add(recent, regime, record.network, System.currentTimeMillis()),
+        )
+    }
+
+    /** The verdicts of the last few networks ([RecentRegimes]); a new key, so a UI of an older version ignores it. */
+    const val KEY_RECENT = "simple_regime_recent"
+
+    /** The verdict remembered for [network] in this boot and not too old ([RecentRegimes.find]); null when none. */
+    fun recent(network: Long): RecentRegimes.Entry? {
+        val now = System.currentTimeMillis()
+        val boot = now - SystemClock.elapsedRealtime()
+        return RecentRegimes.find(DataStore.configurationStore.getString(KEY_RECENT), network, now, boot)
+    }
 
     /** The handle of the physical network now, null when there is none. */
     fun currentNetwork(): Long? = SagerNet.underlyingNetwork?.networkHandle

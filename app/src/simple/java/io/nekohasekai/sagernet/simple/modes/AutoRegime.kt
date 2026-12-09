@@ -8,6 +8,7 @@ import io.nekohasekai.sagernet.outbound.config.ClashModeOverlay
 import io.nekohasekai.sagernet.outbound.config.Tags
 import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
 import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
+import io.nekohasekai.sagernet.simple.regime.RegimeHold
 import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import io.throneproj.mobile.Instance
 
@@ -55,10 +56,13 @@ object AutoRegime {
      * network the device is in now (a result of another network does not count), the routing profile's own otherwise.
      * The network is the watcher's own (the one its results are accepted for): DefaultNetworkListener, which
      * RegimeStore.currentNetwork follows, may report a change tens of seconds after the check of the new network ended.
+     * Right after a network change the watcher holds the result in force ([NetworkRegimeWatcher.rulesHeld]) until the
+     * new network has one or the hold runs out: the stored result counts then whatever network it is of.
      */
     fun wanted(): String {
-        val network = NetworkRegimeWatcher.physicalNetwork() ?: RegimeStore.currentNetwork()
-        return wanted(TrafficModes.mode(), RegimeStore.read()?.whitelistsIn(network) == true)
+        val held = NetworkRegimeWatcher.rulesHeld()
+        val network = if (held) null else NetworkRegimeWatcher.physicalNetwork() ?: RegimeStore.currentNetwork()
+        return wanted(TrafficModes.mode(), RegimeHold.whitelistRules(RegimeStore.read(), held, network))
     }
 
     fun wanted(mode: TrafficMode, whitelistsDetected: Boolean): String =
