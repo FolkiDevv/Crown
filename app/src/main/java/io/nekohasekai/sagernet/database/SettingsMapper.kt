@@ -199,6 +199,12 @@ object SettingsMapper {
             return load(gid).also { groups[gid] = it }
         }
 
+        // Crown (touch point 37): the managed «Авто» counts only results of the network now; read once per store.
+        private val cutoffs = HashMap<Long, Long>()
+
+        override fun staleBefore(selectorId: Long, now: Long): Long =
+            cutoffs.getOrPut(selectorId) { io.nekohasekai.sagernet.simple.SimpleHooks.warmCutoff(selectorId, now) }
+
         private fun load(gid: Long): SelectorGroup? {
             val group = (if (gid > 0) SagerDatabase.groupDao.getById(gid) else null) ?: return null
             val members = SagerDatabase.proxyDao.getByGroup(gid).map {

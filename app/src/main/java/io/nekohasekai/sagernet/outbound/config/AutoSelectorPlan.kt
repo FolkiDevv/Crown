@@ -56,6 +56,12 @@ class SelectorGroup(
 fun interface SelectorStore {
     fun group(gid: Long): SelectorGroup?
 
+    /**
+     * Crown (touch point 37): unix seconds before which a stored result of selector [selectorId]'s members was taken
+     * in another network and ranks as untested at [now]; 0, upstream's, trusts every result inside its validity.
+     */
+    fun staleBefore(selectorId: Long, now: Long): Long = 0L
+
     companion object {
         @JvmField
         val NONE = SelectorStore { null }
@@ -243,7 +249,10 @@ class AutoSelectorPlanner @JvmOverloads constructor(
             return plan
         }
 
-        var ordered = orderMembers(members, selector.pool, selector, tracked, now)
+        // Crown (touch point 37): results from before staleBefore rank as untested, and a pool ranked by them is no prior.
+        val cutoff = store.staleBefore(selectorId, now)
+        val persisted = if (cutoff > 0 && selector.poolRankedAt < cutoff) emptyList() else selector.pool
+        var ordered = orderMembers(members, persisted, selector, tracked, now, cutoff)
         val noTier = selector.tiers.size
         plan.truncated = ordered.size > AutoSelector.POOL_CAP
         if (selector.prioritized) {
@@ -306,7 +315,8 @@ class AutoSelectorPlanner @JvmOverloads constructor(
         if (builtSet.any { it !in next }) return true
         // The build drops members that fail validation, so an unbuilt one counts only when it is known to work.
         val now = clock()
-        return next.any { it !in builtSet && qualifyingLatency(effectiveLatency(plan.member(it), now), selector) }
+        val cutoff = store.staleBefore(selectorId, now)
+        return next.any { it !in builtSet && qualifyingLatency(currentLatency(plan.member(it), now, cutoff), selector) }
     }
 
     /**
@@ -319,7 +329,7 @@ class AutoSelectorPlanner @JvmOverloads constructor(
         val tracked = track(selector)
         val now = clock()
         val eligible = eligibleMembers(selectorId, selector, tracked, now, null)
-        var members = sortByLatency(eligible, selector, tracked.byId, now, untrusted.toHashSet())
+        var members = sortByLatency(eligible, selector, tracked.byId, now, untrusted.toHashSet(), store.staleBefore(selectorId, now))
         if (members.size > AutoSelector.POOL_CAP) members = members.take(AutoSelector.POOL_CAP)
         selector.pool = members.toMutableList()
         selector.poolRankedAt = clock()
@@ -446,7 +456,7 @@ class AutoSelectorPlanner @JvmOverloads constructor(
     // orderMembers (cpp:266-296): the persisted pool is the core's ranking prior; newcomers follow by latency, over-cap
     // then failed members last.
     private fun orderMembers(
-        members: List<Long>, persistedPool: List<Long>, selector: AutoSelector, tracked: Tracked, now: Long,
+        members: List<Long>, persistedPool: List<Long>, selector: AutoSelector, tracked: Tracked, now: Long, cutoff: Long,
     ): List<Long> {
         val eligible = members.toHashSet()
         val ordered = ArrayList<Long>(members.size)
@@ -455,9 +465,9 @@ class AutoSelectorPlanner @JvmOverloads constructor(
             if (id !in eligible || !placed.add(id)) continue
             ordered.add(id)
         }
-        ordered.addAll(sortByLatency(members.filter { it !in placed }, selector, tracked.byId, now))
+        ordered.addAll(sortByLatency(members.filter { it !in placed }, selector, tracked.byId, now, cutoff = cutoff))
         val demotion = ordered.associateWith { id ->
-            val latency = effectiveLatency(tracked.byId[id], now)
+            val latency = currentLatency(tracked.byId[id], now, cutoff)
             when {
                 latency < 0 -> 2
                 overCap(latency, selector) -> 1
@@ -510,8 +520,9 @@ class AutoSelectorPlanner @JvmOverloads constructor(
     // a stable sort.
     private fun sortByLatency(
         ids: List<Long>, selector: AutoSelector, byId: Map<Long, SelectorMember>, now: Long, untrusted: Set<Long> = emptySet(),
+        cutoff: Long = 0L,
     ): List<Long> {
-        val latency = ids.associateWith { if (it in untrusted) 0 else effectiveLatency(byId[it], now) }
+        val latency = ids.associateWith { if (it in untrusted) 0 else currentLatency(byId[it], now, cutoff) }
         return ids.sortedWith(byLatency(latency, selector))
     }
 
@@ -563,6 +574,10 @@ class AutoSelectorPlanner @JvmOverloads constructor(
         @JvmStatic
         fun effectiveLatency(member: SelectorMember?, now: Long): Int =
             if (member != null && hasFreshResult(member, now)) member.latency else 0
+
+        // Crown (touch point 37): [effectiveLatency] of a result taken at or after [cutoff] (unix seconds), else untested.
+        private fun currentLatency(member: SelectorMember?, now: Long, cutoff: Long): Int =
+            if (member != null && member.latencyAt >= cutoff) effectiveLatency(member, now) else 0
 
         /**
          * AutoSelectorMemberWorks (cpp:446-452): the ranking counts [member] as working, a success inside the validity

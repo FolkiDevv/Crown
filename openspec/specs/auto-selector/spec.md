@@ -48,6 +48,18 @@ interface, another traffic mode) the rules above apply unchanged.
 - **WHEN** every member of the running selector fails
 - **THEN** the connection is not rebuilt or restarted
 
+### Requirement: Start in another network
+For the managed «Авто», a stored test result taken before the running VPN session first saw the current physical
+network (any result, when that network is new or unknown) SHALL NOT be passed to the core as warm health, SHALL NOT
+order the build, and the core SHALL NOT restore the last run's pick from its cache file when such results were
+dropped. Other selectors keep every valid result.
+
+#### Scenario: Connect on cellular after a Wi-Fi session
+- **GIVEN** results from a Wi-Fi session that ranked server A first
+- **WHEN** the user connects «Авто» on cellular with Wi-Fi off
+- **THEN** the core starts without warm health, the members follow the group order, and the first pick is the first
+  member of the build, not A and not the cache file's pick
+
 ### Requirement: Failover time
 When the active node stops answering (connections refused, or accepted with no reply) while another candidate is
 confirmed working, the selector SHALL move new connections to that candidate within 20 s of the first failed

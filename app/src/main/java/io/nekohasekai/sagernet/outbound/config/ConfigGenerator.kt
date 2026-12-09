@@ -999,6 +999,9 @@ class ConfigGenerator @JvmOverloads constructor(
 
         val builtAt = clock()
         val warm = JsonArray()
+        // Crown (touch point 37): no warm health from another network; its results say nothing about this one.
+        val warmSince = routing.selectors.staleBefore(selectorId, builtAt)
+        var warmDropped = false
         var pinnedTag = ""
         val memberTags = JsonArray()
         val tierTags = List(if (selector.prioritized) selector.tiers.size else 0) { JsonArray() }
@@ -1029,8 +1032,12 @@ class ConfigGenerator @JvmOverloads constructor(
             if (!viaUpstream && AutoSelectorPlanner.hasLatencyResult(member.latency) && member.latencyAt > 0) {
                 val age = builtAt - member.latencyAt
                 if (age >= 0 && age <= AutoSelectorPlanner.resultValiditySecs(member.latency)) {
-                    // rtt 0 is how the core reads "known bad" rather than "never measured".
-                    warm.add(jsonObjectOf("tag" to tag, "rtt" to (if (member.latency > 0) member.latency else 0), "age" to age))
+                    if (member.latencyAt < warmSince) {
+                        warmDropped = true
+                    } else {
+                        // rtt 0 is how the core reads "known bad" rather than "never measured".
+                        warm.add(jsonObjectOf("tag" to tag, "rtt" to (if (member.latency > 0) member.latency else 0), "age" to age))
+                    }
                 }
             }
         }
@@ -1058,6 +1065,8 @@ class ConfigGenerator @JvmOverloads constructor(
         // Crown (touch point 22): the managed «Авто» gives up on a silent server sooner
         io.nekohasekai.sagernet.simple.SimpleHooks.probeTimeoutMs(selectorId)?.let { group["timeout"] = "${it}ms" }
         if (warm.isNotEmpty()) group["warm"] = warm
+        // Crown (touch point 37, core patch 0003): the last run's pick is of another network too, and its tag is positional.
+        if (warmDropped) group["restore_selected"] = false
         if (pinnedTag.isNotEmpty()) group["pinned"] = pinnedTag
         if (selector.maxRTTms > 0) group["max_rtt"] = "${selector.maxRTTms}ms"
         // Never the latency test URL: that one is fetched through the proxy and is routinely blocked directly.
