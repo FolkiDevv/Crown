@@ -321,6 +321,9 @@ object NetworkRegimeWatcher {
         owner.retries = 0
         owner.lastTriggerMs = null
         cancelRetry(owner)
+        // A network that comes back keeps its handle, but its check starts over: what was found in it before is gone.
+        owner.lastResult = null
+        forgetPollFacts(owner)
         // The warning was about the network before; the new one's check brings it back if it is found without whitelists.
         stopWarning(owner)
         WhitelistZoneState.changed(app, network?.networkHandle, fromWatcher = true)
@@ -395,8 +398,9 @@ object NetworkRegimeWatcher {
         if (!SagerNet.power.isInteractive) return
         val handle = network.networkHandle
         if (SelectorHint.answered(signal, owner.lastResult?.takeIf { it.network == handle }?.regime)) return
-        val facts = owner.pollFacts?.takeIf { it.network == handle && it.selectorId == status.selectorId } ?: run {
-            val epoch = synchronized(lock) { owner.pollFactsEpoch }
+        // A change meanwhile ([forgetPollFacts]) makes what was read here stale: this poll then decides nothing.
+        val (epoch, kept) = synchronized(lock) { owner.pollFactsEpoch to owner.pollFacts }
+        val facts = kept?.takeIf { it.network == handle && it.selectorId == status.selectorId } ?: run {
             val read = PollFacts(
                 network = handle,
                 selectorId = status.selectorId,
@@ -410,7 +414,7 @@ object NetworkRegimeWatcher {
         val cellular = SagerNet.connectivity.getNetworkCapabilities(network)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
         synchronized(lock) {
-            if (session !== owner || owner.network != network) return
+            if (session !== owner || owner.network != network || owner.pollFactsEpoch != epoch) return
             val reason = SelectorHint.decide(
                 SelectorHint.Input(
                     status = status,
@@ -500,7 +504,7 @@ object NetworkRegimeWatcher {
             }
             val regime = result.regime
             if (regime == Regime.NO_INTERNET) {
-                if (gate.isLatest(ticket)) remember(owner, RegimeRecord(regime, ticket.network))
+                remember(owner, ticket, regime)
                 Logs.i("simple regime: $tag: no internet, the traffic mode stays as it is")
                 return retryLater(owner, network, ticket, "after no internet")
             }
@@ -514,7 +518,7 @@ object NetworkRegimeWatcher {
                 ProbeGate.Verdict.ACCEPTED -> {
                     Logs.i("simple regime: $tag: ${regime.key} applied (service change: ${change.name.lowercase()})")
                     owner.applied = regime.key
-                    remember(owner, RegimeRecord(regime, ticket.network))
+                    remember(owner, ticket, regime)
                     if (regime.key != previous) synchronized(lock) { owner.hintsInRow = 0 }
                     ConnectionTelemetry.onRegimeChanged(previous, regime.key)
                     updateWarning(owner, ticket.network)
@@ -597,13 +601,20 @@ object NetworkRegimeWatcher {
     }
 
     /**
-     * A check found [result] in its network ([currentNetworkResult]). One accepted was stored as well: the database's
-     * answer [onSelectorPoll] kept is out of date. [Regime.NO_INTERNET] changes nothing stored.
+     * The check of [ticket] found [regime] in its network ([currentNetworkResult]). One accepted was stored as well:
+     * the database's answer [onSelectorPoll] kept is out of date. [Regime.NO_INTERNET] changes nothing stored. A newer
+     * check began meanwhile: an accepted result is still the one stored until that check has its own, so nothing is
+     * known in memory now.
      */
-    private fun remember(owner: Session, result: RegimeRecord) = synchronized(lock) {
+    private fun remember(owner: Session, ticket: ProbeGate.Ticket<Long>, regime: Regime) = synchronized(lock) {
         if (session !== owner) return@synchronized
-        owner.lastResult = result
-        if (result.regime != Regime.NO_INTERNET) forgetPollFacts(owner)
+        val stored = regime != Regime.NO_INTERNET
+        if (gate.isLatest(ticket)) {
+            owner.lastResult = RegimeRecord(regime, ticket.network)
+        } else if (stored) {
+            owner.lastResult = null
+        }
+        if (stored) forgetPollFacts(owner)
     }
 
     /** Under [lock]: the stored mode or result may have changed, [onSelectorPoll] reads the database again. */
