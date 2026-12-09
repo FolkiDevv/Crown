@@ -42,6 +42,13 @@ object SimpleHooks {
     @Volatile
     private var restarting = false
 
+    /**
+     * Called right after the service reports Connecting (also a restart in place): the network check of «Авто» starts
+     * with the connect, not after it. A start that fails ends it in [onServiceStopped].
+     */
+    @JvmStatic
+    fun onServiceConnecting() = guarded { NetworkRegimeWatcher.serviceConnecting() }
+
     /** Called just before the service reports Connected, so the UI finds the time when it gets the state. */
     @JvmStatic
     fun onServiceStarted() = guarded {

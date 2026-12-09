@@ -911,6 +911,7 @@ class BaseService {
             } else {
                 runOnMainDispatcher { notification.refresh(title) }
             }
+            io.nekohasekai.sagernet.simple.SimpleHooks.onServiceConnecting() // Crown (touch point 6): the network check starts with the connect
             data.connectingJob = CoroutineScope(Dispatchers.Main).launch {
                 try {
                     preInit()
