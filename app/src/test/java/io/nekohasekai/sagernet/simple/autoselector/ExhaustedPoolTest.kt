@@ -103,10 +103,19 @@ class ExhaustedPoolTest {
 
     @Test
     fun onlyNoInternetInThisNetworkRulesTheRebuildOut() {
-        assertTrue(ExhaustedPool.networkUnusable(Regime.NO_INTERNET))
-        assertFalse(ExhaustedPool.networkUnusable(Regime.NORMAL))
-        assertFalse(ExhaustedPool.networkUnusable(Regime.WHITELIST))
+        assertTrue(ExhaustedPool.networkUnusable(Regime.NO_INTERNET, 0))
+        assertFalse(ExhaustedPool.networkUnusable(Regime.NORMAL, 0))
+        assertFalse(ExhaustedPool.networkUnusable(Regime.WHITELIST, 0))
         // No finding: the classic interface, another traffic mode, or no check ended yet in this network.
-        assertFalse(ExhaustedPool.networkUnusable(null))
+        assertFalse(ExhaustedPool.networkUnusable(null, 0))
+    }
+
+    /** The probes are answered by the network itself, and nothing re-checks a Wi-Fi network once the retries end. */
+    @Test
+    fun anOldNoInternetFindingNoLongerRulesTheRebuildOut() {
+        val bound = ExhaustedPool.NO_INTERNET_TRUST_MS
+        assertTrue(ExhaustedPool.networkUnusable(Regime.NO_INTERNET, bound - 1))
+        assertFalse(ExhaustedPool.networkUnusable(Regime.NO_INTERNET, bound))
+        assertFalse(ExhaustedPool.networkUnusable(Regime.NO_INTERNET, -1))
     }
 }

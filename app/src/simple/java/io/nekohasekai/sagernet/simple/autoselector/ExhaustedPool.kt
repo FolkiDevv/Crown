@@ -17,12 +17,17 @@ import io.nekohasekai.sagernet.simple.regime.Regime
  */
 object ExhaustedPool {
 
+    /** How long a «no internet» finding rules rebuilds out: the longest rebuild pause, so one episode at most. */
+    const val NO_INTERNET_TRUST_MS = 10 * 60_000L
+
     /**
-     * Whether the network watcher's finding for the physical network now ([NetworkRegimeWatcher.currentNetworkResult])
+     * Whether the network watcher's finding for the physical network now ([NetworkRegimeWatcher.currentNetworkFinding])
      * rules a rebuild out: no internet there, so no server can answer. Whitelists or a normal network do not, nor no
-     * finding.
+     * finding. The finding comes from probes the network itself answers, and nothing re-checks a Wi-Fi network once
+     * the retries end, so it only counts for [NO_INTERNET_TRUST_MS] after its check ([ageMs]).
      */
-    fun networkUnusable(finding: Regime?): Boolean = finding == Regime.NO_INTERNET
+    fun networkUnusable(finding: Regime?, ageMs: Long): Boolean =
+        finding == Regime.NO_INTERNET && ageMs in 0 until NO_INTERNET_TRUST_MS
 
     /**
      * Whether [plan] builds exactly the members running now: [built], the generator having refused [rejected] (it

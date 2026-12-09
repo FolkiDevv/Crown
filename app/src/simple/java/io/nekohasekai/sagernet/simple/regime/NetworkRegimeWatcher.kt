@@ -166,6 +166,9 @@ object NetworkRegimeWatcher {
         @Volatile
         var lastResult: RegimeRecord? = null
 
+        /** `SystemClock.elapsedRealtime()` of the check that set [lastResult]; read through [currentNetworkFinding]. */
+        var lastResultAtMs = 0L
+
         /** What [onSelectorPoll] last read from the database, until an event that may change it ([remember], [forgetPollFacts]). */
         @Volatile
         var pollFacts: PollFacts? = null
@@ -245,6 +248,17 @@ object NetworkRegimeWatcher {
         val owner = session ?: return null
         val handle = owner.network?.networkHandle ?: return null
         return owner.lastResult?.takeIf { it.network == handle }?.regime
+    }
+
+    /**
+     * [currentNetworkResult] with the `SystemClock.elapsedRealtime()` of the check that found it, both of the same
+     * check; null when there is none.
+     */
+    fun currentNetworkFinding(): Pair<Regime, Long>? = synchronized(lock) {
+        val owner = session ?: return null
+        val handle = owner.network?.networkHandle ?: return null
+        val regime = owner.lastResult?.takeIf { it.network == handle }?.regime ?: return null
+        regime to owner.lastResultAtMs
     }
 
     /**
@@ -622,6 +636,7 @@ object NetworkRegimeWatcher {
         val stored = regime != Regime.NO_INTERNET
         if (gate.isLatest(ticket)) {
             owner.lastResult = RegimeRecord(regime, ticket.network)
+            owner.lastResultAtMs = SystemClock.elapsedRealtime()
         } else if (stored) {
             owner.lastResult = null
         }
