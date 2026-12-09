@@ -4,15 +4,23 @@ import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorStatus
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
 
 /**
- * Whether the running managed auto-selector hints that the mobile network turned whitelists on without a network change
- * (traffic-modes "Моменты проверки белых списков"), so NetworkRegimeWatcher checks the network now instead of at the next
- * 15-minute timer. The core learns it first: none of its servers answers any more, or «Авто» fell back to its second
- * tier, the servers for whitelists. Pure Kotlin, covered by JVM unit tests.
+ * Whether the running managed auto-selector hints that the network turned whitelists on, or off, without a network
+ * change (traffic-modes "Моменты проверки белых списков"), so NetworkRegimeWatcher checks the network now instead of at
+ * the next 15-minute timer (in Wi-Fi: instead of never). The core learns it first: in a mobile network none of its
+ * servers answers any more, or «Авто» fell back to its second tier, the servers for whitelists; in any network, with
+ * whitelists found there, «Авто» went back to an ordinary server of its first tier by itself. Pure Kotlin, covered by
+ * JVM unit tests.
  */
 object SelectorHint {
 
     /** One check on a hint at most this often after the last check of any reason. */
     const val MIN_INTERVAL_MS = 60_000L
+
+    /**
+     * A hint at whitelists after a result of an ordinary network here may come this soon instead: whitelists that turn
+     * on right after a check must not wait out the minute while «Авто» already runs on its servers for them.
+     */
+    const val MIN_INTERVAL_AFTER_NORMAL_MS = 15_000L
 
     /** Hint checks in one network that may end with the same result in a row; a dead server must not loop them. */
     const val MAX_IN_ROW = 3
@@ -20,6 +28,7 @@ object SelectorHint {
     enum class Reason(val text: String) {
         NONE_ALIVE("no server of the auto-selector answers"),
         WHITELIST_TIER("«Авто» chose a server for whitelists"),
+        ORDINARY_TIER("«Авто» returned to an ordinary server"),
     }
 
     /** The state the watcher reads; [status] comes from AutoSelectorRuntime in `:bg`. */
@@ -42,6 +51,8 @@ object SelectorHint {
         val lastCheckMs: Long?,
         /** Hint checks in this network since its stored result last changed. */
         val hintsInRow: Int,
+        /** The stored result says an ordinary network (no whitelists) in this very network. */
+        val normalDetected: Boolean = false,
     )
 
     /**
@@ -53,25 +64,42 @@ object SelectorHint {
         // Until a round ends the core has not heard from every server; a suspended core thinks the network is down.
         if (status.suspended || status.corePhase == "starting" || status.roundsCompleted <= 0) return null
         if (status.membersProbed > 0 && status.membersAlive == 0) return Reason.NONE_ALIVE
-        // A pin is the user's choice, not a fallback.
-        if (status.pinnedId <= 0L && status.selectedPriority >= 1) return Reason.WHITELIST_TIER
+        // A pin is the user's choice, not a fallback or a way back.
+        if (status.pinnedId > 0L) return null
+        if (status.selectedPriority >= 1) return Reason.WHITELIST_TIER
+        if (status.selectedPriority == 0) return Reason.ORDINARY_TIER
         return null
+    }
+
+    /**
+     * Whether the result of this run in force in this network ([regime], null = none known) already answers [reason],
+     * so the watcher drops it before it reads the database: whitelists are found already, or an ordinary network is.
+     */
+    fun answered(reason: Reason, regime: Regime?): Boolean = when (reason) {
+        Reason.NONE_ALIVE -> false
+        Reason.WHITELIST_TIER -> regime == Regime.WHITELIST
+        Reason.ORDINARY_TIER -> regime == Regime.NORMAL
     }
 
     /** The reason to check the network now, null when no check is due. */
     fun decide(input: Input): Reason? {
         with(input) {
-            if (mode != TrafficMode.AUTO || !hasNetwork || !cellular || !screenOn || checkRunning) return null
-            if (lastCheckMs != null && nowMs - lastCheckMs < MIN_INTERVAL_MS) return null
+            if (mode != TrafficMode.AUTO || !hasNetwork || !screenOn || checkRunning) return null
             if (hintsInRow >= MAX_IN_ROW) return null
             val id = status.selectorId
             if (id <= 0L || (id != autoId && id != autoWhitelistId)) return null
-            return when (signal(status)) {
+            val reason = when (signal(status)) {
                 null -> null
-                Reason.NONE_ALIVE -> Reason.NONE_ALIVE
+                Reason.NONE_ALIVE -> Reason.NONE_ALIVE.takeIf { cellular }
                 // Only «Авто» has the servers for whitelists in its second tier («Авто · белые списки» the ordinary ones).
-                Reason.WHITELIST_TIER -> Reason.WHITELIST_TIER.takeIf { id == autoId && !whitelistsDetected }
-            }
+                Reason.WHITELIST_TIER -> Reason.WHITELIST_TIER.takeIf { cellular && id == autoId && !whitelistsDetected }
+                // Whitelists let no ordinary server answer, so «Авто» back on one says they ended. In any network: in
+                // Wi-Fi no timer checks again.
+                Reason.ORDINARY_TIER -> Reason.ORDINARY_TIER.takeIf { id == autoId && whitelistsDetected }
+            } ?: return null
+            val interval = if (normalDetected && reason != Reason.ORDINARY_TIER) MIN_INTERVAL_AFTER_NORMAL_MS else MIN_INTERVAL_MS
+            if (lastCheckMs != null && nowMs - lastCheckMs < interval) return null
+            return reason
         }
     }
 }
