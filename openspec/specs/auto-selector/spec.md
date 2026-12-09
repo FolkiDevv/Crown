@@ -37,6 +37,16 @@ since the previous rebuild of the same outage, and only a member that answered S
 - **THEN** the connection is not restarted, the core re-checks the members, and the status says that no server answers
 - **AND** once a member answers again the core switches to it without a restart
 
+### Requirement: No rebuild without internet
+While the last network check of the simple interface found no internet in the current physical network, the service
+SHALL NOT rebuild or restart an auto-selector whose members all fail, the same as with no network at all. Without such
+a finding (classic interface, another traffic mode) the rules above apply unchanged.
+
+#### Scenario: Network check found no internet
+- **GIVEN** «Авто» in the simple interface and a network check of the current network that found no internet
+- **WHEN** every member of the running selector fails
+- **THEN** the connection is not rebuilt or restarted
+
 ### Requirement: Failover time
 When the active node stops answering (connections refused, or accepted with no reply) while another candidate is
 confirmed working, the selector SHALL move new connections to that candidate within 20 s of the first failed
