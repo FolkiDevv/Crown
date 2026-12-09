@@ -11,7 +11,6 @@ import android.os.SystemClock
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorRuntime
-import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorStatus
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
@@ -667,7 +666,7 @@ object NetworkRegimeWatcher {
     private fun onSelectorPoll(owner: Session) {
         if (session !== owner) return
         val network = owner.network ?: return
-        val status = AutoSelectorStatus.parse(AutoSelectorRuntime.statusJson(false))
+        val status = AutoSelectorRuntime.status()
         val signal = SelectorHint.signal(status)
         val handle = network.networkHandle
         // Seen with the screen off too: the check may wait for the screen, the return must not be missed.
@@ -678,9 +677,6 @@ object NetworkRegimeWatcher {
         }
         if (signal == null || !SagerNet.power.isInteractive) return
         if (SelectorHint.answered(signal, owner.lastResult?.takeIf { it.network == handle }?.regime)) return
-        val now = SystemClock.elapsedRealtime()
-        // What memory alone refuses reads neither the database nor the system.
-        if (synchronized(lock) { SelectorHint.refused(owner.check?.isActive == true, owner.hintsInRow, now, owner.lastCheckMs) }) return
         // A change meanwhile ([forgetPollFacts]) makes what was read here stale: this poll then decides nothing.
         val (epoch, kept) = synchronized(lock) { owner.pollFactsEpoch to owner.pollFacts }
         val facts = kept?.takeIf { it.network == handle && it.selectorId == status.selectorId } ?: run {
@@ -706,7 +702,7 @@ object NetworkRegimeWatcher {
                 screenOn = true,
                 whitelistsDetected = facts.stored?.whitelistsIn(handle) == true,
                 checkRunning = owner.check?.isActive == true,
-                nowMs = now,
+                nowMs = SystemClock.elapsedRealtime(),
                 lastCheckMs = owner.lastCheckMs,
                 hintsInRow = owner.hintsInRow,
                 normalDetected = facts.stored?.regime == Regime.NORMAL,

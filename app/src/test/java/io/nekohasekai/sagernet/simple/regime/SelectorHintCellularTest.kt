@@ -2,17 +2,14 @@ package io.nekohasekai.sagernet.simple.regime
 
 import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorStatus
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The watcher's poll drops a hint before it reads the database ([SelectorHint.refused]) or asks the system whether the
- * network is mobile (a refusal as if mobile): both must only skip what [SelectorHint.decide] refuses anyway.
+ * The watcher's poll asks the system whether the network is mobile only after [SelectorHint.decide] as if mobile found
+ * a reason: that must skip only what [SelectorHint.decide] refuses in the real network too.
  */
-class SelectorHintRefusedTest {
+class SelectorHintCellularTest {
 
     private val auto = 10L
     private val now = 1_000_000L
@@ -50,32 +47,11 @@ class SelectorHintRefusedTest {
     }
 
     @Test
-    fun aRefusalInMemoryIsARefusalOfDecide() {
-        var refusedSome = 0
-        for (input in inputs()) {
-            if (SelectorHint.refused(input.checkRunning, input.hintsInRow, input.nowMs, input.lastCheckMs)) {
-                refusedSome++
-                assertNull(input.toString(), SelectorHint.decide(input))
-            }
-        }
-        assertTrue(refusedSome > 0)
-    }
-
-    @Test
     fun aMobileNetworkOnlyAddsReasons() {
         for (input in inputs()) {
             if (SelectorHint.decide(input.copy(cellular = false)) != null) {
                 assertNotNull(input.toString(), SelectorHint.decide(input.copy(cellular = true)))
             }
         }
-    }
-
-    @Test
-    fun refusedCases() {
-        assertTrue(SelectorHint.refused(checkRunning = true, hintsInRow = 0, nowMs = now, lastCheckMs = null))
-        assertTrue(SelectorHint.refused(false, SelectorHint.MAX_IN_ROW, now, null))
-        assertTrue(SelectorHint.refused(false, 0, now, now - SelectorHint.MIN_INTERVAL_AFTER_NORMAL_MS + 1))
-        assertFalse(SelectorHint.refused(false, 0, now, now - SelectorHint.MIN_INTERVAL_AFTER_NORMAL_MS))
-        assertFalse(SelectorHint.refused(false, SelectorHint.MAX_IN_ROW - 1, now, null))
     }
 }

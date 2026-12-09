@@ -127,6 +127,9 @@ object AutoSelectorRuntime {
     /** The status as the callbacks carry it, or with [withMembers] with the member table. */
     fun statusJson(withMembers: Boolean): String = synchronized(lock) { compose(withMembers) }.toJson()
 
+    /** Crown (touch point 38): the status without its member table for a reader in this process, no JSON round trip. */
+    fun status(): AutoSelectorStatus = synchronized(lock) { compose(false) }
+
     // ------------------------------------------------------------------------------------------------ start path
 
     /**
