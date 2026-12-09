@@ -16,6 +16,12 @@ import io.nekohasekai.sagernet.simple.config.SimpleConfig
  * - [WATCH_INTERVAL_SEC]: the server that carries the traffic is checked on its own every 5 s (the lowest the selector
  *   takes) instead of every 15 s. Upstream keeps no per-selector watch interval (AutoSelector.watchIntervalSec is
  *   derived), so the config of a managed selector gets it at build time ([watchIntervalSec], touch point 22).
+ * - [PROBE_TIMEOUT_MS]: one check of a server (both requests of it) is given up after 3.5 s instead of the core's
+ *   5 s, so a server that accepts the connection and stays silent costs less in each failover step. Measured on modelled
+ *   links (#124): a working server's whole check took up to 1.44 s on `umts` and 2.84 s on `edge` (p99), so 3.5 s keeps
+ *   a margin over `edge`. The selector's direct network check (`connectivity_url`) keeps the core's 5 s
+ *   (core-patches/sing-box/0002): with this limit a slow local network was once taken for down. Also set at build
+ *   time ([probeTimeoutMs], touch point 22).
  *
  * Their network check ([connectivityUrl]) is an address that answers in a whitelisted network. Without one the config
  * falls back to the global direct test URL, which the whitelists may close: the core then takes the network for down,
@@ -31,6 +37,7 @@ object ManagedAuto {
 
     const val PASSIVE = true
     const val WATCH_INTERVAL_SEC = 5
+    const val PROBE_TIMEOUT_MS = 3500
 
     /** The [AutoSelector] default the selectors were made with before [TUNING_VERSION] 1. */
     private const val OLD_PASSIVE = false
@@ -69,6 +76,9 @@ object ManagedAuto {
     /** The watch interval of a selector's config: [WATCH_INTERVAL_SEC] for a [managed] one, never above its interval. */
     fun watchIntervalSec(selector: AutoSelector, managed: Boolean): Int =
         if (managed) minOf(WATCH_INTERVAL_SEC, selector.intervalSec) else selector.watchIntervalSec
+
+    /** The check timeout of a selector's config: [PROBE_TIMEOUT_MS] for a [managed] one, none (the core's) otherwise. */
+    fun probeTimeoutMs(managed: Boolean): Int? = if (managed) PROBE_TIMEOUT_MS else null
 
     /** What [update] did: whether the selector must be saved, and the tuning marker to store with it. */
     data class Update(val save: Boolean, val tuning: Long)

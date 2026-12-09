@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -112,9 +113,39 @@ object TestEngine {
      */
     suspend fun queueIpTests(ids: List<Long>): Boolean = queue(TestSpec.KIND_IP, ids, null)
 
+    /**
+     * [queueUrlTests] for a ranking a start waits on: when another session still holds the engine after [busyAfterMs],
+     * [onBusy] runs once and the wait goes on. Once the engine is free, [ids] gives what is left to test, as the other
+     * session may have stored results for some of them meanwhile.
+     */
+    suspend fun queueUrlTests(
+        busyAfterMs: Long,
+        onBusy: () -> Unit,
+        ids: suspend () -> List<Long>,
+        onResult: ((ProxyEntity) -> Unit)? = null,
+    ): Boolean {
+        session.lockWithin(busyAfterMs, onBusy)
+        val left = try {
+            ids()
+        } catch (e: Throwable) {
+            session.unlock()
+            throw e
+        }
+        if (left.isEmpty()) {
+            session.unlock()
+            return true
+        }
+        return runLocked(TestSpec.KIND_URL, left, onResult)
+    }
+
     private suspend fun queue(kind: Int, ids: List<Long>, onResult: ((ProxyEntity) -> Unit)?): Boolean {
         if (ids.isEmpty()) return true
         session.lock()
+        return runLocked(kind, ids, onResult)
+    }
+
+    /** A queued session of [kind] on [ids]; the caller holds [session], which this releases. */
+    private suspend fun runLocked(kind: Int, ids: List<Long>, onResult: ((ProxyEntity) -> Unit)?): Boolean {
         val test = TestSession(sessionIds.incrementAndGet(), TestSpec(kind, ids.toLongArray()), null, onResult)
         current = test
         try {
@@ -133,4 +164,15 @@ object TestEngine {
         if (current === test) current = null
         session.unlock()
     }
+}
+
+/**
+ * Locks this mutex; when another owner still holds it after [busyAfterMs], [onBusy] runs once and the wait goes on. A
+ * wait the timeout cuts leaves the mutex as it was (Mutex.lock gives back a lock taken as it is cancelled).
+ */
+internal suspend fun Mutex.lockWithin(busyAfterMs: Long, onBusy: () -> Unit) {
+    if (tryLock()) return
+    if (withTimeoutOrNull(busyAfterMs) { lock() } != null) return
+    onBusy()
+    lock()
 }

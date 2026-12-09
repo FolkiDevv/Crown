@@ -1,9 +1,11 @@
 package io.nekohasekai.sagernet.bg.autoselector
 
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
+import io.nekohasekai.sagernet.bg.SagerConnection
 import io.nekohasekai.sagernet.bg.ServiceNotification
 import io.nekohasekai.sagernet.bg.proto.ProxyInstance
 import io.nekohasekai.sagernet.database.DataStore
@@ -13,6 +15,8 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.outbound.config.AutoSelectorBuild
+import io.nekohasekai.sagernet.simple.SimpleHooks
+import io.nekohasekai.sagernet.simple.autoselector.ExhaustedPool
 import io.nekohasekai.sagernet.simple.telemetry.AutoRebuildTrigger
 import io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
 import kotlinx.coroutines.CompletableDeferred
@@ -44,8 +48,6 @@ import kotlin.coroutines.coroutineContext
  */
 object AutoSelectorRuntime {
 
-    private const val POLL_MS = 2000L
-    private const val POLL_SCREEN_OFF_MS = 10_000L
     private const val HEALTH_PERSIST_MS = 60_000L
     private const val EXHAUSTED_GRACE_MS = 20_000L
     private const val REBUILD_BACKOFF_MIN_S = 60
@@ -66,8 +68,19 @@ object AutoSelectorRuntime {
     ) {
         var monitor: Job? = null
 
-        /** Polls at once: an action was applied or the screen came on. */
+        /** Polls at once: an action was applied, the screen came on or a screen of the app came to the front. */
         val kick = Channel<Unit>(Channel.CONFLATED)
+
+        /** Crown (touch point 38): elapsedRealtime until which the status is read fast after a start or an action. */
+        @Volatile
+        var busyUntilMs = SystemClock.elapsedRealtime() + AutoSelectorPollRate.BUSY_WINDOW_MS
+
+        /** Crown (touch point 38): an action was applied, the status moves now. */
+        fun act() {
+            busyUntilMs = SystemClock.elapsedRealtime() + AutoSelectorPollRate.BUSY_WINDOW_MS
+            kick.trySend(Unit)
+        }
+
         var sample: AutoSelectorCore.Sample? = null
         var exhaustedSinceMs = 0L
         var lastHealthPersistMs = System.currentTimeMillis()
@@ -113,6 +126,9 @@ object AutoSelectorRuntime {
 
     /** The status as the callbacks carry it, or with [withMembers] with the member table. */
     fun statusJson(withMembers: Boolean): String = synchronized(lock) { compose(withMembers) }.toJson()
+
+    /** Crown (touch point 38): the status without its member table for a reader in this process, no JSON round trip. */
+    fun status(): AutoSelectorStatus = synchronized(lock) { compose(false) }
 
     // ------------------------------------------------------------------------------------------------ start path
 
@@ -264,7 +280,7 @@ object AutoSelectorRuntime {
                 return@launch post(app.getString(R.string.autosel_notice_select_failed, e.readableMessage))
             }
             post(if (memberId < 0) R.string.autosel_notice_automatic else R.string.autosel_notice_pinned)
-            run.kick.trySend(Unit)
+            run.act()
         }
     }
 
@@ -284,7 +300,7 @@ object AutoSelectorRuntime {
                 return@launch post(app.getString(R.string.autosel_notice_recheck_failed, e.readableMessage))
             }
             post(R.string.autosel_notice_rechecking)
-            run.kick.trySend(Unit)
+            run.act()
         }
     }
 
@@ -304,7 +320,12 @@ object AutoSelectorRuntime {
                     withContext(Dispatchers.IO) { runCatching { AutoSelectorProfiles.needsRanking(id) }.getOrDefault(false) }
                 )
             if (ranked) measure(run.service, profileId, id, stale.orEmpty())
+            // Crown (touch point 33): an exhausted pool reranked into the members already running restarts for nothing
+            val same = stale != null && ranked && withContext(Dispatchers.IO) {
+                runCatching { ExhaustedPool.buildsSame(id, run.build.memberIds, run.build.rejected.keys) }.getOrDefault(false)
+            }
             if (claim() && current() === run && run.service.data.state.canStop) {
+                if (same) return@launchPending keepExhausted(run)
                 if (ranked) synchronized(lock) { rankedFor = profileId }
                 run.service.stopRunner(true)
             }
@@ -344,9 +365,14 @@ object AutoSelectorRuntime {
      * monitor's network check. Behind fixed hops nothing is measured: the members that ran move behind the rest of the
      * pool and the next ones run, unless the pool holds no others.
      */
-    private fun onExhausted(run: Run) {
+    private fun onExhausted(run: Run, pauseS: Int) {
         if (SagerNet.underlyingNetwork == null) {
             Logs.w("[Auto selector] Every profile is failing, but this device has no network connection — keeping the current pool.")
+            return
+        }
+        // Crown (touch point 33): the simple UI's network check found no internet in this network
+        if (SimpleHooks.networkUnusable()) {
+            Logs.w("[Auto selector] Every profile is failing, but the last network check found no internet — keeping the current pool.")
             return
         }
         // Crown (touch point 27): the telemetry's auto_rebuild of an exhausted pool, sent where it really rebuilds
@@ -365,12 +391,34 @@ object AutoSelectorRuntime {
             }
             return
         }
-        Logs.w("[Auto selector] Every running profile stopped working — rebuilding from the next best candidates.")
-        ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.EXHAUSTED, counts, true)
-        post(R.string.autosel_notice_exhausted)
         scope.launch(Dispatchers.IO) {
+            // Crown (touch point 33): no rebuild when it cannot run other members, and no new test of a fresh failure
+            val build = run.build
+            if (!ExhaustedPool.rebuildCanChange(build.selectorId, build.memberIds, build.rejected.keys)) return@launch keepExhausted(run)
+            Logs.w("[Auto selector] Every running profile stopped working — rebuilding from the next best candidates.")
+            ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.EXHAUSTED, counts, true)
+            post(R.string.autosel_notice_exhausted)
             val stale = AutoSelectorProfiles.load(run.build.selectorId)?.lastBuilt ?: run.build.memberIds
-            withContext(Dispatchers.Main) { if (current() === run) rebuild(run, stale) }
+            val retested = ExhaustedPool.retested(stale, pauseS)
+            withContext(Dispatchers.Main) { if (current() === run) rebuild(run, retested) }
+        }
+    }
+
+    /**
+     * Crown (touch point 33): every member of [run] fails and a rebuild would run the same ones, so the core keeps
+     * running (no dropped connections) and probes them all now; it switches by itself once one answers.
+     */
+    private fun keepExhausted(run: Run) {
+        if (current() !== run) return
+        Logs.w("[Auto selector] Every profile is failing and no other one can be built — keeping the core and rechecking.")
+        scope.launch(Dispatchers.IO) {
+            try {
+                run.core.recheck()
+            } catch (e: Exception) {
+                Logs.w(e)
+            }
+            post(app.getString(R.string.simple_autosel_all_unreachable))
+            run.act()
         }
     }
 
@@ -511,11 +559,12 @@ object AutoSelectorRuntime {
 
     // ------------------------------------------------------------------------------------------------ monitor
 
-    /** AutoSelectorMonitor::Loop: every 2 s, every 10 s while the screen is off. */
+    /** AutoSelectorMonitor::Loop: every 2 s, every 10 s while the screen is off or nobody looks (AutoSelectorPollRate). */
     private fun startMonitor(run: Run) {
         val job = scope.launch(Dispatchers.IO) {
             val screenOn = run.service.data.notification?.screenOn
             if (screenOn != null) launch { screenOn.drop(1).collect { if (it) run.kick.trySend(Unit) } }
+            var shownMs = 0L
             while (isActive) {
                 val sample = try {
                     run.core.sample()
@@ -524,7 +573,10 @@ object AutoSelectorRuntime {
                     null
                 }
                 if (sample != null) onSample(run, sample)
-                withTimeoutOrNull(if (screenOn?.value == false) POLL_SCREEN_OFF_MS else POLL_MS) { run.kick.receive() }
+                val waitMs = pollInterval(run, screenOn?.value != false) // Crown (touch point 38)
+                if (waitMs != shownMs) Logs.d("[Auto selector] status read every ${waitMs / 1000} s")
+                shownMs = waitMs
+                withTimeoutOrNull(waitMs) { run.kick.receive() }
             }
         }
         val attached = synchronized(lock) {
@@ -533,11 +585,25 @@ object AutoSelectorRuntime {
         if (!attached) job.cancel()
     }
 
+    /** Crown (touch point 38): the wait before the next read of [run], [AutoSelectorPollRate]. */
+    private fun pollInterval(run: Run, screenOn: Boolean): Long {
+        val binder = run.service.data.binder
+        val watched = binder.uiForeground() || binder.hasCallback(SagerConnection.CONNECTION_ID_AUTO_SELECTOR)
+        val (phase, exhausting) = synchronized(lock) { run.sample?.phase to (run.exhaustedSinceMs != 0L) }
+        return AutoSelectorPollRate.intervalMs(screenOn, watched, SystemClock.elapsedRealtime(), run.busyUntilMs, phase, exhausting)
+    }
+
+    /** Crown (touch point 38): a screen of the app came to the front or the status screen opened: read the status now. */
+    fun uiShown() {
+        current()?.kick?.trySend(Unit)
+    }
+
     /** AutoSelectorMonitor::poll after the read: the exhausted-pool rule and the PersistHealth schedule. */
     private fun onSample(run: Run, sample: AutoSelectorCore.Sample) {
         val now = System.currentTimeMillis()
         val idle = run.service.data.idlePaused(run.core.box)
         var exhausted = false
+        var pauseS = 0
         var persist = false
         synchronized(lock) {
             if (this.run !== run) return
@@ -555,13 +621,15 @@ object AutoSelectorRuntime {
             if (run.exhaustedSinceMs != 0L && now - run.exhaustedSinceMs >= EXHAUSTED_GRACE_MS) {
                 if (lastRebuildRequestMs == 0L || now - lastRebuildRequestMs >= rebuildBackoffS * 1000L) {
                     lastRebuildRequestMs = now
+                    pauseS = rebuildBackoffS // Crown (touch point 33)
                     rebuildBackoffS = if (rebuildBackoffS == 0) REBUILD_BACKOFF_MIN_S
                     else minOf(rebuildBackoffS * 2, REBUILD_BACKOFF_MAX_S)
                     run.exhaustedSinceMs = 0
                     exhausted = true
                 }
             }
-            if (usable > 0) rebuildBackoffS = 0
+            // Crown (touch point 33): only a member that answered ends the backoff; a restarted core's are untested a while
+            if (sample.members.any { it.isUsable || it.isSuspect }) rebuildBackoffS = 0
             persist = now - run.lastHealthPersistMs >= HEALTH_PERSIST_MS
         }
         // Nothing shows it while the screen is off, and a frozen UI process would only pile the callbacks up; the
@@ -570,7 +638,7 @@ object AutoSelectorRuntime {
         if (persist) persistHealth(run)
         // Crown (touch point 27): the member it runs, its switches and the core's probes, for the telemetry
         ConnectionTelemetry.onAutoSample(run.build.selectorId, run.build.members, sample)
-        if (exhausted) onExhausted(run)
+        if (exhausted) onExhausted(run, pauseS)
     }
 
     /** AutoSelectorMonitor::PersistHealth of the last sample. */

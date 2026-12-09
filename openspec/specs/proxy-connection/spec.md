@@ -13,6 +13,12 @@ The connection service SHALL expose exactly the states Connecting, Connected, St
 - **WHEN** the user starts a profile from the UI
 - **THEN** the service reports Connecting, and on success reports Connected; failures surface as an error state with a user-visible message
 
+#### Scenario: Start while a test session runs
+- **WHEN** the user starts a profile while another test session (a manual test, a test after a subscription
+  update) holds the test engine
+- **THEN** the service does not stay in Connecting until that session ends; it waits for the engine at most 5 s
+  (auto-selector, «Ranking before a start does not wait on another test»)
+
 #### Scenario: Stop a running connection
 - **WHEN** the user stops a connected service
 - **THEN** the service reports Stopping and then Stopped, and the VPN interface is torn down
@@ -20,6 +26,13 @@ The connection service SHALL expose exactly the states Connecting, Connected, St
 #### Scenario: Service process crashed
 - **WHEN** an uncaught exception is thrown in the service process
 - **THEN** the process ends (diagnostics-logging, «Crash and error reporting path») instead of living on with its core and tunnel out of control; the UI, the notification, the tile and the widgets show the connection stopped, or connected again once the restore below brings it back
+
+### Requirement: Network changes do not hold the state machine
+A default-network change MUST NOT delay the Connecting or Stopping transition by more than the core's own wait for its network: a core start SHALL wait only for its own first network update, at most 3 s, and a core stop SHALL wait for no network listener. Network listeners SHALL run off the service's main thread, each in event order, and a slow one MUST NOT delay another.
+
+#### Scenario: Stop right after a network switch
+- **WHEN** the user stops the VPN while the device is switching between Wi-Fi and mobile data
+- **THEN** the service reaches Stopped as fast as after a stop on a stable network, and the notification stays responsive
 
 ### Requirement: In-place restart keeps traffic inside the tunnel
 Switching the profile of a running service or reloading it (from the UI, the notification, a widget, the auto-selector, the network regime watcher or a subscription refresh) MUST NOT let traffic leave around the tunnel while the VPN interface configuration stays the same, and SHALL keep any gap to what Android imposes when it changes. The service SHALL build the next core while the running one still carries traffic, and SHALL close the running core only once the next one is built. The VPN interface of the running core MUST stay the VPN network until the next core takes it over: when the next core asks for an interface with the same configuration (addresses, routes, DNS, MTU, app lists with the uids their packages have at that moment, so a listed app installed or removed since counts as a change, HTTP proxy, bypass and metered flags), it SHALL get the same interface without a new `VpnService.Builder.establish()`, so the interface never changes; otherwise `establish()` replaces it. The kept interface MUST be closed when the restart does not end in a running core: the next core fails to start, a stop arrives during the restart, or the service stops. When the next core cannot be built, the restart SHALL fall back to closing the tunnel first and starting as a plain start. The app SHALL own the file descriptor of each VPN interface it establishes; the core works on its own duplicate and never takes the app's one down. A changed interface configuration is only as seamless as Android makes it: `establish()` resets the old interface before the network has the new one's routes, and a change of the allowed or disallowed apps or of the bypass flag makes Android disconnect the old VPN network before the new one connects (AOSP `Vpn.updateLinkPropertiesInPlaceIfPossible`), and a change of the metered flag, or of the uids of unchanged app lists (a listed app installed, removed or reinstalled since), MUST close the old interface before the next `establish()`, as a plain restart, because Android sets that flag and the uids only when it creates the network and hands the network over whenever the package names are the same (AOSP `Vpn.agentConnect`, `Vpn.updateLinkPropertiesInPlaceIfPossible`); the app cannot close those gaps, and «Always-on VPN» with «Block connections without VPN» is the protection there.

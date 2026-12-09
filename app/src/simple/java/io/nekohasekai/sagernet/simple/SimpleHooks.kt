@@ -6,11 +6,16 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
+import io.nekohasekai.sagernet.simple.autoselector.ExhaustedPool
+import io.nekohasekai.sagernet.simple.autoselector.WarmCutoff
 import io.nekohasekai.sagernet.simple.modes.AutoRegime
 import io.nekohasekai.sagernet.simple.modes.ManagedAuto
+import io.nekohasekai.sagernet.simple.modes.TrafficMode
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
 import io.nekohasekai.sagernet.simple.repair.ServiceConnects
 import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
+import io.nekohasekai.sagernet.simple.regime.RegimeStore
+import io.nekohasekai.sagernet.simple.regime.WhitelistZoneState
 import io.nekohasekai.sagernet.simple.subs.FetchMark
 import io.nekohasekai.sagernet.simple.subs.SubscriptionAlerts
 import io.nekohasekai.sagernet.simple.subs.SubscriptionState
@@ -36,6 +41,13 @@ object SimpleHooks {
     /** A restart in place is in flight: the connection goes on and keeps its start. Lives only in `:bg`. */
     @Volatile
     private var restarting = false
+
+    /**
+     * Called right after the service reports Connecting (also a restart in place): the network check of «Авто» starts
+     * with the connect, not after it. A start that fails ends it in [onServiceStopped].
+     */
+    @JvmStatic
+    fun onServiceConnecting() = guarded { NetworkRegimeWatcher.serviceConnecting() }
 
     /** Called just before the service reports Connected, so the UI finds the time when it gets the state. */
     @JvmStatic
@@ -132,12 +144,7 @@ object SimpleHooks {
      */
     @JvmStatic
     fun watchIntervalSec(selectorId: Long, selector: AutoSelector): Int = try {
-        val store = DataStore.configurationStore
-        val managed = selectorId > 0L && (
-            store.getLong(TrafficModes.KEY_MANAGED_AUTO) == selectorId ||
-                store.getLong(TrafficModes.KEY_MANAGED_AUTO_WHITELIST) == selectorId
-            )
-        ManagedAuto.watchIntervalSec(selector, managed)
+        ManagedAuto.watchIntervalSec(selector, isManagedAuto(selectorId))
     } catch (e: Exception) {
         Logs.w(e)
         selector.watchIntervalSec
@@ -145,6 +152,78 @@ object SimpleHooks {
         // No app context (the generator in JVM unit tests): DataStore fails to initialize.
         Logs.w(e)
         selector.watchIntervalSec
+    }
+
+    /**
+     * Touch point 22 (ConfigGenerator.buildAutoSelectorGroup): the check timeout of auto-selector [selectorId]'s config,
+     * the short one of a managed «Авто» ([io.nekohasekai.sagernet.simple.modes.ManagedAuto.probeTimeoutMs]); null
+     * (the core's default) for the others and when the settings cannot be read.
+     */
+    @JvmStatic
+    fun probeTimeoutMs(selectorId: Long): Int? = try {
+        ManagedAuto.probeTimeoutMs(isManagedAuto(selectorId))
+    } catch (e: Exception) {
+        Logs.w(e)
+        null
+    } catch (e: LinkageError) {
+        // No app context (the generator in JVM unit tests): DataStore fails to initialize.
+        Logs.w(e)
+        null
+    }
+
+    /**
+     * Touch point 37 (SettingsMapper's selector store, read by AutoSelectorPlanner and ConfigGenerator's warm health):
+     * unix seconds before which a stored result of auto-selector [selectorId]'s members was taken in another network
+     * ([WarmCutoff]) for a managed «Авто»; 0 (every result counts, upstream's) for the others and when the settings
+     * cannot be read.
+     */
+    @JvmStatic
+    fun warmCutoff(selectorId: Long, now: Long): Long = try {
+        if (!isManagedAuto(selectorId)) {
+            0L
+        } else {
+            val since = RegimeStore.networkSince()
+            val network = RegimeStore.currentNetwork()
+            val bootMs = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+            WarmCutoff.of(since, network, now, bootMs).also {
+                val seen = since?.let { (handle, atMs) -> "network $handle seen at ${atMs / 1000}" } ?: "no network seen"
+                Logs.i("[Auto selector] results count from ${now - it} s ago (network now $network, $seen)")
+            }
+        }
+    } catch (e: Exception) {
+        Logs.w(e)
+        0L
+    } catch (e: LinkageError) {
+        // No app context (the generator in JVM unit tests): DataStore fails to initialize.
+        Logs.w(e)
+        0L
+    }
+
+    /** Whether [selectorId] is one of the managed «Авто» selectors. Reads the settings, so it may throw. */
+    private fun isManagedAuto(selectorId: Long): Boolean {
+        if (selectorId <= 0L) return false
+        val store = DataStore.configurationStore
+        return store.getLong(TrafficModes.KEY_MANAGED_AUTO) == selectorId ||
+            store.getLong(TrafficModes.KEY_MANAGED_AUTO_WHITELIST) == selectorId
+    }
+
+    /**
+     * Touch point 33 (AutoSelectorRuntime.onExhausted): the network watcher's last check of the physical network now
+     * found no internet, so no server can answer and a rebuild would only restart the core for nothing. False when no
+     * such check ran in this run, when it is old ([ExhaustedPool.NO_INTERNET_TRUST_MS]), and once the watcher no longer
+     * checks (it does only for the simple UI's «Авто» or a configuration for whitelists): a finding left from before a
+     * mode change is never checked again.
+     */
+    @JvmStatic
+    fun networkUnusable(): Boolean {
+        return try {
+            val (finding, atMs) = NetworkRegimeWatcher.currentNetworkFinding() ?: return false
+            ExhaustedPool.networkUnusable(finding, SystemClock.elapsedRealtime() - atMs) &&
+                ((TrafficModes.isModeStored() && TrafficModes.mode() == TrafficMode.AUTO) || WhitelistZoneState.use() != null)
+        } catch (e: Exception) {
+            Logs.w(e)
+            false
+        }
     }
 
     /** The service must never fail because of the simple UI. */

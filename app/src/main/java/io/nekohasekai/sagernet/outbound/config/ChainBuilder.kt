@@ -1,6 +1,7 @@
 package io.nekohasekai.sagernet.outbound.config
 
 import io.nekohasekai.sagernet.outbound.BuildContext
+import io.nekohasekai.sagernet.outbound.BuildResult
 import io.nekohasekai.sagernet.outbound.Outbound
 import io.nekohasekai.sagernet.outbound.common.relaxXrayTcpKeepAlive
 import io.nekohasekai.sagernet.outbound.common.setXrayDialerProxy
@@ -11,6 +12,7 @@ import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
 import io.nekohasekai.sagernet.outbound.types.Custom
 import io.nekohasekai.sagernet.outbound.types.Socks
+import java.util.IdentityHashMap
 
 /** ChainBuildRequest (generate.cpp:1413-1428). */
 internal class ChainRequest(
@@ -116,6 +118,24 @@ internal class ChainBuilder(
     private val state: BuildState,
     private val warp: Outbound? = null,
 ) {
+    // Crown (#125): a hop's Build / BuildXray from candidateError, lent to the core member check and taken by the one
+    // chain that builds the hop next, so an auto-selector member is built once per config instead of three times.
+    // The chain writes tag and detour into the JSON, so a taken build is gone; the next chain of that hop builds
+    // again. Custom (the Xray full config bridge port is set while its chain is built) and extra-core hops are not kept.
+    private val candidateBuilds = IdentityHashMap<Outbound, BuildResult>()
+
+    /** The build of [outbound] candidateError kept, unchanged; null when there is none. */
+    fun candidateBuild(outbound: Outbound): BuildResult? = candidateBuilds[outbound]
+
+    /** Whether this builder's hops are built under [context], so its builds stand for builds under [context]. */
+    fun buildsUnder(context: BuildContext): Boolean = ctx == context
+
+    /** BuildXray when [xray], else Build: the kept build when candidateError made the same one, else a new one. */
+    private fun hopBuild(outbound: Outbound, xray: Boolean): BuildResult {
+        if (outbound.isXray() == xray) candidateBuilds.remove(outbound)?.let { return it }
+        return if (xray) outbound.buildXray(ctx) else outbound.buildChecked(ctx)
+    }
+
     /** usesXrayCore (generate.cpp:428-431). */
     fun usesXrayCore(outbound: Outbound): Boolean = outbound.isXray() || outbound.isXrayFullConfig()
 
@@ -290,6 +310,7 @@ internal class ChainBuilder(
             } else {
                 val result = if (outbound.isXray()) outbound.buildXray(ctx) else outbound.buildChecked(ctx)
                 if (!result.ok) return result.error
+                if (outbound !is Custom && !outbound.isExtraCore()) candidateBuilds[outbound] = result
             }
         }
         return ""
@@ -454,7 +475,7 @@ internal class ChainBuilder(
             if (opts.warpWrap && idx == 1) tag = Tags.WARP_BYPASS
             if (opts.markIngress && idx == 0) state.singIngressTags.add(tag)
             val hop = hops[idx]
-            val result = hop.outbound.buildChecked(ctx)
+            val result = hopBuild(hop.outbound, xray = false)
             if (!result.ok) {
                 state.error += result.error
                 return
@@ -490,7 +511,7 @@ internal class ChainBuilder(
             val nextTag = if (idx < hops.size - 1 || bridge.needed) hopTag(opts.prefix, opts.startSuffix + idx + 1) else ""
             if (opts.includeProxy && idx == 0) tag = Tags.PROXY
             if (idx == 0) state.xrayIngressTags.add(tag)
-            val result = hops[idx].outbound.buildXray(ctx)
+            val result = hopBuild(hops[idx].outbound, xray = true)
             if (!result.ok) {
                 state.error += result.error
                 return

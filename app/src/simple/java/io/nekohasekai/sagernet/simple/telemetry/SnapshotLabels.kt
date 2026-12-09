@@ -344,6 +344,7 @@ object SnapshotLabels {
         TrafficModes.KEY_COUNTRY_CHOICE to send(SnapshotType.STRING, null),
         RegimeStore.KEY_REGIME to skip("the network regime, sent by `regime_change`"),
         RegimeStore.KEY_NETWORK_SINCE to skip(STATE),
+        RegimeStore.KEY_RECENT to skip("results of recent networks, the one in effect is sent by `regime_change`"),
         RegimeStore.KEY_WHITELIST_RULES to skip("the network regime in effect, sent by `regime_change`"),
         AutoRecheck.KEY_LAST_AT to skip(TIME),
         // Upstream's restore writes it (BackupRestore's private REMEMBER_ID): the selected profile of a backup.

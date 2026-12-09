@@ -1,13 +1,14 @@
 package io.nekohasekai.sagernet.simple.modes
 
 import io.nekohasekai.sagernet.R
-import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.bg.CoreRuntime
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.config.ClashModeOverlay
 import io.nekohasekai.sagernet.outbound.config.Tags
 import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
 import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
+import io.nekohasekai.sagernet.simple.regime.RegimeHold
 import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import io.throneproj.mobile.Instance
 
@@ -55,10 +56,13 @@ object AutoRegime {
      * network the device is in now (a result of another network does not count), the routing profile's own otherwise.
      * The network is the watcher's own (the one its results are accepted for): DefaultNetworkListener, which
      * RegimeStore.currentNetwork follows, may report a change tens of seconds after the check of the new network ended.
+     * Right after a network change the watcher holds the result in force ([NetworkRegimeWatcher.rulesHeld]) until the
+     * new network has one or the hold runs out: the stored result counts then whatever network it is of.
      */
     fun wanted(): String {
-        val network = NetworkRegimeWatcher.physicalNetwork() ?: RegimeStore.currentNetwork()
-        return wanted(TrafficModes.mode(), RegimeStore.read()?.whitelistsIn(network) == true)
+        val held = NetworkRegimeWatcher.rulesHeld()
+        val network = if (held) null else NetworkRegimeWatcher.physicalNetwork() ?: RegimeStore.currentNetwork()
+        return wanted(TrafficModes.mode(), RegimeHold.whitelistRules(RegimeStore.read(), held, network))
     }
 
     fun wanted(mode: TrafficMode, whitelistsDetected: Boolean): String =
@@ -66,9 +70,13 @@ object AutoRegime {
 
     private val lock = Any()
 
-    /** `:bg`: the running core, if there is one, takes the clash mode [wanted] asks for now. */
+    /**
+     * `:bg`: the running core, if there is one, takes the clash mode [wanted] asks for now. Only a started one: a core
+     * still being built (the network check runs while the service connects) reads the stored state in
+     * SimpleHooks.onCoreStarted, which comes right after it is attached as running.
+     */
     fun sync(reason: String) {
-        val box = DataStore.baseService?.data?.proxy?.boxOrNull ?: return
+        val box = CoreRuntime.running?.instance ?: return
         try {
             applyTo(box, reason)
         } catch (e: Exception) {

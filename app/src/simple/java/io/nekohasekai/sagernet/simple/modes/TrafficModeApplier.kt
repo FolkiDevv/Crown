@@ -468,6 +468,8 @@ object TrafficModeApplier {
     suspend fun applyRegime(
         context: Context,
         record: RegimeRecord,
+        /** False for a verdict taken from memory (RegimeStore.recent): only a check makes it new again. */
+        remember: Boolean = true,
         accept: (TrafficMode?, Long) -> ProbeGate.Verdict,
     ): Pair<ProbeGate.Verdict, ServiceChange> = withContext(Dispatchers.IO) {
         lock.withLock {
@@ -478,7 +480,7 @@ object TrafficModeApplier {
                 val mode = if (TrafficModes.isModeStored()) TrafficModes.mode() else null
                 verdict = accept(mode, TrafficModes.modeRevision())
                 if (verdict != ProbeGate.Verdict.ACCEPTED) return@runInTransaction
-                RegimeStore.write(record)
+                RegimeStore.write(record, remember)
                 val route = DataStore.currentRouteId
                 val managedRoute = route > 0L && (route == managed.smartRoute || route == managed.whitelistRoute)
                 if (mode != TrafficMode.AUTO || !managedRoute) return@runInTransaction

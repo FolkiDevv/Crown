@@ -13,17 +13,69 @@ The app SHALL, when auto-selector mode is enabled for the running connection, te
 - **WHEN** the active node fails its test while another candidate passes
 - **THEN** the app switches the connection to a passing candidate and shows the switch in the UI
 
+### Requirement: Ranking before a start does not wait on another test
+When a start must rank the selector's members but another test session holds the test engine for more than 5 s, the
+start SHALL go ahead on the pool as it stands and the ranking SHALL continue once the engine is free. That ranking
+SHALL NOT test again a member whose result the other session stored meanwhile, and SHALL rebuild the running
+selector only when the best members change.
+
+#### Scenario: Connect during a manual group test
+- **GIVEN** a URL test of a whole group is running
+- **WHEN** the user connects an auto-selector whose plan wants measurements
+- **THEN** the core starts within about 5 s plus its own start time, the group test is not stopped, and after it
+  ends only the members it left untested are tested
+
+### Requirement: Every candidate failing
+When every member of the running selector fails while the device has a network, the service SHALL NOT restart the
+connection unless a rebuild can run other members than the running ones. It SHALL instead ask the running core to
+re-check its members and show that no server answers. It MUST NOT URL-test again a member whose failure was recorded
+since the previous rebuild of the same outage, and only a member that answered SHALL end the rebuild backoff.
+
+#### Scenario: All servers down, nothing else to try
+- **GIVEN** a running auto-selector whose whole pool is in the running build
+- **WHEN** every member stops answering while the network works
+- **THEN** the connection is not restarted, the core re-checks the members, and the status says that no server answers
+- **AND** once a member answers again the core switches to it without a restart
+
+### Requirement: No rebuild without internet
+While the last network check of the simple interface found no internet in the current physical network less than
+10 minutes ago, and such checks still run for the current traffic mode, the service SHALL NOT rebuild or restart an
+auto-selector whose members all fail, the same as with no network at all. Otherwise (an older finding, classic
+interface, another traffic mode) the rules above apply unchanged.
+
+#### Scenario: Network check found no internet
+- **GIVEN** «Авто» in the simple interface and a network check of the current network that found no internet
+- **WHEN** every member of the running selector fails
+- **THEN** the connection is not rebuilt or restarted
+
+### Requirement: Start in another network
+For the managed «Авто», a stored test result taken before the running VPN session first saw the current physical
+network (any result, when that network is new or unknown) SHALL NOT be passed to the core as warm health, SHALL NOT
+order the build, and the core SHALL NOT restore the last run's pick from its cache file when such results were
+dropped. Other selectors keep every valid result.
+
+#### Scenario: Connect on cellular after a Wi-Fi session
+- **GIVEN** results from a Wi-Fi session that ranked server A first
+- **WHEN** the user connects «Авто» on cellular with Wi-Fi off
+- **THEN** the core starts without warm health, the members follow the group order, and the first pick is the first
+  member of the build, not A and not the cache file's pick
+
 ### Requirement: Failover time
 When the active node stops answering (connections refused, or accepted with no reply) while another candidate is
 confirmed working, the selector SHALL move new connections to that candidate within 20 s of the first failed
 connection. The app's managed selectors SHALL use check settings chosen for that (passive judging by real connections,
-a short watch interval of the active node), and the app MAY ask the running core for an immediate re-check of every
-member when its own check through the selector fails.
+a short watch interval and check timeout), and the app MAY ask the running core to re-check every member when its own
+check through the selector fails.
 
 #### Scenario: Server stops answering with a confirmed standby
 - **GIVEN** a running auto-selector with two members, both confirmed working
 - **WHEN** the active member starts accepting connections without ever replying
 - **THEN** within 20 s new connections go through the other member
+
+#### Scenario: Check timeout of the managed selectors
+- **GIVEN** the managed «Авто» and an auto-selector the user made
+- **WHEN** the configuration of each is built
+- **THEN** the managed one gives up a check of a server after 3.5 s, and the user's one keeps the core's default of 5 s
 
 ### Requirement: Candidate scope
 The user SHALL be able to constrain auto-selector to a group and to a minimum number of candidates, and the selector SHALL only switch among profiles within that scope.

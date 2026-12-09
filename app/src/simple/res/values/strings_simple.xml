@@ -55,6 +55,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_problem_lost_text">The VPN turned off unexpectedly. Repair can help find out why.</string>
     <string name="simple_problem_server_title">Server not responding</string>
     <string name="simple_problem_server_text">The VPN is on, but sites may not open through this server.</string>
+    <string name="simple_autosel_all_unreachable">No server answers — the connection stays up while they are checked again.</string>
     <string name="simple_problem_repair">Repair</string>
     <string name="simple_problem_dismiss">Hide</string>
     <string name="simple_repair_title">Repair</string>

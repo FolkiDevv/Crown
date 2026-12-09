@@ -3,9 +3,6 @@ package io.nekohasekai.sagernet.simple.regime
 import android.net.Network
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.simple.config.SimpleConfig
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
@@ -92,8 +89,10 @@ object NetworkProber {
         val partial: Boolean get() = regime == Regime.WHITELIST && allowed.any { !it.reachable }
 
         fun summary(): String {
+            val skipped = (allowed + blocked).count { it == ProbeOutcome.SKIPPED }
             val counts = "allowed ${allowed.count { it.reachable }}/${allowed.size}, " +
-                "blocked ${blocked.count { it.reachable }}/${blocked.size} reachable"
+                "blocked ${blocked.count { it.reachable }}/${blocked.size} reachable" +
+                if (skipped > 0) ", $skipped not awaited" else ""
             val gone = (allowed + blocked).count { it == ProbeOutcome.NETWORK_GONE }
             return when {
                 gone > 0 -> "$counts, $gone failed as the network went away"
@@ -103,21 +102,24 @@ object NetworkProber {
         }
     }
 
-    /** Checks [network] with the addresses of [config]; cancelling it aborts the requests. */
-    suspend fun probe(network: Network, config: SimpleConfig): Result {
+    /**
+     * Checks [network] with the addresses of [config]; cancelling it aborts the requests. With [stopAtNormal] (the
+     * watcher) the first blocked address that answers ends the check as [Regime.NORMAL] and the other requests are
+     * not awaited ([ProbeRound]); without it (the «Починка», which counts the answers) every request is awaited.
+     */
+    suspend fun probe(network: Network, config: SimpleConfig, stopAtNormal: Boolean = false): Result {
         val client = client(network, config)
         val start = System.nanoTime()
         try {
-            return coroutineScope {
-                val allowed = config.probesAllowed.map { async { request(client.http, it) } }
-                val blocked = config.probesBlocked.map { async { request(client.http, it) } }
-                Result(
-                    allowed.awaitAll(),
-                    blocked.awaitAll(),
-                    (System.nanoTime() - start) / 1_000_000,
-                    linkLost = SagerNet.connectivity.getLinkProperties(network) == null,
-                )
+            val (allowed, blocked) = ProbeRound.run(config.probesAllowed, config.probesBlocked, stopAtNormal) {
+                request(client.http, it)
             }
+            return Result(
+                allowed,
+                blocked,
+                (System.nanoTime() - start) / 1_000_000,
+                linkLost = SagerNet.connectivity.getLinkProperties(network) == null,
+            )
         } finally {
             client.close()
         }

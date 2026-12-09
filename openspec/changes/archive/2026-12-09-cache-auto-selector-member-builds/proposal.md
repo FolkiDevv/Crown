@@ -7,24 +7,24 @@
 
 ### Находка
 Режим «Авто» в simple — автовыбор с параметрами по умолчанию над всеми подписками
-(`app/src/simple/java/io/nekohasekai/sagernet/simple/modes/TrafficModes.kt:273-279`): `buildLimit = 300`, `poolCap = 1000`
-(`app/src/main/java/io/nekohasekai/sagernet/outbound/types/AutoSelector.kt:35-36`). Это основной путь «Подключить» в
+(`app/src/simple/java/io/nekohasekai/sagernet/simple/modes/TrafficModes.kt:273-279`): `buildLimit = 300`, пул до `POOL_CAP = 3000`
+(`app/src/main/java/io/nekohasekai/sagernet/outbound/types/AutoSelector.kt:35`, `:314`). Это основной путь «Подключить» в
 simple. При каждом старте и каждом reload такого профиля процесс `:bg` трижды собирает каждого из 300 участников и
 каждого отдельно проверяет ядром:
 
-1. **Структурная проверка.** `ConfigGenerator.rejectedMembers` (`outbound/config/ConfigGenerator.kt:1053-1066`) для
+1. **Структурная проверка.** `ConfigGenerator.rejectedMembers` (`outbound/config/ConfigGenerator.kt:1095-1110`) для
    каждого id вызывает `chains.candidateError(listOf(id))` — это `buildXray`/`buildChecked` участника
    (`outbound/config/ChainBuilder.kt:272-289`).
-2. **Проверка ядром.** Для прошедших — `CoreMemberCheck.rejected` (`database/SettingsMapper.kt:213-266`, подключается
-   только в `:bg`, `SettingsMapper.kt:42`, `:49`): участник собирается ещё раз и проверяется отдельным конфигом ядра,
+2. **Проверка ядром.** Для прошедших — `CoreMemberCheck.rejected` (`database/SettingsMapper.kt:213-267`, подключается
+   только в `:bg`, `SettingsMapper.kt:42`, `:51`): участник собирается ещё раз и проверяется отдельным конфигом ядра,
    в пуле потоков, который создаётся заново на каждый вызов:
    ```kotlin
-   // SettingsMapper.kt:217-219
+   // SettingsMapper.kt:221-223
    val pool = Executors.newFixedThreadPool(minOf(10, members.size))
    val verdicts = members.map { (_, outbound) -> pool.submit(Callable { coreError(outbound, ctx, logLevel) }) }
    ```
    `coreError` вызывает `Mobile.checkConfig(...)` или `Mobile.checkXrayConfig(...)` (`SettingsMapper.kt:236-260`).
-3. **Сборка.** При построении цепочки участника — третий `buildChecked` (`ChainBuilder.kt:439`).
+3. **Сборка.** При построении цепочки участника — третий `buildChecked` (`ChainBuilder.kt:457`).
 
 Вердикты между генерациями не сохраняются (`CoreMemberCheck` — объект без состояния), хотя участники от старта к старту
 почти не меняются: подписка обновляется раз в часы, а переподключение (смена сети, reload после правки настроек,
@@ -53,12 +53,12 @@ simple. При каждом старте и каждом reload такого п�
    снова живёт столько же — проверка повторяется для тех же участников.
 
 ## What Changes
-- Рекомендуется: кэш вердиктов проверки ядром в памяти `:bg`. Ключ — компактный JSON собранного участника (результат
-  `buildChecked`/`buildXray`) и уровень логов; значение — ошибка или «годен». Ограниченный размер (LRU на несколько тысяч
+- Рекомендуется: кэш вердиктов проверки ядром в памяти `:bg`. Ключ — вид проверки (`singbox` или `xray`) и ровно тот компактный JSON, который уходит в `Mobile.checkConfig` / `Mobile.checkXrayConfig` (вместе с `log.level`). Так покрыты все три ветки `CoreMemberCheck.coreError` (`SettingsMapper.kt:233-267`): обычный участник (`outbounds` или `endpoints`), Xray (`outbounds`) и полный конфиг Xray, который `buildChecked`/`buildXray` не вызывает, а берёт `configObject()` без `inbounds`. Не ключ из результата
+  `buildChecked`/`buildXray`: он не покрывает третью ветку и разную обёртку. Значение — ошибка или «годен». Ограниченный размер (LRU на несколько тысяч
   записей). Ядром проверяются только новые или изменившиеся участники. Смена `ThroneCore` означает новый процесс, кэш
   сбрасывается сам. Ключ из собранного JSON автоматически учитывает глобальные настройки, влияющие на сборку.
 - Не собирать участника трижды: результат сборки из `candidateError` передавать в `CoreMemberCheck` и в построение цепочки.
-  Осторожно с `Custom.bridgePort`, который назначается при сборке (`ChainBuilder.kt:331-332`).
+  Осторожно с `Custom.bridgePort`, который назначается при сборке (`ChainBuilder.kt:339-340`).
 - Пул потоков проверки создавать один раз на процесс, а не на каждый вызов (мелочь рядом с кэшем).
 - Проверка: та же трасса — на повторном подключении с той же подпиской пул проверки не появляется или живёт десятки мс;
   медиана «нажатие → Established» для «Авто»/3000 по 10 повторам падает примерно на 1 с на эмуляторе.
@@ -74,11 +74,11 @@ simple. При каждом старте и каждом reload такого п�
 ## Impact
 - **Код:** `database/SettingsMapper.kt` (`CoreMemberCheck`), `outbound/config/ConfigGenerator.kt` (`rejectedMembers`),
   `outbound/config/ChainBuilder.kt`.
-- **Upstream:** код upstream, точек правки форка в этих файлах нет — нужна новая точка правки (например,
+- **Upstream:** код upstream. В `ConfigGenerator.kt` (точки 22, 24) и `SettingsMapper.kt` (точка 24) точки правки уже есть, но не для этого места; в `ChainBuilder.kt` их нет — нужна новая точка правки (например,
   `SettingsMapper.kt`: «кэш проверки участников автовыбора») или патч в upstream, где тот же недостаток.
 - **Ядро throne, сборка, инструменты:** ядро не меняется, только реже вызывается его проверка.
 - **Риски:** ключ кэша, не покрывающий что-то из собранного JSON, пропустит участника, которого ядро отвергнет, а один
-  такой участник валит старт всей группы (`ConfigGenerator.kt:911`). Поэтому ключ — именно собранный JSON, а не id профиля.
+  такой участник валит старт всей группы (`ConfigGenerator.kt:965`). Поэтому ключ — именно собранный JSON, а не id профиля.
   Частичная мера без кэша — уменьшить `buildLimit` управляемого селектора simple (решение продукта: меняет, сколько
   серверов пробует автовыбор).
 - **Проверка исправления:** трасса из «Как воспроизвести» до и после; юнит-тест на кэш — изменение поля участника меняет ключ.

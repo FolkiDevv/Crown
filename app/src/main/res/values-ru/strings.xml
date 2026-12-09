@@ -436,7 +436,7 @@
     <string name="autosel_error_no_members">У автовыбор нет пригодных участников</string>
     <string name="autosel_expected">Держать готовыми</string>
     <string name="autosel_expected_tip">Сколько профилей постоянно подтверждены как рабочие, чтобы сбой был покрыт мгновенно. При включённой балансировке между этими профилями и распределяется трафик.</string>
-    <string name="autosel_footer_exhausted">Сейчас ничего не работает — если это продолжится, селектор перестроится из следующих по рейтингу профилей.</string>
+    <string name="autosel_footer_exhausted">Сейчас ничего не работает — селектор продолжает проверять эти профили и перейдёт на первый ответивший; перестраивается он, только если можно запустить другие профили.</string>
     <string name="autosel_footer_last_round">Последний раунд проверки %s.</string>
     <string name="autosel_footer_last_switch_reason">Последнее переключение %1$s (%2$s).</string>
     <string name="autosel_footer_next_round">Через %d с.</string>

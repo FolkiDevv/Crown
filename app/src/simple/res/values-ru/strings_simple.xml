@@ -45,6 +45,7 @@
     <string name="simple_problem_lost_text">VPN неожиданно отключился. «Починка» поможет найти причину.</string>
     <string name="simple_problem_server_title">Сервер не отвечает</string>
     <string name="simple_problem_server_text">VPN включён, но сайты через этот сервер могут не открываться.</string>
+    <string name="simple_autosel_all_unreachable">Все серверы недоступны — соединение не прерывается, серверы проверяются снова.</string>
     <string name="simple_problem_repair">Починить</string>
     <string name="simple_problem_dismiss">Скрыть</string>
     <string name="simple_repair_title">Починка</string>
