@@ -1,9 +1,11 @@
 package io.nekohasekai.sagernet.bg.autoselector
 
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
+import io.nekohasekai.sagernet.bg.SagerConnection
 import io.nekohasekai.sagernet.bg.ServiceNotification
 import io.nekohasekai.sagernet.bg.proto.ProxyInstance
 import io.nekohasekai.sagernet.database.DataStore
@@ -46,8 +48,6 @@ import kotlin.coroutines.coroutineContext
  */
 object AutoSelectorRuntime {
 
-    private const val POLL_MS = 2000L
-    private const val POLL_SCREEN_OFF_MS = 10_000L
     private const val HEALTH_PERSIST_MS = 60_000L
     private const val EXHAUSTED_GRACE_MS = 20_000L
     private const val REBUILD_BACKOFF_MIN_S = 60
@@ -68,8 +68,19 @@ object AutoSelectorRuntime {
     ) {
         var monitor: Job? = null
 
-        /** Polls at once: an action was applied or the screen came on. */
+        /** Polls at once: an action was applied, the screen came on or a screen of the app came to the front. */
         val kick = Channel<Unit>(Channel.CONFLATED)
+
+        /** Crown (touch point 38): elapsedRealtime until which the status is read fast after a start or an action. */
+        @Volatile
+        var busyUntilMs = SystemClock.elapsedRealtime() + AutoSelectorPollRate.BUSY_WINDOW_MS
+
+        /** Crown (touch point 38): an action was applied, the status moves now. */
+        fun act() {
+            busyUntilMs = SystemClock.elapsedRealtime() + AutoSelectorPollRate.BUSY_WINDOW_MS
+            kick.trySend(Unit)
+        }
+
         var sample: AutoSelectorCore.Sample? = null
         var exhaustedSinceMs = 0L
         var lastHealthPersistMs = System.currentTimeMillis()
@@ -266,7 +277,7 @@ object AutoSelectorRuntime {
                 return@launch post(app.getString(R.string.autosel_notice_select_failed, e.readableMessage))
             }
             post(if (memberId < 0) R.string.autosel_notice_automatic else R.string.autosel_notice_pinned)
-            run.kick.trySend(Unit)
+            run.act()
         }
     }
 
@@ -286,7 +297,7 @@ object AutoSelectorRuntime {
                 return@launch post(app.getString(R.string.autosel_notice_recheck_failed, e.readableMessage))
             }
             post(R.string.autosel_notice_rechecking)
-            run.kick.trySend(Unit)
+            run.act()
         }
     }
 
@@ -404,7 +415,7 @@ object AutoSelectorRuntime {
                 Logs.w(e)
             }
             post(app.getString(R.string.simple_autosel_all_unreachable))
-            run.kick.trySend(Unit)
+            run.act()
         }
     }
 
@@ -545,11 +556,12 @@ object AutoSelectorRuntime {
 
     // ------------------------------------------------------------------------------------------------ monitor
 
-    /** AutoSelectorMonitor::Loop: every 2 s, every 10 s while the screen is off. */
+    /** AutoSelectorMonitor::Loop: every 2 s, every 10 s while the screen is off or nobody looks (AutoSelectorPollRate). */
     private fun startMonitor(run: Run) {
         val job = scope.launch(Dispatchers.IO) {
             val screenOn = run.service.data.notification?.screenOn
             if (screenOn != null) launch { screenOn.drop(1).collect { if (it) run.kick.trySend(Unit) } }
+            var shownMs = 0L
             while (isActive) {
                 val sample = try {
                     run.core.sample()
@@ -558,13 +570,29 @@ object AutoSelectorRuntime {
                     null
                 }
                 if (sample != null) onSample(run, sample)
-                withTimeoutOrNull(if (screenOn?.value == false) POLL_SCREEN_OFF_MS else POLL_MS) { run.kick.receive() }
+                val waitMs = pollInterval(run, screenOn?.value != false) // Crown (touch point 38)
+                if (waitMs != shownMs) Logs.d("[Auto selector] status read every ${waitMs / 1000} s")
+                shownMs = waitMs
+                withTimeoutOrNull(waitMs) { run.kick.receive() }
             }
         }
         val attached = synchronized(lock) {
             (this.run === run).also { if (it) run.monitor = job }
         }
         if (!attached) job.cancel()
+    }
+
+    /** Crown (touch point 38): the wait before the next read of [run], [AutoSelectorPollRate]. */
+    private fun pollInterval(run: Run, screenOn: Boolean): Long {
+        val binder = run.service.data.binder
+        val watched = binder.uiForeground() || binder.hasCallback(SagerConnection.CONNECTION_ID_AUTO_SELECTOR)
+        val (phase, exhausting) = synchronized(lock) { run.sample?.phase to (run.exhaustedSinceMs != 0L) }
+        return AutoSelectorPollRate.intervalMs(screenOn, watched, SystemClock.elapsedRealtime(), run.busyUntilMs, phase, exhausting)
+    }
+
+    /** Crown (touch point 38): a screen of the app came to the front or the status screen opened: read the status now. */
+    fun uiShown() {
+        current()?.kick?.trySend(Unit)
     }
 
     /** AutoSelectorMonitor::poll after the read: the exhausted-pool rule and the PersistHealth schedule. */

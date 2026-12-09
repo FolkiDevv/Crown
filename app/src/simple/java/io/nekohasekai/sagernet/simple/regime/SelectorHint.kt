@@ -95,6 +95,13 @@ object SelectorHint {
         Reason.ORDINARY_TIER -> regime == Regime.NORMAL
     }
 
+    /**
+     * Whether [decide] refuses whatever the database and the system say: a check runs, this network's hints are spent,
+     * or the last check is too recent for any reason. The watcher asks it before it reads either.
+     */
+    fun refused(checkRunning: Boolean, hintsInRow: Int, nowMs: Long, lastCheckMs: Long?): Boolean =
+        checkRunning || hintsInRow >= MAX_IN_ROW || lastCheckMs != null && nowMs - lastCheckMs < MIN_INTERVAL_AFTER_NORMAL_MS
+
     /** The reason to check the network now, null when no check is due. */
     fun decide(input: Input): Reason? {
         with(input) {

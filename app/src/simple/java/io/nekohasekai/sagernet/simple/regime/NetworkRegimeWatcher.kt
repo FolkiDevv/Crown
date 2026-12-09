@@ -678,6 +678,9 @@ object NetworkRegimeWatcher {
         }
         if (signal == null || !SagerNet.power.isInteractive) return
         if (SelectorHint.answered(signal, owner.lastResult?.takeIf { it.network == handle }?.regime)) return
+        val now = SystemClock.elapsedRealtime()
+        // What memory alone refuses reads neither the database nor the system.
+        if (synchronized(lock) { SelectorHint.refused(owner.check?.isActive == true, owner.hintsInRow, now, owner.lastCheckMs) }) return
         // A change meanwhile ([forgetPollFacts]) makes what was read here stale: this poll then decides nothing.
         val (epoch, kept) = synchronized(lock) { owner.pollFactsEpoch to owner.pollFacts }
         val facts = kept?.takeIf { it.network == handle && it.selectorId == status.selectorId } ?: run {
@@ -691,28 +694,31 @@ object NetworkRegimeWatcher {
             synchronized(lock) { if (owner.pollFactsEpoch == epoch) owner.pollFacts = read }
             read
         }
+        // Under [lock]. A mobile network only adds reasons, so what is refused as if mobile asks the system nothing.
+        fun decide(cellular: Boolean) = SelectorHint.decide(
+            SelectorHint.Input(
+                status = status,
+                autoId = facts.managed.auto,
+                autoWhitelistId = facts.managed.autoWhitelist,
+                mode = facts.mode,
+                hasNetwork = true,
+                cellular = cellular,
+                screenOn = true,
+                whitelistsDetected = facts.stored?.whitelistsIn(handle) == true,
+                checkRunning = owner.check?.isActive == true,
+                nowMs = now,
+                lastCheckMs = owner.lastCheckMs,
+                hintsInRow = owner.hintsInRow,
+                normalDetected = facts.stored?.regime == Regime.NORMAL,
+                returnedMs = owner.returned?.takeIf { it.first == handle }?.second,
+            )
+        )
+        if (synchronized(lock) { decide(cellular = true) } == null) return
         val cellular = SagerNet.connectivity.getNetworkCapabilities(network)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
         synchronized(lock) {
             if (session !== owner || owner.network != network || owner.pollFactsEpoch != epoch) return
-            val reason = SelectorHint.decide(
-                SelectorHint.Input(
-                    status = status,
-                    autoId = facts.managed.auto,
-                    autoWhitelistId = facts.managed.autoWhitelist,
-                    mode = facts.mode,
-                    hasNetwork = true,
-                    cellular = cellular,
-                    screenOn = true,
-                    whitelistsDetected = facts.stored?.whitelistsIn(handle) == true,
-                    checkRunning = owner.check?.isActive == true,
-                    nowMs = SystemClock.elapsedRealtime(),
-                    lastCheckMs = owner.lastCheckMs,
-                    hintsInRow = owner.hintsInRow,
-                    normalDetected = facts.stored?.regime == Regime.NORMAL,
-                    returnedMs = owner.returned?.takeIf { it.first == handle }?.second,
-                )
-            ) ?: return
+            val reason = decide(cellular) ?: return
             owner.hintsInRow++
             start(
                 owner, network,

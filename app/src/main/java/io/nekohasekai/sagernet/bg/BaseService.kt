@@ -205,6 +205,10 @@ class BaseService {
             synchronized(callbackIds) {
                 if (callbackIds.put(binder, id) == null && !callbacks.register(cb)) callbackIds.remove(binder)
             }
+            // Crown (touch point 38): a screen that shows the status reads it now, not at the next slow poll.
+            if (id == SagerConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND || id == SagerConnection.CONNECTION_ID_AUTO_SELECTOR) {
+                AutoSelectorRuntime.uiShown()
+            }
         }
 
         private val broadcastMutex = Mutex()
