@@ -38,9 +38,10 @@ since the previous rebuild of the same outage, and only a member that answered S
 - **AND** once a member answers again the core switches to it without a restart
 
 ### Requirement: No rebuild without internet
-While the last network check of the simple interface found no internet in the current physical network, the service
-SHALL NOT rebuild or restart an auto-selector whose members all fail, the same as with no network at all. Without such
-a finding (classic interface, another traffic mode) the rules above apply unchanged.
+While the last network check of the simple interface found no internet in the current physical network less than
+10 minutes ago, and such checks still run for the current traffic mode, the service SHALL NOT rebuild or restart an
+auto-selector whose members all fail, the same as with no network at all. Otherwise (an older finding, classic
+interface, another traffic mode) the rules above apply unchanged.
 
 #### Scenario: Network check found no internet
 - **GIVEN** «Авто» in the simple interface and a network check of the current network that found no internet
