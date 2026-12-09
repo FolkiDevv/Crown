@@ -25,6 +25,18 @@ selector only when the best members change.
 - **THEN** the core starts within about 5 s plus its own start time, the group test is not stopped, and after it
   ends only the members it left untested are tested
 
+### Requirement: Every candidate failing
+When every member of the running selector fails while the device has a network, the service SHALL NOT restart the
+connection unless a rebuild can run other members than the running ones. It SHALL instead ask the running core to
+re-check its members and show that no server answers. It MUST NOT URL-test again a member whose failure was recorded
+since the previous rebuild of the same outage, and only a member that answered SHALL end the rebuild backoff.
+
+#### Scenario: All servers down, nothing else to try
+- **GIVEN** a running auto-selector whose whole pool is in the running build
+- **WHEN** every member stops answering while the network works
+- **THEN** the connection is not restarted, the core re-checks the members, and the status says that no server answers
+- **AND** once a member answers again the core switches to it without a restart
+
 ### Requirement: Failover time
 When the active node stops answering (connections refused, or accepted with no reply) while another candidate is
 confirmed working, the selector SHALL move new connections to that candidate within 20 s of the first failed
