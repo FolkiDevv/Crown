@@ -1,8 +1,11 @@
 package io.nekohasekai.sagernet.simple.regime
 
 import io.nekohasekai.sagernet.simple.regime.NetworkRecheck.Capabilities
+import io.nekohasekai.sagernet.simple.regime.NetworkRecheck.Trigger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NetworkRecheckTest {
@@ -23,27 +26,46 @@ class NetworkRecheckTest {
     private val portal = Capabilities(validated = false, captivePortal = true)
 
     @Test
-    fun firstReportIsNoReason() {
-        assertNull(NetworkRecheck.capabilityReason(null, validated))
-        assertNull(NetworkRecheck.capabilityReason(null, unvalidated))
+    fun firstReportIsNoTrigger() {
+        assertNull(NetworkRecheck.trigger(null, validated))
+        assertNull(NetworkRecheck.trigger(null, unvalidated))
     }
 
     @Test
-    fun becomingValidatedChecks() {
-        assertEquals("network validated", NetworkRecheck.capabilityReason(unvalidated, validated))
-        assertEquals("network validated", NetworkRecheck.capabilityReason(portal, validated))
+    fun becomingValidatedTriggers() {
+        assertEquals(Trigger.VALIDATED, NetworkRecheck.trigger(unvalidated, validated))
     }
 
     @Test
-    fun leavingPortalChecks() {
-        assertEquals("captive portal left", NetworkRecheck.capabilityReason(portal, unvalidated))
+    fun leavingPortalTriggersEvenWhenValidatedAtOnce() {
+        assertEquals(Trigger.PORTAL_LEFT, NetworkRecheck.trigger(portal, unvalidated))
+        assertEquals(Trigger.PORTAL_LEFT, NetworkRecheck.trigger(portal, validated))
     }
 
     @Test
-    fun otherChangesDoNot() {
-        assertNull(NetworkRecheck.capabilityReason(validated, validated))
-        assertNull(NetworkRecheck.capabilityReason(unvalidated, unvalidated))
-        assertNull(NetworkRecheck.capabilityReason(validated, unvalidated))
-        assertNull(NetworkRecheck.capabilityReason(unvalidated, portal))
+    fun otherChangesDoNotTrigger() {
+        assertNull(NetworkRecheck.trigger(validated, validated))
+        assertNull(NetworkRecheck.trigger(unvalidated, unvalidated))
+        assertNull(NetworkRecheck.trigger(validated, unvalidated))
+        assertNull(NetworkRecheck.trigger(unvalidated, portal))
+    }
+
+    /** An ordinary network: VALIDATED comes while its own check runs, or after it found a verdict. */
+    @Test
+    fun validatedDoesNotDoubleTheCheckOfAWorkingNetwork() {
+        assertFalse(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = true, awaitingVerdict = false))
+        assertFalse(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = false, awaitingVerdict = false))
+        assertFalse(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = true, awaitingVerdict = true))
+    }
+
+    @Test
+    fun validatedChecksANetworkWithoutVerdict() {
+        assertTrue(NetworkRecheck.startsCheck(Trigger.VALIDATED, checkRunning = false, awaitingVerdict = true))
+    }
+
+    @Test
+    fun leavingPortalAlwaysChecks() {
+        assertTrue(NetworkRecheck.startsCheck(Trigger.PORTAL_LEFT, checkRunning = true, awaitingVerdict = false))
+        assertTrue(NetworkRecheck.startsCheck(Trigger.PORTAL_LEFT, checkRunning = false, awaitingVerdict = false))
     }
 }

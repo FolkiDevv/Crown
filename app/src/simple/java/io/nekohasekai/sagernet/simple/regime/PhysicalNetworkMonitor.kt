@@ -17,12 +17,12 @@ import io.nekohasekai.sagernet.ktx.Logs
  * after another on one thread — and a listener per closed core box piles up there (upstream: the monitors of
  * NativeInterface are never removed), so a network change can reach the end of that queue tens of seconds late.
  *
- * [onChange] gets the new network, or null when it was lost; [onRecheck] gets the current network and the reason when
- * the system found it working ([NetworkRecheck.capabilityReason]). Both on this monitor's thread.
+ * [onChange] gets the new network, or null when it was lost; [onRecheck] gets the current network when it left a
+ * captive portal or became validated ([NetworkRecheck.trigger]). Both on this monitor's thread.
  */
 internal class PhysicalNetworkMonitor(
     private val onChange: (Network?) -> Unit,
-    private val onRecheck: (Network, String) -> Unit,
+    private val onRecheck: (Network, NetworkRecheck.Trigger) -> Unit,
 ) {
 
     private val thread = HandlerThread("simple-regime-network").apply { start() }
@@ -48,9 +48,9 @@ internal class PhysicalNetworkMonitor(
                 validated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
                 captivePortal = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
             )
-            val reason = NetworkRecheck.capabilityReason(capabilities, after)
+            val trigger = NetworkRecheck.trigger(capabilities, after)
             capabilities = after
-            if (reason != null) onRecheck(network, reason)
+            if (trigger != null) onRecheck(network, trigger)
         }
 
         override fun onLost(network: Network) {

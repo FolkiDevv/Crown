@@ -18,16 +18,32 @@ object NetworkRecheck {
     /** What of a network's capabilities matters here: the system's own check (VALIDATED) and a login page (CAPTIVE_PORTAL). */
     data class Capabilities(val validated: Boolean, val captivePortal: Boolean)
 
+    enum class Trigger(val text: String) {
+        PORTAL_LEFT("captive portal left"),
+        VALIDATED("network validated"),
+    }
+
     /**
-     * The reason to check the same network when its capabilities change from [before] to [after], null when none: it
-     * became validated, or left a captive portal. Null [before] is the first report of the network (its own check
+     * What changed when the network's capabilities went from [before] to [after], null when nothing that matters: it
+     * left a captive portal, or became validated. Null [before] is the first report of the network (its own check
      * runs already). The signals only start a check and never decide its verdict: in a network with whitelists the
      * system's check (Google addresses) usually fails, and a portal can be faked.
      */
-    fun capabilityReason(before: Capabilities?, after: Capabilities): String? = when {
+    fun trigger(before: Capabilities?, after: Capabilities): Trigger? = when {
         before == null -> null
-        !before.validated && after.validated -> "network validated"
-        before.captivePortal && !after.captivePortal -> "captive portal left"
+        before.captivePortal && !after.captivePortal -> Trigger.PORTAL_LEFT
+        !before.validated && after.validated -> Trigger.VALIDATED
         else -> null
+    }
+
+    /**
+     * Whether [trigger] starts a check of the current network now. Leaving a portal always does: a result found behind
+     * the portal is not the network's. VALIDATED comes a second or two after every ordinary network appears, while its
+     * own check runs: it starts one only when no check runs and the last one ended without a verdict ([awaitingVerdict]),
+     * so a working network is not checked twice and a running check is never cut short.
+     */
+    fun startsCheck(trigger: Trigger, checkRunning: Boolean, awaitingVerdict: Boolean): Boolean = when (trigger) {
+        Trigger.PORTAL_LEFT -> true
+        Trigger.VALIDATED -> !checkRunning && awaitingVerdict
     }
 }
