@@ -19,6 +19,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 class NetworkFanoutTest {
@@ -220,6 +221,39 @@ class NetworkFanoutTest {
         fanout.put(5)
         assertEquals(5, runBlocking { withTimeout(1_000) { pending.await() } })
         next.awaitSeen(5)
+    }
+
+    @Test
+    fun anInlineListenerHasEachEventBeforeAnyListenerCoroutine() {
+        // The service's listener writes the shared underlying network and reads it back for setUnderlyingNetworks; the
+        // app's inline listener writes the same field and must never put an older network there after it.
+        val stored = AtomicReference<Int?>()
+        fanout.startInline("app") { stored.set(it) }
+        val readBack = Collections.synchronizedList(mutableListOf<Pair<Int?, Int?>>())
+        fanout.start("service") { network ->
+            delay(5)
+            stored.set(network)
+            delay(5)
+            readBack += network to stored.get()
+        }
+        fanout.put(1)
+        assertEquals(1, stored.get()) // at once, on the publishing thread
+        fanout.lost(1)
+        assertEquals(null, stored.get())
+        fanout.put(2)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (readBack.size < 3 && System.currentTimeMillis() < deadline) Thread.sleep(5)
+        // Each read-back finds the listener's own network or a newer one, never an older one.
+        val order = listOf(1, null, 2)
+        readBack.toList().forEach { (own, seen) ->
+            assertTrue("$own then $seen", order.indexOf(seen) >= order.indexOf(own))
+        }
+        assertEquals(3, readBack.size)
+        fanout.stop("service")
+        assertEquals(0, unregistered.get())
+        fanout.stop("app")
+        assertEquals(1, unregistered.get())
+        assertEquals(1, registered.get())
     }
 
     @Test(expected = IllegalStateException::class)

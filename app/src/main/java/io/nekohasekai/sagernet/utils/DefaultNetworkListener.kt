@@ -45,6 +45,12 @@ object DefaultNetworkListener {
         fanout.start(key, listener).await()
     }
 
+    /**
+     * For a listener that only stores the network: it runs at once, ahead of every [start] listener, so a listener that
+     * writes the same store and reads it back (the service's setUnderlyingNetworks) never finds an older network there.
+     */
+    fun startInline(key: Any, listener: (Network?) -> Unit) = fanout.startInline(key, listener)
+
     suspend fun get() = if (fallback) @TargetApi(23) {
         SagerNet.connectivity.activeNetwork
             ?: throw UnknownHostException() // failed to listen, return current if available

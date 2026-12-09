@@ -18,7 +18,9 @@ import kotlinx.coroutines.launch
  *   once: no caller waits for a listener, and no listener runs on a caller's thread;
  * - each listener has its own coroutine in [scope] that takes its events in the order they happened, so one listener
  *   never sees a network after the loss that followed it, and a slow listener delays only itself;
- * - [start] returns the listener's first callback (with the known network), the only wait its caller may want.
+ * - [start] returns the listener's first callback (with the known network), the only wait its caller may want;
+ * - a listener that only stores the network ([startInline]) runs at once, under the lock, ahead of every listener
+ *   coroutine: a listener coroutine that reads that store after its own write never finds an older network there.
  *
  * Generic over the network type so the JVM tests need no `android.net.Network`.
  */
@@ -68,6 +70,8 @@ class NetworkFanout<N : Any>(
 
     private val lock = Any()
     private val slots = LinkedHashMap<Any, Slot>()
+    private val inline = LinkedHashMap<Any, (N?) -> Unit>()
+    private val empty get() = slots.isEmpty() && inline.isEmpty()
     private var network: N? = null
     private val pendingRequests = ArrayList<CompletableDeferred<N>>()
 
@@ -79,22 +83,42 @@ class NetworkFanout<N : Any>(
     fun start(key: Any, listener: suspend (N?) -> Unit): Deferred<Unit> = synchronized(lock) {
         val replaced = slots.remove(key)
         replaced?.close()
-        if (slots.isEmpty() && replaced == null) register()
+        val replacedInline = inline.remove(key)
+        if (empty && replaced == null && replacedInline == null) register()
         val slot = Slot(key, listener)
         slots[key] = slot
         val first = CompletableDeferred<Unit>()
         val known = network
-        if (known != null) slot.offer(Item(Kind.START, known, clock(), slots.size, first)) else first.complete(Unit)
+        if (known != null) {
+            slot.offer(Item(Kind.START, known, clock(), slots.size + inline.size, first))
+        } else {
+            first.complete(Unit)
+        }
         slot.job = scope.launch { work(slot) }
         first
+    }
+
+    /**
+     * As [start] for a listener that only stores the network (no IPC, no waiting): it runs at once on the caller's or the
+     * event's thread, under the lock, before any listener coroutine gets the event.
+     */
+    fun startInline(key: Any, listener: (N?) -> Unit) = synchronized(lock) {
+        val replaced = slots.remove(key)
+        replaced?.close()
+        val replacedInline = inline.remove(key)
+        if (empty && replaced == null && replacedInline == null) register()
+        inline[key] = listener
+        network?.let { listener(it) }
     }
 
     /** Removes the listener: it gets no more events, and a callback in progress is cancelled at its next suspension. */
     fun stop(key: Any) {
         synchronized(lock) {
-            val slot = slots.remove(key) ?: return
-            slot.close()
-            if (slots.isEmpty()) {
+            val slot = slots.remove(key)
+            val removedInline = inline.remove(key)
+            if (slot == null && removedInline == null) return
+            slot?.close()
+            if (empty) {
                 network = null
                 runCatching { unregister() }.onFailure { log.warn("DefaultNetworkListener unregister failed", it) }
             }
@@ -103,7 +127,7 @@ class NetworkFanout<N : Any>(
 
     /** The current network, or a wait for the next one. Needs a listener, as upstream did. */
     fun awaitNetwork(): Deferred<N> = synchronized(lock) {
-        check(slots.isNotEmpty()) { "Getting network without any listeners is not supported" }
+        check(!empty) { "Getting network without any listeners is not supported" }
         network?.let { CompletableDeferred(it) } ?: CompletableDeferred<N>().also { pendingRequests += it }
     }
 
@@ -127,8 +151,16 @@ class NetworkFanout<N : Any>(
                 Kind.START -> error("not an event")
             }
             val value = network
-            slots.values.forEach { it.offer(Item(kind, value, begin, slots.size, null)) }
-            slots.size
+            val count = slots.size + inline.size
+            inline.forEach { (key, listener) ->
+                try {
+                    listener(value)
+                } catch (e: Exception) {
+                    log.warn("DefaultNetworkListener ${kind.text} listener=${label(key)} failed", e)
+                }
+            }
+            slots.values.forEach { it.offer(Item(kind, value, begin, count, null)) }
+            count
         }
         // Diagnostics (night / airplane mode, #131): elapsed is the hand-off only; each listener logs its own time.
         val line = "DefaultNetworkListener ${kind.text} network=$event listeners=$listeners " +
@@ -156,10 +188,9 @@ class NetworkFanout<N : Any>(
             item.firstCallback?.complete(Unit)
             throw e
         } catch (e: Throwable) {
+            log.warn("DefaultNetworkListener ${item.kind.text} listener=${label(slot.key)} failed", e)
             val first = item.firstCallback
-            if (first == null) {
-                log.warn("DefaultNetworkListener ${item.kind.text} listener=${label(slot.key)} failed", e)
-            } else {
+            if (first != null) {
                 // As upstream: a listener whose first callback fails is not kept.
                 synchronized(lock) { if (slots[slot.key] === slot) stop(slot.key) }
                 first.completeExceptionally(e)
