@@ -7,12 +7,12 @@
 
 ### Находка
 Режим «Авто» в simple — автовыбор с параметрами по умолчанию над всеми подписками
-(`app/src/simple/java/io/nekohasekai/sagernet/simple/modes/TrafficModes.kt:273-279`): `buildLimit = 300`, `poolCap = 1000`
-(`app/src/main/java/io/nekohasekai/sagernet/outbound/types/AutoSelector.kt:35-36`). Это основной путь «Подключить» в
+(`app/src/simple/java/io/nekohasekai/sagernet/simple/modes/TrafficModes.kt:273-279`): `buildLimit = 300`, пул до `POOL_CAP = 3000`
+(`app/src/main/java/io/nekohasekai/sagernet/outbound/types/AutoSelector.kt:35`, `:314`). Это основной путь «Подключить» в
 simple. При каждом старте и каждом reload такого профиля процесс `:bg` трижды собирает каждого из 300 участников и
 каждого отдельно проверяет ядром:
 
-1. **Структурная проверка.** `ConfigGenerator.rejectedMembers` (`outbound/config/ConfigGenerator.kt:1053-1066`) для
+1. **Структурная проверка.** `ConfigGenerator.rejectedMembers` (`outbound/config/ConfigGenerator.kt:1095-1110`) для
    каждого id вызывает `chains.candidateError(listOf(id))` — это `buildXray`/`buildChecked` участника
    (`outbound/config/ChainBuilder.kt:272-289`).
 2. **Проверка ядром.** Для прошедших — `CoreMemberCheck.rejected` (`database/SettingsMapper.kt:213-266`, подключается
