@@ -1,6 +1,7 @@
 package io.nekohasekai.sagernet.bg.test
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -52,7 +53,9 @@ class TestEngineLockTest {
         val mutex = Mutex()
         mutex.lock()
         val count = AtomicInteger()
-        val waiter = async { mutex.lockWithin(10_000) { count.incrementAndGet() } }
+        // Undispatched: the waiter is already waiting in lockWithin when the engine is freed.
+        val waiter = async(start = CoroutineStart.UNDISPATCHED) { mutex.lockWithin(10_000) { count.incrementAndGet() } }
+        assertFalse(waiter.isCompleted)
         mutex.unlock()
         withTimeout(5_000) { waiter.await() }
         assertTrue(mutex.isLocked)
