@@ -7,12 +7,14 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
 import io.nekohasekai.sagernet.simple.autoselector.ExhaustedPool
+import io.nekohasekai.sagernet.simple.autoselector.WarmCutoff
 import io.nekohasekai.sagernet.simple.modes.AutoRegime
 import io.nekohasekai.sagernet.simple.modes.ManagedAuto
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
 import io.nekohasekai.sagernet.simple.repair.ServiceConnects
 import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
+import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import io.nekohasekai.sagernet.simple.regime.WhitelistZoneState
 import io.nekohasekai.sagernet.simple.subs.FetchMark
 import io.nekohasekai.sagernet.simple.subs.SubscriptionAlerts
@@ -160,6 +162,34 @@ object SimpleHooks {
         // No app context (the generator in JVM unit tests): DataStore fails to initialize.
         Logs.w(e)
         null
+    }
+
+    /**
+     * Touch point 37 (SettingsMapper's selector store, read by AutoSelectorPlanner and ConfigGenerator's warm health):
+     * unix seconds before which a stored result of auto-selector [selectorId]'s members was taken in another network
+     * ([WarmCutoff]) for a managed «Авто»; 0 (every result counts, upstream's) for the others and when the settings
+     * cannot be read.
+     */
+    @JvmStatic
+    fun warmCutoff(selectorId: Long, now: Long): Long = try {
+        if (!isManagedAuto(selectorId)) {
+            0L
+        } else {
+            val since = RegimeStore.networkSince()
+            val network = RegimeStore.currentNetwork()
+            val bootMs = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+            WarmCutoff.of(since, network, now, bootMs).also {
+                val seen = since?.let { (handle, atMs) -> "network $handle seen at ${atMs / 1000}" } ?: "no network seen"
+                Logs.i("[Auto selector] results count from ${now - it} s ago (network now $network, $seen)")
+            }
+        }
+    } catch (e: Exception) {
+        Logs.w(e)
+        0L
+    } catch (e: LinkageError) {
+        // No app context (the generator in JVM unit tests): DataStore fails to initialize.
+        Logs.w(e)
+        0L
     }
 
     /** Whether [selectorId] is one of the managed «Авто» selectors. Reads the settings, so it may throw. */

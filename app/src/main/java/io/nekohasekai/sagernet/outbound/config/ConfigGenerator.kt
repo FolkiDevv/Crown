@@ -999,6 +999,8 @@ class ConfigGenerator @JvmOverloads constructor(
 
         val builtAt = clock()
         val warm = JsonArray()
+        // Crown (touch point 37): no warm health from another network; its results say nothing about this one.
+        val warmSince = routing.selectors.staleBefore(selectorId, builtAt)
         var pinnedTag = ""
         val memberTags = JsonArray()
         val tierTags = List(if (selector.prioritized) selector.tiers.size else 0) { JsonArray() }
@@ -1026,7 +1028,9 @@ class ConfigGenerator @JvmOverloads constructor(
             members[tag] = member.id
             if (member.id == selector.pinnedID) pinnedTag = tag
             // A direct result does not describe a member reached through the upstream.
-            if (!viaUpstream && AutoSelectorPlanner.hasLatencyResult(member.latency) && member.latencyAt > 0) {
+            if (!viaUpstream && AutoSelectorPlanner.hasLatencyResult(member.latency) && member.latencyAt > 0 &&
+                member.latencyAt >= warmSince
+            ) {
                 val age = builtAt - member.latencyAt
                 if (age >= 0 && age <= AutoSelectorPlanner.resultValiditySecs(member.latency)) {
                     // rtt 0 is how the core reads "known bad" rather than "never measured".
