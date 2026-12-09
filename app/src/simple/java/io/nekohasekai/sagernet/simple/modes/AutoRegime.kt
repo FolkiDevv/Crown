@@ -8,7 +8,7 @@ import io.nekohasekai.sagernet.outbound.config.ClashModeOverlay
 import io.nekohasekai.sagernet.outbound.config.Tags
 import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
 import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
-import io.nekohasekai.sagernet.simple.regime.Regime
+import io.nekohasekai.sagernet.simple.regime.RegimeHold
 import io.nekohasekai.sagernet.simple.regime.RegimeStore
 import io.throneproj.mobile.Instance
 
@@ -60,13 +60,9 @@ object AutoRegime {
      * new network has one or the hold runs out: the stored result counts then whatever network it is of.
      */
     fun wanted(): String {
-        val stored = RegimeStore.read()
-        val detected = if (NetworkRegimeWatcher.rulesHeld()) {
-            stored?.regime == Regime.WHITELIST
-        } else {
-            stored?.whitelistsIn(NetworkRegimeWatcher.physicalNetwork() ?: RegimeStore.currentNetwork()) == true
-        }
-        return wanted(TrafficModes.mode(), detected)
+        val held = NetworkRegimeWatcher.rulesHeld()
+        val network = if (held) null else NetworkRegimeWatcher.physicalNetwork() ?: RegimeStore.currentNetwork()
+        return wanted(TrafficModes.mode(), RegimeHold.whitelistRules(RegimeStore.read(), held, network))
     }
 
     fun wanted(mode: TrafficMode, whitelistsDetected: Boolean): String =

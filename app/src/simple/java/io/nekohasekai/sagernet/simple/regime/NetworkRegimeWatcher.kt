@@ -52,7 +52,9 @@ import kotlinx.coroutines.withContext
  * upstream listeners queued on DefaultNetworkListener's thread never delay it. Checks run one at a time through
  * [ProbeGate]: a new one cancels the one in flight, and a result is stored (`simple_regime`) and applied only when it is the latest check, its network is still
  * the physical network and the user did not change the mode meanwhile (TrafficModeApplier.applyRegime decides that in
- * one database transaction with the mode's own writes). «Авто» shows no notification; the home screen's mode card
+ * one database transaction with the mode's own writes). After a network change the result in force stays for a short
+ * hold ([RegimeHold]): the new network's result, checked or remembered ([RecentRegimes]), changes the rules only once
+ * it has held a moment, and a network that comes back meanwhile changes nothing. «Авто» shows no notification; the home screen's mode card
  * tells. A configuration for whitelists in a network found without them gets a notification with sound, repeated every
  * 15 minutes while it stays so ([updateWarning]), next to the home screen's card.
  */
@@ -89,17 +91,6 @@ object NetworkRegimeWatcher {
     /** How often the notification about a configuration for whitelists outside the whitelists comes again. */
     private const val REMIND_INTERVAL_MS = 15 * 60_000L
 
-    /**
-     * After a network change the result in force stays until the new network has held this long ([hold]): a network
-     * that is gone again sooner changes nothing.
-     */
-    private const val SETTLE_MS = 2_500L
-
-    /**
-     * The longest a result of another network stays in force after a change: one check of the new network (its blocked
-     * addresses answer only by timeout, NetworkProber.DEADLINE_MS) and a little more; then the smart rules.
-     */
-    private const val HOLD_MAX_MS = 10_000L
 
     private val gate = ProbeGate<Long>()
     private val lock = Any()
@@ -196,7 +187,7 @@ object NetworkRegimeWatcher {
         @Volatile
         var held: Long? = null
 
-        /** `SystemClock.elapsedRealtime()` the current network arrived during the hold: a verdict waits [SETTLE_MS] from it. */
+        /** `SystemClock.elapsedRealtime()` the current network arrived during the hold: a verdict waits [RegimeHold.SETTLE_MS] from it. */
         @Volatile
         var heldArrivedMs = 0L
 
@@ -418,50 +409,54 @@ object NetworkRegimeWatcher {
 
     /**
      * Under [lock], a network change to [handle] (not the first network of the run): the stored result stays in force
-     * until [handle] has held [SETTLE_MS] and has a result of its own, at most [HOLD_MAX_MS] (traffic-modes «Моменты
-     * проверки белых списков»). A network that comes back while its result is still in force changes nothing.
+     * until [handle] has held [RegimeHold.SETTLE_MS] and has a result of its own, at most [RegimeHold.MAX_MS]
+     * ([RegimeHold]). A network that comes back while its result is still in force changes nothing.
      */
     private fun hold(owner: Session, handle: Long): Hold {
         val held = owner.held
-        val inForce = held ?: try {
+        val stored = if (held != null) null else try {
             RegimeStore.read()?.network
         } catch (e: Exception) {
             Logs.w(e)
-            null
-        } ?: return Hold.NONE
-        if (handle == inForce) {
-            // Without a hold the stored result is of this network already: checked as usual.
-            if (held == null) return Hold.NONE
-            endHold(owner)
-            val known = owner.lastResult?.takeIf { it.network == handle }?.regime
-            if (known == Regime.NORMAL || known == Regime.WHITELIST) {
+            return Hold.NONE
+        }
+        val known = owner.lastResult?.takeIf { it.network == handle }?.regime
+        when (RegimeHold.arrival(handle, held, stored, known)) {
+            RegimeHold.Arrival.NONE -> return Hold.NONE
+            RegimeHold.Arrival.BACK -> {
+                endHold(owner)
                 gate.invalidate()
                 owner.check?.cancel()
                 owner.check = null
-                Logs.i("simple regime: network $handle came back while its result ${known.key} was in force: nothing changes, no check")
+                Logs.i("simple regime: network $handle came back while its result ${known?.key} was in force: nothing changes, no check")
                 return Hold.BACK
             }
-            Logs.i("simple regime: network $handle came back while its result was in force: it stays, the network is checked")
-            return Hold.HOLDING
-        }
-        val now = SystemClock.elapsedRealtime()
-        if (held == null) {
-            owner.held = inForce
-            owner.holdOver = owner.scope.launch {
-                delay(HOLD_MAX_MS)
-                onHoldOver(owner)
+
+            RegimeHold.Arrival.BACK_CHECK -> {
+                endHold(owner)
+                Logs.i("simple regime: network $handle came back while its result was in force: it stays, the network is checked")
+                return Hold.HOLDING
             }
-            Logs.i(
-                "simple regime: physical network $handle, the result of network $inForce stays in force until " +
-                    "$handle holds $SETTLE_MS ms and has its own result, at most $HOLD_MAX_MS ms"
-            )
-        } else {
-            Logs.i("simple regime: physical network $handle, the result of network $inForce still in force")
+
+            RegimeHold.Arrival.START -> {
+                owner.held = stored
+                owner.holdOver = owner.scope.launch {
+                    delay(RegimeHold.MAX_MS)
+                    onHoldOver(owner)
+                }
+                Logs.i(
+                    "simple regime: physical network $handle, the result of network $stored stays in force until " +
+                        "$handle holds ${RegimeHold.SETTLE_MS} ms and has its own result, at most ${RegimeHold.MAX_MS} ms"
+                )
+            }
+
+            RegimeHold.Arrival.CONTINUE ->
+                Logs.i("simple regime: physical network $handle, the result of network $held still in force")
         }
-        owner.heldArrivedMs = now
+        owner.heldArrivedMs = SystemClock.elapsedRealtime()
         owner.settle?.cancel()
         owner.settle = owner.scope.launch {
-            delay(SETTLE_MS)
+            delay(RegimeHold.SETTLE_MS)
             onSettled(owner, handle)
         }
         return Hold.HOLDING
@@ -484,7 +479,7 @@ object NetworkRegimeWatcher {
     }
 
     /**
-     * [handle] held [SETTLE_MS] during the hold: a verdict remembered for it ([RegimeStore.recent]) applies now, and
+     * [handle] held [RegimeHold.SETTLE_MS] during the hold: a verdict remembered for it ([RegimeStore.recent]) applies now, and
      * the check in flight confirms or corrects it. Without one the result in force stays until the check or
      * [onHoldOver].
      */
@@ -499,7 +494,7 @@ object NetworkRegimeWatcher {
             null
         }
         if (recent == null) {
-            return Logs.i("simple regime: network $handle held $SETTLE_MS ms, no recent result of it: the result in force stays until its check")
+            return Logs.i("simple regime: network $handle held ${RegimeHold.SETTLE_MS} ms, no recent result of it: the result in force stays until its check")
         }
         val (verdict, change) = TrafficModeApplier.applyRegime(app, RegimeRecord(recent.regime, handle), remember = false) { _, _ ->
             // Without [lock] (inside the transaction): the check's own result, stored meanwhile, is newer.
@@ -511,7 +506,7 @@ object NetworkRegimeWatcher {
         val age = (System.currentTimeMillis() - recent.atMs) / 1000
         AutoRegime.sync("network $handle: its result ${recent.regime.key} from $age s ago")
         Logs.i(
-            "simple regime: network $handle held $SETTLE_MS ms: its result ${recent.regime.key} from $age s ago applied, " +
+            "simple regime: network $handle held ${RegimeHold.SETTLE_MS} ms: its result ${recent.regime.key} from $age s ago applied, " +
                 "its check confirms it (service change: ${change.name.lowercase()})"
         )
         owner.applied = recent.regime.key
@@ -520,7 +515,7 @@ object NetworkRegimeWatcher {
         oweReload(owner, change)
     }
 
-    /** [HOLD_MAX_MS] after the hold began and the current network has no result yet: the smart rules until it has. */
+    /** [RegimeHold.MAX_MS] after the hold began and the current network has no result yet: the smart rules until it has. */
     private suspend fun onHoldOver(owner: Session) {
         val handle = synchronized(lock) {
             if (session !== owner || owner.held == null) return
@@ -528,15 +523,15 @@ object NetworkRegimeWatcher {
             if (now == null) endHold(owner) else commitHold(owner, now)
             now
         } ?: return Logs.i("simple regime: the hold ran out without a physical network")
-        Logs.i("simple regime: network $handle has no result after $HOLD_MAX_MS ms")
+        Logs.i("simple regime: network $handle has no result after ${RegimeHold.MAX_MS} ms")
         forgetOtherNetwork(owner, handle) { session === owner && currentNetwork(owner) == handle }
     }
 
-    /** During a hold a verdict waits until its network has held [SETTLE_MS]: one gone again sooner changes nothing. */
+    /** During a hold a verdict waits until its network has held [RegimeHold.SETTLE_MS]: one gone again sooner changes nothing. */
     private suspend fun awaitSettled(owner: Session) {
         while (true) {
             if (owner.held == null) return
-            val wait = owner.heldArrivedMs + SETTLE_MS - SystemClock.elapsedRealtime()
+            val wait = RegimeHold.settleWaitMs(owner.heldArrivedMs, SystemClock.elapsedRealtime())
             if (wait <= 0) return
             delay(wait)
         }
