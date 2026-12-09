@@ -13,6 +13,12 @@ The connection service SHALL expose exactly the states Connecting, Connected, St
 - **WHEN** the user starts a profile from the UI
 - **THEN** the service reports Connecting, and on success reports Connected; failures surface as an error state with a user-visible message
 
+#### Scenario: Start while a test session runs
+- **WHEN** the user starts a profile while another test session (a manual test, a test after a subscription
+  update) holds the test engine
+- **THEN** the service does not stay in Connecting until that session ends; it waits for the engine at most 5 s
+  (auto-selector, «Ranking before a start does not wait on another test»)
+
 #### Scenario: Stop a running connection
 - **WHEN** the user stops a connected service
 - **THEN** the service reports Stopping and then Stopped, and the VPN interface is torn down

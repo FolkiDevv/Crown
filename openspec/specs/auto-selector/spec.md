@@ -13,6 +13,18 @@ The app SHALL, when auto-selector mode is enabled for the running connection, te
 - **WHEN** the active node fails its test while another candidate passes
 - **THEN** the app switches the connection to a passing candidate and shows the switch in the UI
 
+### Requirement: Ranking before a start does not wait on another test
+When a start must rank the selector's members but another test session holds the test engine for more than 5 s, the
+start SHALL go ahead on the pool as it stands and the ranking SHALL continue once the engine is free. That ranking
+SHALL NOT test again a member whose result the other session stored meanwhile, and SHALL rebuild the running
+selector only when the best members change.
+
+#### Scenario: Connect during a manual group test
+- **GIVEN** a URL test of a whole group is running
+- **WHEN** the user connects an auto-selector whose plan wants measurements
+- **THEN** the core starts within about 5 s plus its own start time, the group test is not stopped, and after it
+  ends only the members it left untested are tested
+
 ### Requirement: Failover time
 When the active node stops answering (connections refused, or accepted with no reply) while another candidate is
 confirmed working, the selector SHALL move new connections to that candidate within 20 s of the first failed
