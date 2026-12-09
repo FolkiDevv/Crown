@@ -19,8 +19,9 @@ import io.nekohasekai.sagernet.simple.config.SimpleConfig
  * - [PROBE_TIMEOUT_MS]: one check of a server (both requests of it) is given up after 3.5 s instead of the core's
  *   5 s, so a server that accepts the connection and stays silent costs less in each failover step. Measured on modelled
  *   links (#124): a working server's whole check took up to 1.44 s on `umts` and 2.84 s on `edge` (p99), so 3.5 s keeps
- *   a margin over `edge`. The core applies the same limit to the selector's direct network check
- *   (`connectivity_url`), which took up to 2.17 s on `edge`. Also set at build time ([probeTimeoutMs], touch point 22).
+ *   a margin over `edge`. The selector's direct network check (`connectivity_url`) keeps the core's 5 s
+ *   (core-patches/sing-box/0002): with this limit a slow local network was once taken for down. Also set at build
+ *   time ([probeTimeoutMs], touch point 22).
  *
  * Their network check ([connectivityUrl]) is an address that answers in a whitelisted network. Without one the config
  * falls back to the global direct test URL, which the whitelists may close: the core then takes the network for down,
