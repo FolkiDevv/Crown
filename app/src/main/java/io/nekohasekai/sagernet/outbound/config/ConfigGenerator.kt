@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.outbound.config
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.outbound.BuildContext
+import io.nekohasekai.sagernet.outbound.BuildResult
 import io.nekohasekai.sagernet.outbound.Outbound
 import io.nekohasekai.sagernet.outbound.OutboundChecks
 import io.nekohasekai.sagernet.outbound.json.JsonArray
@@ -1103,7 +1104,10 @@ class ConfigGenerator @JvmOverloads constructor(
             if (error.isNotEmpty() && error != fragmentError) rejected[id] = error else valid.add(id to outbound)
         }
         val check = routing.memberCheck ?: return rejected
-        if (valid.isNotEmpty()) rejected.putAll(check.rejected(valid, buildContext))
+        // Crown (#125): the core checks the build the structural check made, when it was made under the same context.
+        val built = HashMap<Long, BuildResult>()
+        if (chains.buildsUnder(buildContext)) for ((id, outbound) in valid) chains.candidateBuild(outbound)?.let { built[id] = it }
+        if (valid.isNotEmpty()) rejected.putAll(check.rejected(valid, buildContext, built))
         return rejected
     }
 

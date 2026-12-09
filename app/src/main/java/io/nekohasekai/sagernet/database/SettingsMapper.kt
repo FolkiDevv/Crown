@@ -3,8 +3,8 @@ package io.nekohasekai.sagernet.database
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.outbound.BuildContext
+import io.nekohasekai.sagernet.outbound.BuildResult
 import io.nekohasekai.sagernet.outbound.Outbound
-import io.nekohasekai.sagernet.outbound.OutboundChecks
 import io.nekohasekai.sagernet.outbound.OutboundFactory
 import io.nekohasekai.sagernet.outbound.config.GeneratorSettings
 import io.nekohasekai.sagernet.outbound.config.MemberCheck
@@ -12,15 +12,17 @@ import io.nekohasekai.sagernet.outbound.config.RoutingInput
 import io.nekohasekai.sagernet.outbound.config.SelectorGroup
 import io.nekohasekai.sagernet.outbound.config.SelectorMember
 import io.nekohasekai.sagernet.outbound.config.SelectorStore
-import io.nekohasekai.sagernet.outbound.json.JsonArray
-import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
-import io.nekohasekai.sagernet.outbound.types.Custom
 import io.nekohasekai.sagernet.route.RouteDns
 import io.nekohasekai.sagernet.route.RouteProfile
+import io.nekohasekai.sagernet.simple.autoselector.MemberCheckInput
+import io.nekohasekai.sagernet.simple.autoselector.MemberVerdictCache
 import io.throneproj.mobile.Mobile
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * DataStore -> the config generator's settings and build-time globals, and RouteManager / the profile tables -> its
@@ -213,61 +215,64 @@ object SettingsMapper {
      * IsValid (generate.cpp:2466-2525) on the loaded core, ten members at a time like invalidProfileIDs: a sing-box
      * member alone in `outbounds` / `endpoints` with the log level, an Xray one alone in an Xray config, a custom Xray
      * full config without its inbounds (a missing geo asset is left to fail at start, where it can be named).
+     * Crown (touch point 36, #125): the configs ([MemberCheckInput]) the core already judged in this process come from
+     * [verdicts], a member the structural check built is not built again, and the threads are made once per process.
      */
     private object CoreMemberCheck : MemberCheck {
-        override fun rejected(members: List<Pair<Long, Outbound>>, ctx: BuildContext): Map<Long, String> {
-            if (members.isEmpty()) return emptyMap()
-            val logLevel = DataStore.logLevel
-            val pool = Executors.newFixedThreadPool(minOf(10, members.size))
-            try {
-                val verdicts = members.map { (_, outbound) -> pool.submit(Callable { coreError(outbound, ctx, logLevel) }) }
-                val rejected = LinkedHashMap<Long, String>()
-                for ((index, verdict) in verdicts.withIndex()) verdict.get()?.let { rejected[members[index].first] = it }
-                return rejected
-            } finally {
-                pool.shutdown()
-            }
+        private val verdicts = MemberVerdictCache()
+
+        // Idle threads end: the check runs on a start or a rebuild, not in between.
+        private val pool by lazy {
+            val count = AtomicInteger()
+            ThreadPoolExecutor(10, 10, 30, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
+                Thread(task, "member-check-${count.incrementAndGet()}").apply { isDaemon = true }
+            }.apply { allowCoreThreadTimeOut(true) }
         }
 
-        private fun coreError(outbound: Outbound, ctx: BuildContext, logLevel: String): String? = try {
-            when {
-                outbound.isXrayFullConfig() -> {
-                    val config = (outbound as Custom).configObject()
-                    config.remove("inbounds")
-                    try {
-                        Mobile.checkXrayConfig(config.toCompact())
-                        null
-                    } catch (e: Exception) {
-                        val message = e.message.orEmpty()
-                        if (message.contains("geoip.dat") || message.contains("geosite.dat")) null else message
-                    }
-                }
+        override fun rejected(members: List<Pair<Long, Outbound>>, ctx: BuildContext): Map<Long, String> =
+            rejected(members, ctx, emptyMap())
 
-                outbound.isXray() -> {
-                    val built = outbound.buildXray(ctx)
-                    if (!built.ok) built.error else {
-                        Mobile.checkXrayConfig(jsonObjectOf("outbounds" to JsonArray.of(built.json)).toCompact())
-                        null
-                    }
+        override fun rejected(
+            members: List<Pair<Long, Outbound>>, ctx: BuildContext, built: Map<Long, BuildResult>,
+        ): Map<Long, String> {
+            if (members.isEmpty()) return emptyMap()
+            val logLevel = DataStore.logLevel
+            val answers = members.map { (id, outbound) ->
+                val input = try {
+                    MemberCheckInput.of(outbound, built[id], ctx, logLevel)
+                } catch (e: Exception) {
+                    MemberCheckInput.settled(e.message ?: e.toString())
                 }
-
-                else -> {
-                    val built = outbound.buildChecked(ctx)
-                    when {
-                        // A bad global fragment setting fails every fragmenting member alike: not the member's fault.
-                        !built.ok && built.error == OutboundChecks.fragmentSettingsError(ctx) -> null
-                        !built.ok -> built.error
-                        else -> {
-                            val key = if (outbound.isEndpoint()) "endpoints" else "outbounds"
-                            val config = jsonObjectOf(key to JsonArray.of(built.json), "log" to jsonObjectOf("level" to logLevel))
-                            Mobile.checkConfig(config.toCompact())
-                            null
-                        }
-                    }
-                }
+                verdictOf(input)
             }
+            val rejected = LinkedHashMap<Long, String>()
+            for ((index, answer) in answers.withIndex()) answer()?.let { rejected[members[index].first] = it }
+            return rejected
+        }
+
+        /** The verdict on [input] once it is asked for: settled by the build, kept, or from the core on the pool. */
+        private fun verdictOf(input: MemberCheckInput): () -> String? {
+            if (input.settled) return { input.error }
+            // A custom Xray full config can name asset files in many ways: the core checks it every time.
+            if (input.fullConfig) {
+                val core = pool.submit(Callable { coreError(input) })
+                return { core.get() }
+            }
+            verdicts.cached(input.kind, input.json)?.let { known -> return { known.error } }
+            val core = pool.submit(Callable { verdicts.verdict(input.kind, input.json) { coreError(input) } })
+            return { core.get() }
+        }
+
+        private fun coreError(input: MemberCheckInput): String? = try {
+            if (input.kind == MemberVerdictCache.KIND_XRAY) Mobile.checkXrayConfig(input.json) else Mobile.checkConfig(input.json)
+            null
         } catch (e: Exception) {
-            e.message ?: e.toString()
+            if (input.fullConfig) {
+                val message = e.message.orEmpty()
+                if (message.contains("geoip.dat") || message.contains("geosite.dat")) null else message
+            } else {
+                e.message ?: e.toString()
+            }
         }
     }
 }

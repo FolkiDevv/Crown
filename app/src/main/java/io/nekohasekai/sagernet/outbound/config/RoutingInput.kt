@@ -1,6 +1,7 @@
 package io.nekohasekai.sagernet.outbound.config
 
 import io.nekohasekai.sagernet.outbound.BuildContext
+import io.nekohasekai.sagernet.outbound.BuildResult
 import io.nekohasekai.sagernet.outbound.Outbound
 import io.nekohasekai.sagernet.route.RouteProfile
 import io.nekohasekai.sagernet.route.RuleSetCatalog
@@ -34,4 +35,11 @@ class RoutingInput @JvmOverloads constructor(
 fun interface MemberCheck {
     /** The rejected member ids with the core's message; [members] already passed the structural check. */
     fun rejected(members: List<Pair<Long, Outbound>>, ctx: BuildContext): Map<Long, String>
+
+    /**
+     * Crown (#125): [rejected] with the members' builds of the structural check (Build / BuildXray under [ctx], by
+     * member id), so a member is not built again for the core; a member missing from [built] is built as before.
+     */
+    fun rejected(members: List<Pair<Long, Outbound>>, ctx: BuildContext, built: Map<Long, BuildResult>): Map<Long, String> =
+        rejected(members, ctx)
 }
