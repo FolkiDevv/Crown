@@ -77,9 +77,9 @@ if (!viaUpstream && AutoSelectorPlanner.hasLatencyResult(member.latency) && memb
    (`AutoSelectorPlan.kt:448-467`), который ставит сначала сохранённый `pool`, а затем опускает провалившихся (срок часа) и
    превысивших предел (срок суток) по `effectiveLatency`; `needsRankingOrRerank` (`AutoSelectorProfiles.kt:139-146`)
    вызывает `rerank(id)` без исключений. Любой `rerank(id, untrusted)` до сборки они перепишут. Поэтому планировщик
-   получает порог `staleBefore` из `SelectorStore` (`SettingsMapper.selectorStore()`, по умолчанию 0; для управляемого
+   получает порог из `SelectorStore` — метод `fun staleBefore(selectorId: Long, now: Long): Long = 0L` (`SettingsMapper.selectorStore()`; для управляемого
    «Авто» — тот же порог, что в п. 1, через `SimpleHooks`):
-   - в `orderMembers`, `sortByLatency` и понижении результат с `latencyAt` раньше порога считается непроверенным;
+   - в `orderMembers`, `sortByLatency`, понижении и `buildChanged` (`AutoSelectorPlan.kt:309`, иначе `finishEarly` пересоберёт из-за участника, «работавшего» в прошлой сети) результат с `latencyAt` раньше порога считается непроверенным;
    - сохранённый `pool` как исходный порядок не берётся, если `poolRankedAt` раньше порога (его ранжировали в другой
      сети) — порядок строится по действующим результатам, непроверенные — в порядке групп;
    - `needsRanking` / `unmeasuredCandidates` порог не учитывают: лишнего замера перед стартом нет, участников в новой
@@ -118,7 +118,7 @@ if (!viaUpstream && AutoSelectorPlanner.hasLatencyResult(member.latency) && memb
   (`DatabaseSelectorStore` отдаёт порог); для п. 3 — `SagerNet.kt` (`:bg`) или `simple/regime`.
 - **Upstream:** новые точки правки (зарегистрировать в `tools/diagnostics/upstream_touch_points.py`): в `ConfigGenerator.kt`
   (порог для `warm`; там уже есть точки 22 и 24, но не для этого места), в `AutoSelectorPlan.kt` (точек правки нет; порог —
-  поле `SelectorStore` с нулём по умолчанию, поведение upstream не меняется) и в `SettingsMapper.kt` (`selectorStore`;
+  метод `SelectorStore` с нулём по умолчанию, поведение upstream не меняется) и в `SettingsMapper.kt` (`selectorStore`;
   точка 24 есть, но не для этого места).
 - **Ядро throne, сборка, инструменты:** не затрагиваются; поле `warm` и его `age` уже есть.
 - **Риски:** холодный старт там, где результаты были верны (та же сеть, но новый handle после переподключения Wi‑Fi): ядро
