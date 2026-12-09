@@ -17,6 +17,7 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.simple.config.SimpleConfigRepo
 import io.nekohasekai.sagernet.simple.modes.AutoRegime
+import io.nekohasekai.sagernet.simple.modes.Managed
 import io.nekohasekai.sagernet.simple.modes.RunningCore
 import io.nekohasekai.sagernet.simple.modes.ServiceChange
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
@@ -40,7 +41,8 @@ import kotlinx.coroutines.launch
  * проверки белых списков"). Lives in `:bg`: SimpleHooks starts it with the service and stops it with the service, so
  * with the VPN off nothing is checked. A check runs when the VPN connects, when the physical network changes, when the
  * user chooses «Авто» ([requestCheck]), every 15 minutes in a mobile network, and in a mobile network with the screen on
- * as soon as the running «Авто» hints at whitelists ([SelectorHint], [onSelectorPoll]). Checks run in «Авто», and in any mode
+ * as soon as the running «Авто» hints at whitelists, and with the screen on in any network as soon as it hints that
+ * whitelists found there ended ([SelectorHint], [onSelectorPoll]). Checks run in «Авто», and in any mode
  * while a configuration for whitelists is in effect (the mode «Белые списки», a server for whitelists chosen by hand:
  * traffic-modes «Подсказка вне зоны белых списков»); a choice of one asks for a check too.
  *
@@ -131,6 +133,10 @@ object NetworkRegimeWatcher {
          */
         var hintsInRow = 0
 
+        /** Only [onSelectorPoll]: the last tier signal it saw, and when «Авто» last came back to an ordinary server (network, ms). */
+        var lastTier: SelectorHint.TierSeen? = null
+        var returned: Pair<Long, Long>? = null
+
         /** Whether a physical network was reported in this run yet: the first one is the check of the connection. */
         var sawNetwork = false
 
@@ -152,7 +158,31 @@ object NetworkRegimeWatcher {
          */
         @Volatile
         var applied: String? = null
+
+        /**
+         * The last finding of this run's checks with its network: a result accepted (stored and in force) or
+         * [Regime.NO_INTERNET], which is never stored. Read through [currentNetworkResult]; set by [remember].
+         */
+        @Volatile
+        var lastResult: RegimeRecord? = null
+
+        /** What [onSelectorPoll] last read from the database, until an event that may change it ([remember], [forgetPollFacts]). */
+        @Volatile
+        var pollFacts: PollFacts? = null
+
+        /** Under [lock]: grows with each [forgetPollFacts], so a read that raced one is not kept. */
+        var pollFactsEpoch = 0
     }
+
+    /** The database's answer for [SelectorHint.decide] in [network] while [selectorId] runs. */
+    private class PollFacts(
+        val network: Long,
+        val selectorId: Long,
+        val managed: Managed,
+        val mode: TrafficMode?,
+        /** The stored result if it is of [network]. */
+        val stored: RegimeRecord?,
+    )
 
     /** SimpleHooks: a core is about to report Connected; the first one of a connection starts the watcher. */
     fun serviceStarted() = synchronized(lock) {
@@ -205,6 +235,17 @@ object NetworkRegimeWatcher {
 
     /** The physical network the running watcher sees (its results are accepted for it), null while the VPN is off or none. */
     fun physicalNetwork(): Long? = session?.network?.networkHandle
+
+    /**
+     * What the last check of this run of the service that found anything found in the physical network now:
+     * [Regime.NORMAL] or [Regime.WHITELIST] (accepted and stored), or [Regime.NO_INTERNET] (never stored). null while
+     * the VPN is off, there is no physical network, or no check of this one ended with a finding in this run. `:bg` only.
+     */
+    fun currentNetworkResult(): Regime? {
+        val owner = session ?: return null
+        val handle = owner.network?.networkHandle ?: return null
+        return owner.lastResult?.takeIf { it.network == handle }?.regime
+    }
 
     /**
      * SimpleHooks: the service stopped for good (not a restart in place); no more checks until the next start. With
@@ -284,6 +325,9 @@ object NetworkRegimeWatcher {
         owner.retries = 0
         owner.lastTriggerMs = null
         cancelRetry(owner)
+        // A network that comes back keeps its handle, but its check starts over: what was found in it before is gone.
+        owner.lastResult = null
+        forgetPollFacts(owner)
         // The warning was about the network before; the new one's check brings it back if it is found without whitelists.
         stopWarning(owner)
         WhitelistZoneState.changed(app, network?.networkHandle, fromWatcher = true)
@@ -322,6 +366,7 @@ object NetworkRegimeWatcher {
 
     private fun onRulesSyncRequested(owner: Session) = synchronized(lock) {
         if (session !== owner) return@synchronized
+        forgetPollFacts(owner)
         owner.scope.launch(Dispatchers.IO) {
             AutoRegime.sync("mode applied")
             WhitelistZoneState.changed(app, currentNetwork(owner), fromWatcher = true)
@@ -330,6 +375,7 @@ object NetworkRegimeWatcher {
 
     private fun onCheckRequested(owner: Session) = synchronized(lock) {
         if (session !== owner) return@synchronized
+        forgetPollFacts(owner)
         val network = owner.network ?: return@synchronized Logs.i("simple regime: check asked for, no physical network to check")
         start(owner, network, "«Авто» or a configuration for whitelists chosen")
     }
@@ -344,35 +390,57 @@ object NetworkRegimeWatcher {
 
     /**
      * Every [HINT_POLL_MS]: the running managed auto-selector's state as AutoSelectorRuntime last read it from the core,
-     * and a check when [SelectorHint] finds one due. The database is read only when the state itself hints something.
+     * and a check when [SelectorHint] finds one due. Nothing more is read while the state hints nothing, or while this
+     * run's result in this network answers the hint already; the database is read once and kept until an event that
+     * may change it ([Session.pollFacts]): «Авто» on an ordinary server, its usual state, hints every poll.
      */
     private fun onSelectorPoll(owner: Session) {
         if (session !== owner) return
         val network = owner.network ?: return
         val status = AutoSelectorStatus.parse(AutoSelectorRuntime.statusJson(false))
-        if (SelectorHint.signal(status) == null || !SagerNet.power.isInteractive) return
-        val managed = TrafficModes.managedIds()
+        val signal = SelectorHint.signal(status)
         val handle = network.networkHandle
+        // Seen with the screen off too: the check may wait for the screen, the return must not be missed.
+        if (signal == SelectorHint.Reason.WHITELIST_TIER || signal == SelectorHint.Reason.ORDINARY_TIER) {
+            val seen = SelectorHint.TierSeen(handle, status.selectorId, signal)
+            if (SelectorHint.returned(owner.lastTier, seen)) owner.returned = handle to SystemClock.elapsedRealtime()
+            owner.lastTier = seen
+        }
+        if (signal == null || !SagerNet.power.isInteractive) return
+        if (SelectorHint.answered(signal, owner.lastResult?.takeIf { it.network == handle }?.regime)) return
+        // A change meanwhile ([forgetPollFacts]) makes what was read here stale: this poll then decides nothing.
+        val (epoch, kept) = synchronized(lock) { owner.pollFactsEpoch to owner.pollFacts }
+        val facts = kept?.takeIf { it.network == handle && it.selectorId == status.selectorId } ?: run {
+            val read = PollFacts(
+                network = handle,
+                selectorId = status.selectorId,
+                managed = TrafficModes.managedIds(),
+                mode = if (TrafficModes.isModeStored()) TrafficModes.mode() else null,
+                stored = RegimeStore.read()?.takeIf { it.network == handle },
+            )
+            synchronized(lock) { if (owner.pollFactsEpoch == epoch) owner.pollFacts = read }
+            read
+        }
         val cellular = SagerNet.connectivity.getNetworkCapabilities(network)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-        val mode = if (TrafficModes.isModeStored()) TrafficModes.mode() else null
-        val stored = RegimeStore.read()?.takeIf { it.network == handle }
         synchronized(lock) {
-            if (session !== owner || owner.network != network) return
+            if (session !== owner || owner.network != network || owner.pollFactsEpoch != epoch) return
             val reason = SelectorHint.decide(
                 SelectorHint.Input(
                     status = status,
-                    autoId = managed.auto,
-                    autoWhitelistId = managed.autoWhitelist,
-                    mode = mode,
+                    autoId = facts.managed.auto,
+                    autoWhitelistId = facts.managed.autoWhitelist,
+                    mode = facts.mode,
                     hasNetwork = true,
                     cellular = cellular,
                     screenOn = true,
-                    whitelistsDetected = stored?.whitelistsIn(handle) == true,
+                    whitelistsDetected = facts.stored?.whitelistsIn(handle) == true,
                     checkRunning = owner.check?.isActive == true,
                     nowMs = SystemClock.elapsedRealtime(),
                     lastCheckMs = owner.lastCheckMs,
                     hintsInRow = owner.hintsInRow,
+                    normalDetected = facts.stored?.regime == Regime.NORMAL,
+                    returnedMs = owner.returned?.takeIf { it.first == handle }?.second,
                 )
             ) ?: return
             owner.hintsInRow++
@@ -447,6 +515,7 @@ object NetworkRegimeWatcher {
             }
             val regime = result.regime
             if (regime == Regime.NO_INTERNET) {
+                remember(owner, ticket, regime)
                 Logs.i("simple regime: $tag: no internet, the traffic mode stays as it is")
                 return retryLater(owner, network, ticket, "after no internet")
             }
@@ -460,6 +529,7 @@ object NetworkRegimeWatcher {
                 ProbeGate.Verdict.ACCEPTED -> {
                     Logs.i("simple regime: $tag: ${regime.key} applied (service change: ${change.name.lowercase()})")
                     owner.applied = regime.key
+                    remember(owner, ticket, regime)
                     if (regime.key != previous) synchronized(lock) { owner.hintsInRow = 0 }
                     ConnectionTelemetry.onRegimeChanged(previous, regime.key)
                     updateWarning(owner, ticket.network)
@@ -539,6 +609,29 @@ object NetworkRegimeWatcher {
             )
         }
         oweReload(owner, change)
+    }
+
+    /**
+     * The check of [ticket] found [regime] in its network ([currentNetworkResult]). One accepted was stored as well:
+     * the database's answer [onSelectorPoll] kept is out of date. [Regime.NO_INTERNET] changes nothing stored. A newer
+     * check began meanwhile: an accepted result is still the one stored until that check has its own, so nothing is
+     * known in memory now.
+     */
+    private fun remember(owner: Session, ticket: ProbeGate.Ticket<Long>, regime: Regime) = synchronized(lock) {
+        if (session !== owner) return@synchronized
+        val stored = regime != Regime.NO_INTERNET
+        if (gate.isLatest(ticket)) {
+            owner.lastResult = RegimeRecord(regime, ticket.network)
+        } else if (stored) {
+            owner.lastResult = null
+        }
+        if (stored) forgetPollFacts(owner)
+    }
+
+    /** Under [lock]: the stored mode or result may have changed, [onSelectorPoll] reads the database again. */
+    private fun forgetPollFacts(owner: Session) {
+        owner.pollFacts = null
+        owner.pollFactsEpoch++
     }
 
     // ------------------------------------------------------------------------------------------------ warning
