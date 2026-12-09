@@ -47,7 +47,11 @@
    - `NetworkRegimeWatcher.serviceConnecting()` — сеанс, монитор сети, таймеры и первая проверка; вызывается из нового
      `SimpleHooks.onServiceConnecting()` сразу после `data.changeState(State.Connecting)` в `BaseService.startProxy`;
    - `serviceStarted()` — то, что требует подключённого ядра: `verifyLater("VPN connected")` и
-     `AutoRegime.sync("VPN connected")`.
+     `AutoRegime.sync("VPN connected")`, а также предупреждение «вне зоны белых списков» для текущей сети
+     (`updateWarning`). До «Подключено» проверка его не показывает: `run` сейчас вызывает `updateWarning` и при пропуске
+     проверки, и после вердикта (`NetworkRegimeWatcher.kt:396`, `:431`), а traffic-modes «Подсказка вне зоны белых
+     списков» обещает его только пока VPN подключён. Без этого в «Белых списках» или с выбранным сервером «БС» в обычной
+     сети уведомление со звуком придёт до подключения — или при старте, который не удался.
    Перезапуск на месте сеанс не пересоздаёт (как сейчас). Неудачный старт ведёт в `stopRunner(false)` →
    `onServiceStopped(false)` → `NetworkRegimeWatcher.serviceStopped()` (`SimpleHooks.kt:64-75`) — сеанс и проверка
    отменяются, отдельной обработки не нужно.

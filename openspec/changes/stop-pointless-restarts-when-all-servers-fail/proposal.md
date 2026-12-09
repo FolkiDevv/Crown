@@ -125,7 +125,7 @@ shadowsocks (Docker), журнал `files/core.log` уровня info.
 - **Код:** `bg/autoselector/AutoSelectorRuntime.kt` (`onExhausted`, `rebuild`, `onSample`), возможно
   `bg/autoselector/AutoSelectorProfiles.kt` (общий помощник «может ли пересборка что-то изменить»); для п. 4 —
   `simple/regime/NetworkRegimeWatcher.kt` (последний результат в памяти), `simple/SimpleHooks.kt`.
-- **Upstream:** **патч в upstream** для пп. 1–3 — файлов автовыбора нет в `TOUCH_POINTS`; новая точка правки ради этого
+- **Upstream:** **патч в upstream** для пп. 1–3 — у `AutoSelectorRuntime.kt` есть точка правки 27 (телеметрия), но не для логики `onExhausted` и пересборки; новая точка правки ради этого
   нецелесообразна, изменение полезно и upstream. П. 4 — одна точка правки в `onExhausted` (вызов `SimpleHooks`); её нужно
   зарегистрировать в `tools/diagnostics/upstream_touch_points.py`.
 - **Ядро throne, сборка, инструменты:** ядро не меняется; используется существующее действие `recheck`. Предположение о
