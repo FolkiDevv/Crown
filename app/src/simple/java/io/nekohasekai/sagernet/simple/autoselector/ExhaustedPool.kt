@@ -16,22 +16,34 @@ import io.nekohasekai.sagernet.outbound.config.AutoSelectorPlanner
 object ExhaustedPool {
 
     /**
-     * Whether a rebuild of [plan] may run other members than the build it replaces: the pool holds more than one build
-     * (the rule of AutoSelectorProfiles.demoteLastBuilt). A failed result only ranks a member last, so a pool that fits
-     * in one build is built whole again.
+     * Whether [plan] builds exactly the members running now: [built], the generator having refused [rejected] (it
+     * refuses them again). False when the plan fails.
      */
-    fun rebuildCanChange(plan: AutoSelectorPlan): Boolean = plan.ok && plan.pool.size > plan.build.size
-
-    /** [rebuildCanChange] of the stored selector [selectorId]; false when it is gone. */
-    fun rebuildCanChange(selectorId: Long): Boolean {
-        val selector = AutoSelectorProfiles.load(selectorId) ?: return false
-        return rebuildCanChange(AutoSelectorPlanner(SettingsMapper.selectorStore()).plan(selectorId, selector))
+    fun buildsSame(plan: AutoSelectorPlan, built: Collection<Long>, rejected: Collection<Long>): Boolean {
+        if (!plan.ok) return false
+        val refused = rejected.toHashSet()
+        return plan.build.filterTo(HashSet()) { it !in refused } == built.toHashSet()
     }
 
-    /** Whether the stored selector [selectorId], as ranked now, builds other members than [built]; false when it is gone. */
-    fun buildChanges(selectorId: Long, built: Collection<Long>): Boolean {
-        val selector = AutoSelectorProfiles.load(selectorId) ?: return false
-        return AutoSelectorPlanner(SettingsMapper.selectorStore()).buildChanged(selectorId, selector, built)
+    /**
+     * Whether a rebuild of [plan] may run other members than [built]: the pool holds more than one build (the rule of
+     * AutoSelectorProfiles.demoteLastBuilt), or the build already differs, e.g. a subscription added servers. A
+     * failed result only ranks a member last, so a pool that fits in one build is built whole again.
+     */
+    fun rebuildCanChange(plan: AutoSelectorPlan, built: Collection<Long>, rejected: Collection<Long>): Boolean =
+        plan.ok && (plan.pool.size > plan.build.size || !buildsSame(plan, built, rejected))
+
+    /** [rebuildCanChange] of the stored selector [selectorId]; false when it is gone. */
+    fun rebuildCanChange(selectorId: Long, built: Collection<Long>, rejected: Collection<Long>): Boolean =
+        planOf(selectorId)?.let { rebuildCanChange(it, built, rejected) } ?: false
+
+    /** [buildsSame] of the stored selector [selectorId] as ranked now; false when it is gone. */
+    fun buildsSame(selectorId: Long, built: Collection<Long>, rejected: Collection<Long>): Boolean =
+        planOf(selectorId)?.let { buildsSame(it, built, rejected) } ?: false
+
+    private fun planOf(selectorId: Long): AutoSelectorPlan? {
+        val selector = AutoSelectorProfiles.load(selectorId) ?: return null
+        return AutoSelectorPlanner(SettingsMapper.selectorStore()).plan(selectorId, selector)
     }
 
     /** A stored URL-test result: ProxyEntity.latency and its unix seconds. */
@@ -45,7 +57,8 @@ object ExhaustedPool {
     fun retested(stale: Collection<Long>, results: Map<Long, StoredResult>, pauseS: Int, nowS: Long): List<Long> =
         stale.filter { id ->
             val result = results[id] ?: return@filter true
-            !(isFailure(result.latency) && result.atS > 0 && nowS - result.atS < pauseS)
+            val ageS = nowS - result.atS
+            !(ProxyEntity.isUnavailable(result.latency) && result.atS > 0 && ageS in 0 until pauseS)
         }
 
     /** [retested] on the stored results. */
@@ -54,7 +67,4 @@ object ExhaustedPool {
         val results = ProfileManager.getProfiles(stale.distinct()).associate { it.id to StoredResult(it.latency, it.latencyAt) }
         return retested(stale, results, pauseS, System.currentTimeMillis() / 1000)
     }
-
-    private fun isFailure(latency: Int): Boolean =
-        latency < 0 && latency != ProxyEntity.LATENCY_CONNECT_ONLY && latency != ProxyEntity.LATENCY_INCONCLUSIVE
 }

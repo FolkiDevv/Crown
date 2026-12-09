@@ -306,8 +306,9 @@ object AutoSelectorRuntime {
                 )
             if (ranked) measure(run.service, profileId, id, stale.orEmpty())
             // Crown (touch point 33): an exhausted pool reranked into the members already running restarts for nothing
-            val same = stale != null && ranked &&
-                withContext(Dispatchers.IO) { runCatching { !ExhaustedPool.buildChanges(id, run.build.memberIds) }.getOrDefault(false) }
+            val same = stale != null && ranked && withContext(Dispatchers.IO) {
+                runCatching { ExhaustedPool.buildsSame(id, run.build.memberIds, run.build.rejected.keys) }.getOrDefault(false)
+            }
             if (claim() && current() === run && run.service.data.state.canStop) {
                 if (same) return@launchPending keepExhausted(run)
                 if (ranked) synchronized(lock) { rankedFor = profileId }
@@ -372,7 +373,8 @@ object AutoSelectorRuntime {
         }
         scope.launch(Dispatchers.IO) {
             // Crown (touch point 33): no rebuild when it cannot run other members, and no new test of a fresh failure
-            if (!ExhaustedPool.rebuildCanChange(run.build.selectorId)) return@launch keepExhausted(run)
+            val build = run.build
+            if (!ExhaustedPool.rebuildCanChange(build.selectorId, build.memberIds, build.rejected.keys)) return@launch keepExhausted(run)
             Logs.w("[Auto selector] Every running profile stopped working — rebuilding from the next best candidates.")
             ConnectionTelemetry.onAutoRebuild(AutoRebuildTrigger.EXHAUSTED, counts, true)
             post(R.string.autosel_notice_exhausted)
