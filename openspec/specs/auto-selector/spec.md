@@ -52,13 +52,18 @@ interface, another traffic mode) the rules above apply unchanged.
 When the active node stops answering (connections refused, or accepted with no reply) while another candidate is
 confirmed working, the selector SHALL move new connections to that candidate within 20 s of the first failed
 connection. The app's managed selectors SHALL use check settings chosen for that (passive judging by real connections,
-a short watch interval of the active node), and the app MAY ask the running core for an immediate re-check of every
-member when its own check through the selector fails.
+a short watch interval and check timeout), and the app MAY ask the running core to re-check every member when its own
+check through the selector fails.
 
 #### Scenario: Server stops answering with a confirmed standby
 - **GIVEN** a running auto-selector with two members, both confirmed working
 - **WHEN** the active member starts accepting connections without ever replying
 - **THEN** within 20 s new connections go through the other member
+
+#### Scenario: Check timeout of the managed selectors
+- **GIVEN** the managed «Авто» and an auto-selector the user made
+- **WHEN** the configuration of each is built
+- **THEN** the managed one gives up a check of a server after 3.5 s, and the user's one keeps the core's default of 5 s
 
 ### Requirement: Candidate scope
 The user SHALL be able to constrain auto-selector to a group and to a minimum number of candidates, and the selector SHALL only switch among profiles within that scope.

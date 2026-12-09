@@ -49,7 +49,7 @@ TOUCH_POINTS: dict[str, str] = {
     "app/src/main/java/io/nekohasekai/sagernet/outbound/json/JsonInput.kt": "13: nesting limit of the JSON read",
     "app/src/main/java/io/nekohasekai/sagernet/scan/IpListsRepo.kt": "23: replaceEntries takes the rows per write transaction (default unchanged); neverWritten",
     "app/src/main/java/io/nekohasekai/sagernet/scan/DefaultIpLists.kt": "23: default lists seeded and migrated in chunks of 100 rows after their header, one whose seeding was cut short seeded again",
-    "app/src/main/java/io/nekohasekai/sagernet/outbound/config/ConfigGenerator.kt": "22: the managed auto-selectors' watch interval (SimpleHooks.watchIntervalSec); 24: the telemetry backend rule (TelemetryRoute) ahead of the route profile's rules",
+    "app/src/main/java/io/nekohasekai/sagernet/outbound/config/ConfigGenerator.kt": "22: the managed auto-selectors' watch interval and check timeout (SimpleHooks.watchIntervalSec, SimpleHooks.probeTimeoutMs); 24: the telemetry backend rule (TelemetryRoute) ahead of the route profile's rules",
     "app/src/main/java/io/nekohasekai/sagernet/outbound/config/GeneratorSettings.kt": "24: telemetryHost, the backend host of the core rule",
     "app/src/main/java/io/nekohasekai/sagernet/database/SettingsMapper.kt": "24: telemetryHost from Telemetry.backendHost",
     "app/src/main/java/io/nekohasekai/sagernet/outbound/import/ProfileImport.kt": "13: the import report names the nesting limit",

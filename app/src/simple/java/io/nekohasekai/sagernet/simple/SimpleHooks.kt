@@ -135,12 +135,7 @@ object SimpleHooks {
      */
     @JvmStatic
     fun watchIntervalSec(selectorId: Long, selector: AutoSelector): Int = try {
-        val store = DataStore.configurationStore
-        val managed = selectorId > 0L && (
-            store.getLong(TrafficModes.KEY_MANAGED_AUTO) == selectorId ||
-                store.getLong(TrafficModes.KEY_MANAGED_AUTO_WHITELIST) == selectorId
-            )
-        ManagedAuto.watchIntervalSec(selector, managed)
+        ManagedAuto.watchIntervalSec(selector, isManagedAuto(selectorId))
     } catch (e: Exception) {
         Logs.w(e)
         selector.watchIntervalSec
@@ -148,6 +143,31 @@ object SimpleHooks {
         // No app context (the generator in JVM unit tests): DataStore fails to initialize.
         Logs.w(e)
         selector.watchIntervalSec
+    }
+
+    /**
+     * Touch point 22 (ConfigGenerator.buildAutoSelectorGroup): the check timeout of auto-selector [selectorId]'s config,
+     * the short one of a managed «Авто» ([io.nekohasekai.sagernet.simple.modes.ManagedAuto.probeTimeoutMs]); null
+     * (the core's default) for the others and when the settings cannot be read.
+     */
+    @JvmStatic
+    fun probeTimeoutMs(selectorId: Long): Int? = try {
+        ManagedAuto.probeTimeoutMs(isManagedAuto(selectorId))
+    } catch (e: Exception) {
+        Logs.w(e)
+        null
+    } catch (e: LinkageError) {
+        // No app context (the generator in JVM unit tests): DataStore fails to initialize.
+        Logs.w(e)
+        null
+    }
+
+    /** Whether [selectorId] is one of the managed «Авто» selectors. Reads the settings, so it may throw. */
+    private fun isManagedAuto(selectorId: Long): Boolean {
+        if (selectorId <= 0L) return false
+        val store = DataStore.configurationStore
+        return store.getLong(TrafficModes.KEY_MANAGED_AUTO) == selectorId ||
+            store.getLong(TrafficModes.KEY_MANAGED_AUTO_WHITELIST) == selectorId
     }
 
     /**
