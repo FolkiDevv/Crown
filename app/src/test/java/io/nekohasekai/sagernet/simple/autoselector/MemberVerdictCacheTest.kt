@@ -94,6 +94,11 @@ class MemberVerdictCacheTest {
         assertEquals(2, core.calls)
         assertNull(cache.cached(MemberVerdictCache.KIND_SINGBOX, config))
         assertFalse(MemberVerdictCache.cacheable("""{"tls":{"certificateFile":"a.pem"}}"""))
+        // The core reads JSON keys in any case.
+        assertFalse(MemberVerdictCache.cacheable("""{"tls":{"certificatefile":"a.pem"}}"""))
+        assertFalse(MemberVerdictCache.cacheable("""{"tls":{"certificate_PATH":"a.pem"}}"""))
+        assertFalse(MemberVerdictCache.cacheable("""{"tls":{"KEYFILE":"a.pem"}}"""))
+        assertTrue(MemberVerdictCache.cacheable("""{"certificate_profile":"x"}"""))
         // A boolean under such a key names no file.
         assertTrue(MemberVerdictCache.cacheable("""{"tcp_multi_path":true}"""))
     }

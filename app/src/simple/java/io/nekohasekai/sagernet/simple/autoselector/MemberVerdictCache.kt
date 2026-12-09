@@ -46,9 +46,10 @@ class MemberVerdictCache(private val capacity: Int = CAPACITY) {
         const val KIND_SINGBOX = "singbox"
         const val KIND_XRAY = "xray"
 
-        // A string value under a key ending in `_path` (sing-box TLS certificate, client key, ECH config) or `File`
-        // (Xray certificateFile / keyFile): the core opens that file when it checks the config.
-        private val FILE_VALUE = Regex("(_path|File)\":\"")
+        // A string value under a key ending in `_path` (sing-box TLS certificate, client key, ECH config) or `file`
+        // (Xray certificateFile / keyFile): the core opens that file when it checks the config. Any case: Go matches
+        // JSON keys to fields regardless of case. `..._profile` names no file.
+        private val FILE_VALUE = Regex("(_path|(?<!pro)file)\":\"", RegexOption.IGNORE_CASE)
 
         /** Whether a verdict on [config] may be kept: it names no file the core reads. */
         fun cacheable(config: String): Boolean = !FILE_VALUE.containsMatchIn(config)
