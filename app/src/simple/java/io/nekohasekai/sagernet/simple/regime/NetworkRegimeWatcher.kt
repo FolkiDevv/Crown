@@ -431,8 +431,9 @@ object NetworkRegimeWatcher {
         }
         // The first network of a connection holds too: the result stored before it (usually the clash mode the core's
         // cache starts with) stays while the core is built, so a check that ends after the core started does not
-        // switch it to the smart rules and back.
-        when (hold(owner, handle)) {
+        // switch it to the smart rules and back. No change came before it that could flap back: its verdict, checked or
+        // remembered, applies at once, without the settle time.
+        when (hold(owner, handle, settleMs = if (first) 0L else RegimeHold.SETTLE_MS)) {
             // A network that comes back keeps its handle, but its check starts over: what was found in it before is gone.
             Hold.NONE -> owner.lastResult = null
             // Kept: it is of the network whose result is in force, and counts again if that one comes back.
@@ -444,10 +445,11 @@ object NetworkRegimeWatcher {
 
     /**
      * Under [lock], a network change to [handle] (also the first network of the run): the stored result stays in force
-     * until [handle] has held [RegimeHold.SETTLE_MS] and has a result of its own, at most [RegimeHold.MAX_MS]
-     * ([RegimeHold]). A network that comes back while its result is still in force changes nothing.
+     * until [handle] has held [settleMs] ([RegimeHold.SETTLE_MS], 0 for the first network of a connection) and has a
+     * result of its own, at most [RegimeHold.MAX_MS] ([RegimeHold]). A network that comes back while its result is still
+     * in force changes nothing.
      */
-    private fun hold(owner: Session, handle: Long): Hold {
+    private fun hold(owner: Session, handle: Long, settleMs: Long): Hold {
         val stored = try {
             RegimeStore.read()?.network
         } catch (e: Exception) {
@@ -489,17 +491,18 @@ object NetworkRegimeWatcher {
                 }
                 Logs.i(
                     "simple regime: physical network $handle, the result of network $stored stays in force until " +
-                        "$handle holds ${RegimeHold.SETTLE_MS} ms and has its own result, at most ${RegimeHold.MAX_MS} ms"
+                        "$handle holds $settleMs ms and has its own result, at most ${RegimeHold.MAX_MS} ms"
                 )
             }
 
             RegimeHold.Arrival.CONTINUE ->
                 Logs.i("simple regime: physical network $handle, the result of network $held still in force")
         }
-        owner.heldArrivedMs = SystemClock.elapsedRealtime()
+        // [awaitSettled] counts [RegimeHold.SETTLE_MS] from it: a shorter [settleMs] moves it back.
+        owner.heldArrivedMs = SystemClock.elapsedRealtime() - (RegimeHold.SETTLE_MS - settleMs)
         owner.settle?.cancel()
         owner.settle = owner.scope.launch {
-            delay(RegimeHold.SETTLE_MS)
+            delay(settleMs)
             onSettled(owner, handle)
         }
         return Hold.HOLDING
