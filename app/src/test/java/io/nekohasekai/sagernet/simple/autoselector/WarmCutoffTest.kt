@@ -145,23 +145,37 @@ class WarmCutoffTest {
     @Test
     fun theWarmHealthLeavesOutResultsBeforeTheCutoff() {
         val list = members + SelectorMember(D, socks(D), 55, now - 60, "")
-        val warm = warmOf(store(cutoff, list))
+        val group = groupOf(store(cutoff, list))
+        val warm = group.optJSONArray("warm")
         assertEquals(1, warm?.length())
         assertEquals(55, warm!!.getJSONObject(0).getInt("rtt"))
         assertEquals(60, warm.getJSONObject(0).getInt("age"))
+        // Results were dropped: the core must not start from the cache file's pick of the other network either.
+        assertFalse(group.getBoolean("restore_selected"))
     }
 
     @Test
     fun withTheCutoffAtTheBuildNoWarmHealthIsPassed() {
-        assertNull(warmOf(store(now)))
+        val group = groupOf(store(now))
+        assertNull(group.optJSONArray("warm"))
+        assertFalse(group.getBoolean("restore_selected"))
+    }
+
+    /** Nothing dropped (no stored results at all): the core keeps its own restore of the last pick. */
+    @Test
+    fun withNothingDroppedTheLastPickIsRestoredAsBefore() {
+        val group = groupOf(store(now, listOf(SelectorMember(B, socks(B), 0, 0, ""), SelectorMember(A, socks(A), 0, 0, ""))))
+        assertFalse(group.has("restore_selected"))
     }
 
     @Test
     fun withoutACutoffEveryValidResultIsWarm() {
-        assertEquals(2, warmOf(store(0L))?.length())
+        val group = groupOf(store(0L))
+        assertEquals(2, group.optJSONArray("warm")?.length())
+        assertFalse(group.has("restore_selected"))
     }
 
-    private fun warmOf(selectors: SelectorStore): org.json.JSONArray? {
+    private fun groupOf(selectors: SelectorStore): JSONObject {
         val selector = selector()
         val profiles = ProfileProvider { id ->
             when (id) {
@@ -179,8 +193,7 @@ class WarmCutoffTest {
         val config = generator.build(SELECTOR_ID)
         assertNull(config.error)
         val outbounds = JSONObject(config.coreConfig).getJSONArray("outbounds")
-        val group = (0 until outbounds.length()).map { outbounds.getJSONObject(it) }.single { it.optString("type") == "auto-selector" }
-        return group.optJSONArray("warm")
+        return (0 until outbounds.length()).map { outbounds.getJSONObject(it) }.single { it.optString("type") == "auto-selector" }
     }
 
     private companion object {

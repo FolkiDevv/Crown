@@ -1,0 +1,161 @@
+From 42651446650fc5e754a09268129a24786a8bd222 Mon Sep 17 00:00:00 2001
+From: FolkiDevv <FolkiDevv@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 16:36:44 +0000
+Subject: [PATCH] autoselector: restore_selected false skips the cached pick
+
+With no warm health a start took the cache file's last pick. The tag is
+positional, so after the caller reordered the members for a new network
+that is an arbitrary member, and it carried the first connections until
+the first round moved off it (Crown #126). restore_selected false makes
+such a cold start follow the ordering prior; unset keeps the old behavior.
+---
+ option/group.go                               |  7 +++
+ protocol/group/autoselector.go                | 28 ++++++---
+ .../autoselector_restore_selected_test.go     | 57 +++++++++++++++++++
+ 3 files changed, 84 insertions(+), 8 deletions(-)
+ create mode 100644 protocol/group/autoselector_restore_selected_test.go
+
+diff --git a/option/group.go b/option/group.go
+index f672957..e4ccd67 100644
+--- a/option/group.go
++++ b/option/group.go
+@@ -67,6 +67,13 @@ type AutoSelectorOutboundOptions struct {
+ 	// restart the same way any other setting does.
+ 	Pinned string `json:"pinned,omitempty"`
+ 
++	// RestoreSelected false keeps the member picked in the last run (the cache
++	// file) from becoming the first pick of a cold start. The caller sets it
++	// when it knows the last run's health no longer applies, for example after
++	// a change of network: the first pick then follows the ordering prior.
++	// Unset or true restores it as before.
++	RestoreSelected *bool `json:"restore_selected,omitempty"`
++
+ 	// Tolerance is the stickiness margin in milliseconds: a challenger must beat
+ 	// the incumbent by this much before the selection moves.
+ 	Tolerance     uint16               `json:"tolerance,omitempty"`
+diff --git a/protocol/group/autoselector.go b/protocol/group/autoselector.go
+index 9a1b98c..0d88ce0 100644
+--- a/protocol/group/autoselector.go
++++ b/protocol/group/autoselector.go
+@@ -254,6 +254,8 @@ type AutoSelector struct {
+ 	selectedUDP common.TypedValue[adapter.Outbound]
+ 
+ 	pinnedTag        string
++	// Set from options.RestoreSelected == false: a cold start ignores the cache file's last pick.
++	skipCachedPick bool
+ 	suspended        bool
+ 	suspendedSince   time.Time
+ 	optimisticIdx    int
+@@ -324,6 +326,7 @@ func NewAutoSelector(ctx context.Context, router adapter.Router, logger log.Cont
+ 		history:                      service.PtrFromContext[urltest.HistoryStorage](ctx),
+ 		logger:                       logger,
+ 		tags:                         options.Outbounds,
++		skipCachedPick:               options.RestoreSelected != nil && !*options.RestoreSelected,
+ 		upstreamTag:                  options.Upstream,
+ 		link:                         options.URL,
+ 		connectURL:                   options.ConnectivityURL,
+@@ -609,14 +612,7 @@ func (s *AutoSelector) start() error {
+ 		return nil
+ 	}
+ 
+-	var restored adapter.Outbound
+-	if s.Tag() != "" {
+-		if cacheFile := service.FromContext[adapter.CacheFile](s.ctx); cacheFile != nil {
+-			if selected := cacheFile.LoadSelected(s.Tag()); selected != "" {
+-				restored = s.outbounds[selected]
+-			}
+-		}
+-	}
++	restored := s.cachedPick()
+ 	if restored == nil {
+ 		restored = s.outbounds[s.tags[0]]
+ 	}
+@@ -634,6 +630,22 @@ func (s *AutoSelector) start() error {
+ 	return nil
+ }
+ 
++// cachedPick is the member the cache file kept from the last run, nil when
++// there is none, it is not in this build, or restore_selected is false.
++func (s *AutoSelector) cachedPick() adapter.Outbound {
++	if s.skipCachedPick || s.Tag() == "" {
++		return nil
++	}
++	cacheFile := service.FromContext[adapter.CacheFile](s.ctx)
++	if cacheFile == nil {
++		return nil
++	}
++	if selected := cacheFile.LoadSelected(s.Tag()); selected != "" {
++		return s.outbounds[selected]
++	}
++	return nil
++}
++
+ func (s *AutoSelector) shutdown() error {
+ 	s.closeOnce.Do(func() {
+ 		close(s.close)
+diff --git a/protocol/group/autoselector_restore_selected_test.go b/protocol/group/autoselector_restore_selected_test.go
+new file mode 100644
+index 0000000..4621d06
+--- /dev/null
++++ b/protocol/group/autoselector_restore_selected_test.go
+@@ -0,0 +1,57 @@
++package group
++
++import (
++	"context"
++	"testing"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/adapter/outbound"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	N "github.com/sagernet/sing/common/network"
++	"github.com/sagernet/sing/service"
++)
++
++type pickCache struct {
++	adapter.CacheFile
++	selected map[string]string
++}
++
++func (c pickCache) LoadSelected(group string) string { return c.selected[group] }
++
++func cachedPickSelector(t *testing.T, restore *bool) *AutoSelector {
++	t.Helper()
++	ctx := service.ContextWith[adapter.CacheFile](context.Background(), pickCache{selected: map[string]string{"proxy": "second"}})
++	created, err := NewAutoSelector(ctx, nil, log.NewNOPFactory().NewLogger("test"), "proxy", option.AutoSelectorOutboundOptions{
++		Outbounds:       []string{"first", "second"},
++		RestoreSelected: restore,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	s := created.(*AutoSelector)
++	s.outbounds = make(map[string]adapter.Outbound, len(s.tags))
++	for _, tag := range s.tags {
++		s.outbounds[tag] = &stubOutbound{Adapter: outbound.NewAdapter(C.TypeWireGuard, tag, []string{N.NetworkTCP, N.NetworkUDP}, nil)}
++	}
++	return s
++}
++
++// Without the option the last run's pick comes back from the cache file, as before.
++func TestCachedPickRestoredByDefault(t *testing.T) {
++	enabled := true
++	for _, restore := range []*bool{nil, &enabled} {
++		if pick := cachedPickSelector(t, restore).cachedPick(); pick == nil || pick.Tag() != "second" {
++			t.Fatalf("restore_selected %v: want the cached pick \"second\", got %v", restore, pick)
++		}
++	}
++}
++
++// restore_selected false: a cold start does not take the last run's pick, so the ordering prior decides.
++func TestCachedPickSkippedWhenRestoreSelectedFalse(t *testing.T) {
++	disabled := false
++	if pick := cachedPickSelector(t, &disabled).cachedPick(); pick != nil {
++		t.Fatalf("restore_selected false: want no cached pick, got %q", pick.Tag())
++	}
++}
+-- 
+2.47.3
+
