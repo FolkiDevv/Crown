@@ -56,12 +56,20 @@ object UpdateVerifier {
         @Suppress("DEPRECATION")
         get() = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
 
+    /**
+     * Android 9 and 10 read an archive's certificates only when GET_SIGNATURES is set; with
+     * GET_SIGNING_CERTIFICATES alone signingInfo comes back null. The extra flag is harmless on newer versions.
+     */
+    @Suppress("DEPRECATION")
+    private val archiveFlags
+        get() = signatureFlags or PackageManager.GET_SIGNATURES
+
     @Suppress("DEPRECATION")
     private fun archiveInfo(pm: PackageManager, file: File): PackageInfo? =
         if (Build.VERSION.SDK_INT >= 33) {
-            pm.getPackageArchiveInfo(file.path, PackageManager.PackageInfoFlags.of(signatureFlags.toLong()))
+            pm.getPackageArchiveInfo(file.path, PackageManager.PackageInfoFlags.of(archiveFlags.toLong()))
         } else {
-            pm.getPackageArchiveInfo(file.path, signatureFlags)
+            pm.getPackageArchiveInfo(file.path, archiveFlags)
         }
 
     @Suppress("DEPRECATION")
