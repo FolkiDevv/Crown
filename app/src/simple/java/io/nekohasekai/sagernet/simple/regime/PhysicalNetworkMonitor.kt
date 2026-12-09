@@ -17,9 +17,13 @@ import io.nekohasekai.sagernet.ktx.Logs
  * after another on one thread — and a listener per closed core box piles up there (upstream: the monitors of
  * NativeInterface are never removed), so a network change can reach the end of that queue tens of seconds late.
  *
- * [onChange] gets the new network, or null when it was lost; on this monitor's thread.
+ * [onChange] gets the new network, or null when it was lost; [onRecheck] gets the current network and the reason when
+ * the system found it working ([NetworkRecheck.capabilityReason]). Both on this monitor's thread.
  */
-internal class PhysicalNetworkMonitor(private val onChange: (Network?) -> Unit) {
+internal class PhysicalNetworkMonitor(
+    private val onChange: (Network?) -> Unit,
+    private val onRecheck: (Network, String) -> Unit,
+) {
 
     private val thread = HandlerThread("simple-regime-network").apply { start() }
     private val handler = Handler(thread.looper)
@@ -27,16 +31,32 @@ internal class PhysicalNetworkMonitor(private val onChange: (Network?) -> Unit) 
     @Volatile
     private var current: Network? = null
 
+    /** The current network's capabilities as last reported (monitor's thread only), null before the first report. */
+    private var capabilities: NetworkRecheck.Capabilities? = null
+
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             if (current == network) return
             current = network
+            capabilities = null
             onChange(network)
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            if (current != network) return
+            val after = NetworkRecheck.Capabilities(
+                validated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                captivePortal = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+            )
+            val reason = NetworkRecheck.capabilityReason(capabilities, after)
+            capabilities = after
+            if (reason != null) onRecheck(network, reason)
         }
 
         override fun onLost(network: Network) {
             if (current != network) return
             current = null
+            capabilities = null
             onChange(null)
         }
     }
