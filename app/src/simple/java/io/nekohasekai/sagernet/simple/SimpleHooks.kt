@@ -6,6 +6,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
+import io.nekohasekai.sagernet.simple.autoselector.ExhaustedPool
 import io.nekohasekai.sagernet.simple.modes.AutoRegime
 import io.nekohasekai.sagernet.simple.modes.ManagedAuto
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
@@ -145,6 +146,19 @@ object SimpleHooks {
         // No app context (the generator in JVM unit tests): DataStore fails to initialize.
         Logs.w(e)
         selector.watchIntervalSec
+    }
+
+    /**
+     * Touch point 33 (AutoSelectorRuntime.onExhausted): the network watcher's last check of the physical network now
+     * found no internet, so no server can answer and a rebuild would only restart the core for nothing. False when no
+     * such check ran in this run (it runs only for the simple UI's «Авто» or a configuration for whitelists).
+     */
+    @JvmStatic
+    fun networkUnusable(): Boolean = try {
+        ExhaustedPool.networkUnusable(NetworkRegimeWatcher.currentNetworkResult())
+    } catch (e: Exception) {
+        Logs.w(e)
+        false
     }
 
     /** The service must never fail because of the simple UI. */

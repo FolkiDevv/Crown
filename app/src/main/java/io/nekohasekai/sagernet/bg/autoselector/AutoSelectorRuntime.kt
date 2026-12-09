@@ -13,6 +13,7 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.outbound.config.AutoSelectorBuild
+import io.nekohasekai.sagernet.simple.SimpleHooks
 import io.nekohasekai.sagernet.simple.autoselector.ExhaustedPool
 import io.nekohasekai.sagernet.simple.telemetry.AutoRebuildTrigger
 import io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
@@ -353,6 +354,11 @@ object AutoSelectorRuntime {
     private fun onExhausted(run: Run, pauseS: Int) {
         if (SagerNet.underlyingNetwork == null) {
             Logs.w("[Auto selector] Every profile is failing, but this device has no network connection — keeping the current pool.")
+            return
+        }
+        // Crown (touch point 33): the simple UI's network check found no internet in this network
+        if (SimpleHooks.networkUnusable()) {
+            Logs.w("[Auto selector] Every profile is failing, but the last network check found no internet — keeping the current pool.")
             return
         }
         // Crown (touch point 27): the telemetry's auto_rebuild of an exhausted pool, sent where it really rebuilds

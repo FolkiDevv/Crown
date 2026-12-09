@@ -7,6 +7,7 @@ import io.nekohasekai.sagernet.outbound.config.SelectorStore
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
 import io.nekohasekai.sagernet.outbound.types.Socks
 import io.nekohasekai.sagernet.simple.autoselector.ExhaustedPool.StoredResult
+import io.nekohasekai.sagernet.simple.regime.Regime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -98,5 +99,14 @@ class ExhaustedPoolTest {
     fun theFirstRebuildOfAnOutageTestsEveryMember() {
         val results = mapOf(1L to StoredResult(-1, now - 1))
         assertEquals(listOf(1L), ExhaustedPool.retested(listOf(1L), results, 0, now))
+    }
+
+    @Test
+    fun onlyNoInternetInThisNetworkRulesTheRebuildOut() {
+        assertTrue(ExhaustedPool.networkUnusable(Regime.NO_INTERNET))
+        assertFalse(ExhaustedPool.networkUnusable(Regime.NORMAL))
+        assertFalse(ExhaustedPool.networkUnusable(Regime.WHITELIST))
+        // No finding: the classic interface, another traffic mode, or no check ended yet in this network.
+        assertFalse(ExhaustedPool.networkUnusable(null))
     }
 }

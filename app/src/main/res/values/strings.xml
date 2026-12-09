@@ -1580,7 +1580,7 @@
     <string name="autosel_footer_pinned_using">Using %s because you chose it.</string>
     <string name="autosel_footer_pinned_other">You chose %s, but it is not working right now, so the selector picked another. It will go back to yours once it recovers.</string>
     <string name="autosel_footer_last_switch_reason">Last switch %1$s (%2$s).</string>
-    <string name="autosel_footer_exhausted">Nothing is working right now — if this holds, the selector will rebuild from the next best profiles.</string>
+    <string name="autosel_footer_exhausted">Nothing is working right now — the selector keeps checking these profiles and switches to the first one that answers; it rebuilds only when other profiles can run.</string>
     <string name="autosel_note_pinned_selected">your choice, carrying traffic now</string>
     <string name="autosel_note_pinned_unusable">your choice, but not usable right now</string>
     <string name="autosel_note_pinned">your choice</string>

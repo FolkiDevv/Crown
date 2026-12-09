@@ -6,6 +6,8 @@ import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.SettingsMapper
 import io.nekohasekai.sagernet.outbound.config.AutoSelectorPlan
 import io.nekohasekai.sagernet.outbound.config.AutoSelectorPlanner
+import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
+import io.nekohasekai.sagernet.simple.regime.Regime
 
 /**
  * Crown (touch point 33): an auto-selector whose members all fail while the device has a network
@@ -14,6 +16,13 @@ import io.nekohasekai.sagernet.outbound.config.AutoSelectorPlanner
  * runs and switches to one by itself once it answers.
  */
 object ExhaustedPool {
+
+    /**
+     * Whether the network watcher's finding for the physical network now ([NetworkRegimeWatcher.currentNetworkResult])
+     * rules a rebuild out: no internet there, so no server can answer. Whitelists or a normal network do not, nor no
+     * finding.
+     */
+    fun networkUnusable(finding: Regime?): Boolean = finding == Regime.NO_INTERNET
 
     /**
      * Whether [plan] builds exactly the members running now: [built], the generator having refused [rejected] (it
