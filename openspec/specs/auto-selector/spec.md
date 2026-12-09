@@ -25,6 +25,29 @@ selector only when the best members change.
 - **THEN** the core starts within about 5 s plus its own start time, the group test is not stopped, and after it
   ends only the members it left untested are tested
 
+### Requirement: Every candidate failing
+When every member of the running selector fails while the device has a network, the service SHALL NOT restart the
+connection unless a rebuild can run other members than the running ones. It SHALL instead ask the running core to
+re-check its members and show that no server answers. It MUST NOT URL-test again a member whose failure was recorded
+since the previous rebuild of the same outage, and only a member that answered SHALL end the rebuild backoff.
+
+#### Scenario: All servers down, nothing else to try
+- **GIVEN** a running auto-selector whose whole pool is in the running build
+- **WHEN** every member stops answering while the network works
+- **THEN** the connection is not restarted, the core re-checks the members, and the status says that no server answers
+- **AND** once a member answers again the core switches to it without a restart
+
+### Requirement: No rebuild without internet
+While the last network check of the simple interface found no internet in the current physical network less than
+10 minutes ago, and such checks still run for the current traffic mode, the service SHALL NOT rebuild or restart an
+auto-selector whose members all fail, the same as with no network at all. Otherwise (an older finding, classic
+interface, another traffic mode) the rules above apply unchanged.
+
+#### Scenario: Network check found no internet
+- **GIVEN** «Авто» in the simple interface and a network check of the current network that found no internet
+- **WHEN** every member of the running selector fails
+- **THEN** the connection is not rebuilt or restarted
+
 ### Requirement: Failover time
 When the active node stops answering (connections refused, or accepted with no reply) while another candidate is
 confirmed working, the selector SHALL move new connections to that candidate within 20 s of the first failed

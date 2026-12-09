@@ -459,7 +459,7 @@
     <string name="autosel_error_no_members">انتخابگر خودکار عضو قابل استفاده‌ای ندارد</string>
     <string name="autosel_expected">آماده نگه دار</string>
     <string name="autosel_expected_tip">تعداد پروفایل‌هایی که همیشه تأییدشده کار می‌کنند تا خرابی فوراً پوشش داده شود. این‌ها همان‌هایی هستند که هنگام توزیع، ترافیک بینشان تقسیم می‌شود.</string>
-    <string name="autosel_footer_exhausted">الان هیچ‌چیز کار نمی‌کند — اگر ادامه یابد، انتخابگر از بهترین پروفایل‌های بعدی بازسازی می‌کند.</string>
+    <string name="autosel_footer_exhausted">الان هیچ‌چیز کار نمی‌کند — انتخابگر بررسی این پروفایل‌ها را ادامه می‌دهد و به اولین پروفایلی که پاسخ دهد می‌رود؛ فقط وقتی پروفایل‌های دیگری قابل اجرا باشند بازسازی می‌کند.</string>
     <string name="autosel_footer_last_round">آخرین دور بررسی %s.</string>
     <string name="autosel_footer_last_switch_reason">آخرین جابه‌جایی %1$s (%2$s).</string>
     <string name="autosel_footer_next_round">بعدی در %d ثانیه.</string>

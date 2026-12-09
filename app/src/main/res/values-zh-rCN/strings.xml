@@ -455,7 +455,7 @@
     <string name="autosel_error_no_members">自动选择没有可用成员</string>
     <string name="autosel_expected">保持就绪</string>
     <string name="autosel_expected_tip">始终保持多少个配置处于已确认可用状态，以便故障时立即顶上。均衡开启时，流量也在这些配置之间分配。</string>
-    <string name="autosel_footer_exhausted">当前没有可用项——若持续如此，选择器将从次优配置重建。</string>
+    <string name="autosel_footer_exhausted">当前没有可用项——选择器会继续检查这些配置，并切换到第一个有响应的配置；只有在可以运行其他配置时才会重建。</string>
     <string name="autosel_footer_last_round">上次检查轮次 %s。</string>
     <string name="autosel_footer_last_switch_reason">上次切换 %1$s（%2$s）。</string>
     <string name="autosel_footer_next_round">%d 秒后下次检查。</string>
