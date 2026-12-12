@@ -1,29 +1,30 @@
 name: Build ThroneCore AAR
 description: >-
   Builds app/libs/ThroneCore.aar and generates app/src/main/assets/schema/sing-box.json (with the Android build tags)
-  from throneproj/Throne at the THRONE_CORE_REF pinned in nb4a.properties, with core-patches/ applied. Both are cached
-  on the resolved commit, the core build script and the patches.
+  from core/ of CROWN_CORE_REPOSITORY at the CROWN_CORE_REF pinned in fork.properties. That repository's
+  script/build_android.sh applies its sing-box patches (core-patches/ there). Both are cached on the resolved commit.
 runs:
   using: composite
   steps:
-    - name: Checkout Throne
+    - name: Checkout core
       shell: bash
       run: |
         set -euo pipefail
-        REF=$(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties | tr -d '\r[:space:]')
+        REPO=$(sed -n 's/^CROWN_CORE_REPOSITORY=//p' fork.properties | tr -d '\r[:space:]')
+        REF=$(sed -n 's/^CROWN_CORE_REF=//p' fork.properties | tr -d '\r[:space:]')
+        test -n "$REPO"
         test -n "$REF"
-        THRONE_DIR="$(dirname "$GITHUB_WORKSPACE")/Throne"
-        rm -rf "$THRONE_DIR"
-        git init -q "$THRONE_DIR"
-        git -C "$THRONE_DIR" remote add origin https://github.com/throneproj/Throne
-        git -C "$THRONE_DIR" fetch -q --depth 1 origin "$REF"
-        git -C "$THRONE_DIR" checkout -q --detach FETCH_HEAD
+        CORE_DIR="$(dirname "$GITHUB_WORKSPACE")/CrownCore"
+        rm -rf "$CORE_DIR"
+        git init -q "$CORE_DIR"
+        git -C "$CORE_DIR" remote add origin "https://github.com/$REPO"
+        git -C "$CORE_DIR" fetch -q --depth 1 origin "$REF"
+        git -C "$CORE_DIR" checkout -q --detach FETCH_HEAD
         {
-          echo "THRONE_CORE_REF=$REF"
-          echo "THRONE_DIR=$THRONE_DIR"
-          echo "THRONE_CORE_SHA=$(git -C "$THRONE_DIR" rev-parse HEAD)"
-          echo "THRONE_CORE_SCRIPT_SHA=$(sha256sum "$THRONE_DIR/script/build_android.sh" | cut -d' ' -f1)"
+          echo "CORE_DIR=$CORE_DIR"
+          echo "CROWN_CORE_SHA=$(git -C "$CORE_DIR" rev-parse HEAD)"
         } >> "$GITHUB_ENV"
+    # The commit covers the build script and the patches: both live in the core repository.
     - name: ThroneCore cache
       id: cache
       uses: actions/cache@v6
@@ -31,21 +32,21 @@ runs:
         path: |
           app/libs/ThroneCore.aar
           app/src/main/assets/schema/sing-box.json
-        key: throne-core-${{ env.THRONE_CORE_REF }}-${{ env.THRONE_CORE_SHA }}-${{ env.THRONE_CORE_SCRIPT_SHA }}-${{ hashFiles('.github/actions/throne-core/action.yml', 'core-patches/**') }}
+        key: crown-core-${{ env.CROWN_CORE_SHA }}-${{ hashFiles('.github/actions/throne-core/action.yml') }}
     - name: Install Golang
       if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/setup-go@v7
       with:
-        go-version: '1.27.4'
+        go-version: '1.27.5'
         cache: false
     - name: Go module cache
       if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache@v6
       with:
         path: ~/go/pkg/mod
-        key: go-mod-throne-${{ runner.os }}-${{ env.THRONE_CORE_SHA }}
+        key: go-mod-crown-core-${{ runner.os }}-${{ env.CROWN_CORE_SHA }}
         restore-keys: |
-          go-mod-throne-${{ runner.os }}-
+          go-mod-crown-core-${{ runner.os }}-
     - name: Setup Java
       if: steps.cache.outputs.cache-hit != 'true'
       uses: actions/setup-java@v6
@@ -67,23 +68,23 @@ runs:
         go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
         go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
         echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-    - name: Apply core patches
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: bash core-patches/apply.sh "$THRONE_DIR"
+    # Applies the sing-box patches itself (core-patches/apply.sh of the core repository) and fails naming the one
+    # that does not apply.
     - name: Build ThroneCore AAR
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      working-directory: ${{ env.THRONE_DIR }}
+      working-directory: ${{ env.CORE_DIR }}
       run: DEST="$GITHUB_WORKSPACE/app/libs" bash script/build_android.sh
-    # Same registries as the AAR: the Android TAGS of script/build_android.sh (cf. script/gen_schema.sh). with_purego and
-    # CGO_ENABLED=0 only keep cronet-go from linking its static library; option registration does not depend on them.
+    # Same registries as the AAR: the Android TAGS of script/build_android.sh, and the same patched sing-box
+    # (apply.sh again only checks that the patches are in place). with_purego and CGO_ENABLED=0 only keep cronet-go
+    # from linking its static library; option registration does not depend on them.
     - name: Generate sing-box schema
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      working-directory: ${{ env.THRONE_DIR }}/core
+      working-directory: ${{ env.CORE_DIR }}/core
       run: |
         set -euo pipefail
+        bash ../core-patches/apply.sh
         TAGS=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)
         test -n "$TAGS"
         OUT="$GITHUB_WORKSPACE/app/src/main/assets/schema/sing-box.json"
@@ -105,3 +106,10 @@ runs:
             || { echo "::error::ThroneCore.aar has no jni/$abi/libthrone.so"; exit 1; }
         done
         python3 -c 'import json, sys; json.load(open(sys.argv[1]))' app/src/main/assets/schema/sing-box.json
+        # restore_selected is the option of sing-box patch 0003 (Crown's managed "Auto" sets it): the AAR and the
+        # schema both come from the patched sing-box
+        unzip -p app/libs/ThroneCore.aar jni/arm64-v8a/libthrone.so > "$RUNNER_TEMP/libthrone.so"
+        grep -aq 'restore_selected' "$RUNNER_TEMP/libthrone.so" \
+          || { echo "::error::ThroneCore.aar has no restore_selected: the core was built without its sing-box patches"; exit 1; }
+        grep -q '"restore_selected"' app/src/main/assets/schema/sing-box.json \
+          || { echo "::error::the sing-box schema has no restore_selected: it was generated without the sing-box patches"; exit 1; }
