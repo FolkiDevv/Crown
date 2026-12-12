@@ -4,8 +4,8 @@ schema: spec-driven
 # This is shown to AI when creating artifacts.
 context: |
   ThroneForAndroid (nb4a) 是基于 SagerNet 代码线的 Android 代理客户端（v2.0.0 起，包名 com.nb4a.throne）。
-  Android 端使用 Kotlin/Java 与传统 View/Fragment；代理核心为 throneproj/Throne 桌面同源核心，
-  以 nb4a.properties 的 THRONE_CORE_REF 为唯一来源，由 CI 构建 ThroneCore.aar 与 sing-box 选项 schema，
+  Android 端使用 Kotlin/Java 与传统 View/Fragment；代理核心为与桌面版共用的 FolkiDevv/CrownDesktop core/，
+  以 fork.properties 的 CROWN_CORE_REPOSITORY/CROWN_CORE_REF 为唯一来源，由 CI 构建 ThroneCore.aar 与 sing-box 选项 schema，
   应用版本以 nb4a.properties 的 VERSION_NAME/VERSION_CODE/PACKAGE_NAME 为唯一真实来源。
   本地不安装 Go、不克隆核心仓库，也不执行 Android/Go 编译；构建与真机验证交给 GitHub Actions。
   项目采用快速滚动验证：一次只实现一个最小自洽批次（可由同一节内多个实现、测试和提交子任务共同组成），

@@ -46,7 +46,7 @@ VPN «подключён», но трафик не идёт. Сбой непре
 
 ### Как воспроизвести
 Шаги выведены из кода и не прогонялись.
-1. В исходниках throne-core (`throneproj/Throne` по `THRONE_CORE_REF` из `nb4a.properties`) найти обработку
+1. В исходниках throne-core (`core/` FolkiDevv/CrownDesktop по `CROWN_CORE_REF` из `fork.properties`) найти обработку
    `XrayLazyStart`/`xrayIdleSeconds`: когда привязываются inbound'ы и что делается при ошибке bind.
 2. Проверка механизма на устройстве: открыть TCP-соединение к `127.0.0.1:<mixed-порт>`, узнать его локальный порт `P`
    (`adb shell cat /proc/net/tcp`), затем попытаться `bind`+`listen` на 127.0.0.1:P с `SO_REUSEADDR` — ожидается

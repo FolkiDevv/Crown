@@ -168,7 +168,8 @@ fun Project.setupApp() {
     val fork = forkIdentity()
     val pkgName = fork.packageName
     val baseVersion = fork.versionName
-    val coreRef = metadata.getProperty("THRONE_CORE_REF")
+    // Crown: the core is built from fork.properties CROWN_CORE_REF; the BuildConfig field keeps upstream's name
+    val coreRef = fork.coreRef
     val preview = buildChannel() == "preview"
     val build = buildNumber()
     android.apply {

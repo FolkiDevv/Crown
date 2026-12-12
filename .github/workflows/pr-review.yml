@@ -66,7 +66,7 @@ jobs:
           PR_REVIEWER__SENSITIVE_PATHS: >-
             [".github/**", "*CODEOWNERS", ".coderabbit.yaml", "*Dockerfile*", "go.mod", "go.sum", "**/go.mod",
             "**/go.sum", "build.gradle*", "**/build.gradle*", "settings.gradle*", "repositories.gradle.kts",
-            "gradle.properties", "gradle/**", "buildSrc/**", "buildScript/**", "*.properties", "core-patches/**",
+            "gradle.properties", "gradle/**", "buildSrc/**", "buildScript/**", "*.properties",
             "**/AndroidManifest.xml", "**/proguard-rules.pro", "*migration*", "**/schemas/**"]
           PR_REVIEWER__EXTRA_INSTRUCTIONS: >-
             Два интерфейса делают одни и те же задачи: классический (код апстрима в app/src/main) и простой
@@ -77,7 +77,8 @@ jobs:
             Android может пересоздать activity или убить процесс в любой момент: состояние только в памяти теряется.
             Ссылки, intent'ы и файлы извне приложения — недоверенный ввод.
             Правки в коде апстрима (Throne) держать минимальными: каждая лишняя строка — конфликт при следующем
-            слиянии апстрима. core-patches/ накладываются побайтно через git apply.
+            слиянии апстрима. Ядро собирается из FolkiDevv/CrownDesktop (fork.properties CROWN_CORE_REF): патчи
+            sing-box и Go-код ядра меняются там, а не здесь.
           GITHUB_ACTION_CONFIG__AUTO_REVIEW: "true"
           GITHUB_ACTION_CONFIG__AUTO_DESCRIBE: "false"
           GITHUB_ACTION_CONFIG__AUTO_IMPROVE: "false"
