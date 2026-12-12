@@ -97,6 +97,8 @@ class SelectorHintTest {
         assertNull(SelectorHint.decide(input().copy(mode = null)))
         assertNull(SelectorHint.decide(input().copy(hasNetwork = false)))
         assertNull(SelectorHint.decide(input().copy(cellular = false)))
+        // A server for whitelists hints in Wi-Fi too; no server answering does not.
+        assertEquals(Reason.WHITELIST_TIER, SelectorHint.decide(input(secondTier).copy(cellular = false)))
         assertNull(SelectorHint.decide(input().copy(screenOn = false)))
     }
 

@@ -1,0 +1,85 @@
+name: PR review
+# PR-Agent (The-PR-Agent/pr-agent) reviews a pull request with Claude once CI has passed on it, and approves the
+# reviewed commit when it finds no concerns: CI green, at most PR_REVIEWER__MAX_CHANGED_LINES changed lines, no file
+# under PR_REVIEWER__SENSITIVE_PATHS, the whole diff reviewed, and the model sees no risk. It never merges.
+#
+# The key: the ANTHROPIC_KEY secret of the pr-review environment, which only develop may deploy to. A workflow_run
+# workflow always runs as this file is on develop, so a pull request cannot change what runs with the key. The job
+# checks out nothing and runs no code of the pull request: PR-Agent reads the diff through the GitHub API. Pull
+# requests from forks never get here (the job's condition, and GitHub gives their workflow_run no pull request). Every
+# setting is in this file: CONFIG__USE_REPO_SETTINGS_FILE is off, so no .pr_agent.toml, not even one in a pull
+# request, changes it.
+#
+# Settings the repository needs (Settings → Actions → General and the develop and main branch rules):
+# "Allow GitHub Actions to create and approve pull requests", and "Dismiss stale pull request approvals when new
+# commits are pushed": a workflow_run review does not withdraw its approval on a push itself.
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+permissions: {}
+concurrency:
+  group: pr-review-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+jobs:
+  review:
+    name: "PR-Agent: review"
+    # Only CI of a pull request that passed (a failed or cancelled run is not worth paying for), from a branch of this
+    # repository, pushed by its owner.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.actor.login == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pr-review
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Review
+        # pragent/pr-agent:0.51.0-github_action, pinned by digest: the image gets the key.
+        uses: docker://pragent/pr-agent@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ANTHROPIC__KEY: ${{ secrets.ANTHROPIC_KEY }}
+          CONFIG__USE_REPO_SETTINGS_FILE: "false"
+          # Sonnet 5.5 at medium effort; Haiku 5.5 only when Sonnet fails (429, 5xx).
+          CONFIG__MODEL: anthropic/claude-sonnet-5-5
+          CONFIG__FALLBACK_MODELS: '["anthropic/claude-haiku-5-5"]'
+          CONFIG__ENABLE_CLAUDE_ADAPTIVE_THINKING: "true"
+          CONFIG__REASONING_EFFORT: medium
+          # The cost cap of one review: a larger diff is compressed to fit, and then is not approved.
+          CONFIG__MAX_MODEL_TOKENS: "64000"
+          CONFIG__MAX_OUTPUT_TOKENS: "16000"
+          CONFIG__RESPONSE_LANGUAGE: ru-RU
+          CONFIG__ENABLE_AUTO_APPROVAL: "true"
+          PR_REVIEWER__REQUIRE_MERGE_RECOMMENDATION: "true"
+          PR_REVIEWER__REQUIRE_RISK_ASSESSMENT: "true"
+          PR_REVIEWER__MAX_CHANGED_LINES: "150"
+          # Reviewed, never approved automatically: PR-Agent's defaults, the build and the release, the patches of
+          # sing-box, the manifest.
+          PR_REVIEWER__SENSITIVE_PATHS: >-
+            [".github/**", "*CODEOWNERS", ".coderabbit.yaml", "*Dockerfile*", "go.mod", "go.sum", "**/go.mod",
+            "**/go.sum", "build.gradle*", "**/build.gradle*", "settings.gradle*", "repositories.gradle.kts",
+            "gradle.properties", "gradle/**", "buildSrc/**", "buildScript/**", "*.properties",
+            "**/AndroidManifest.xml", "**/proguard-rules.pro", "*migration*", "**/schemas/**"]
+          PR_REVIEWER__EXTRA_INSTRUCTIONS: >-
+            Два интерфейса делают одни и те же задачи: классический (код апстрима в app/src/main) и простой
+            (app/src/simple). Когда простой добавляет путь, который уже есть в классическом, сравни, что классический
+            проверяет или спрашивает сначала.
+            Два процесса: UI и VPN-сервис (:bg). Они делят сохранённые настройки: изменение настройки должно дойти до
+            работающего сервиса, а записи с обеих сторон могут гоняться.
+            Android может пересоздать activity или убить процесс в любой момент: состояние только в памяти теряется.
+            Ссылки, intent'ы и файлы извне приложения — недоверенный ввод.
+            Правки в коде апстрима (Throne) держать минимальными: каждая лишняя строка — конфликт при следующем
+            слиянии апстрима. Ядро собирается из FolkiDevv/CrownDesktop (fork.properties CROWN_CORE_REF): патчи
+            sing-box и Go-код ядра меняются там, а не здесь.
+          GITHUB_ACTION_CONFIG__AUTO_REVIEW: "true"
+          GITHUB_ACTION_CONFIG__AUTO_DESCRIBE: "false"
+          GITHUB_ACTION_CONFIG__AUTO_IMPROVE: "false"
+          GITHUB_ACTION_CONFIG__FAIL_ON_COMMAND_ERRORS: "true"

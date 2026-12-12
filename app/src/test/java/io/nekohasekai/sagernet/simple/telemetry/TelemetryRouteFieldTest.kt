@@ -95,7 +95,7 @@ class TelemetryRouteFieldTest {
 
     @Test
     fun theContractHasTheRouteFieldTheClientSends() {
-        assertTrue(Regex("\ninfo:\n(?:  .*\n)*?  version: 1\\.2\\.0\n").containsMatchIn(openapi))
+        assertTrue(Regex("\ninfo:\n(?:  .*\n)*?  version: 1\\.3\\.0\n").containsMatchIn(openapi))
         assertTrue(Regex("type: string\\s+enum: \\[direct, core]").containsMatchIn(schema("SendRoute")))
         val values = Regex("enum: \\[([^]]*)]").find(schema("SendRoute"))!!.groupValues[1].split(',').map { it.trim() }.toSet()
         assertEquals(values, TelemetryPath.entries.map { it.wire }.toSet())
