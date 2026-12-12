@@ -8,6 +8,8 @@ CORE_REF=$(sed -n 's/^CROWN_CORE_REF=//p' fork.properties | tr -d '\r[:space:]')
 # The core build is cached per core commit, which also pins its build script and sing-box patches. Older commits of
 # this repo (before FolkiDevv/Crown#146) built throneproj/Throne at nb4a.properties THRONE_CORE_REF with core-patches/.
 if [ -n "$CORE_REF" ]; then
+  [[ "$CORE_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "$CORE_REF" =~ ^[0-9a-f]{40}$ ]] \
+    || { echo "fork.properties: CROWN_CORE_REPOSITORY must be owner/name, CROWN_CORE_REF a full commit hash" >&2; exit 1; }
   CORE=crown-core-$CORE_REF; CORE_URL=https://github.com/$CORE_REPO; PATCH=
 else
   CORE_REF=$(sed -n 's/^THRONE_CORE_REF=//p' nb4a.properties | tr -d '\r[:space:]')

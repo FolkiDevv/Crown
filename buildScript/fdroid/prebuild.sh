@@ -6,8 +6,8 @@ set -e
 # same as .github/actions/throne-core. Its script/build_android.sh applies its sing-box patches.
 CROWN_CORE_REPOSITORY=$(sed -n 's/^CROWN_CORE_REPOSITORY=//p' fork.properties | tr -d '\r[:space:]')
 CROWN_CORE_REF=$(sed -n 's/^CROWN_CORE_REF=//p' fork.properties | tr -d '\r[:space:]')
-test -n "$CROWN_CORE_REPOSITORY"
-test -n "$CROWN_CORE_REF"
+[[ "$CROWN_CORE_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+[[ "$CROWN_CORE_REF" =~ ^[0-9a-f]{40}$ ]]
 CORE_DIR="$(cd .. && pwd)/CrownCore"
 rm -rf "$CORE_DIR"
 git init -q "$CORE_DIR"

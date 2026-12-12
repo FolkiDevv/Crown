@@ -12,8 +12,9 @@ runs:
         set -euo pipefail
         REPO=$(sed -n 's/^CROWN_CORE_REPOSITORY=//p' fork.properties | tr -d '\r[:space:]')
         REF=$(sed -n 's/^CROWN_CORE_REF=//p' fork.properties | tr -d '\r[:space:]')
-        test -n "$REPO"
-        test -n "$REF"
+        # Checked before anything of that repository runs (Fork.kt checks the ref again, but only in Gradle).
+        [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "::error::fork.properties: CROWN_CORE_REPOSITORY must be owner/name"; exit 1; }
+        [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::fork.properties: CROWN_CORE_REF must be a full commit hash"; exit 1; }
         CORE_DIR="$(dirname "$GITHUB_WORKSPACE")/CrownCore"
         rm -rf "$CORE_DIR"
         git init -q "$CORE_DIR"
