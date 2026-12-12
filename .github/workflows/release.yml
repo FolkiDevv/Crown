@@ -225,7 +225,7 @@ jobs:
         continue-on-error: true
         uses: actions/setup-go@v7
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
       - name: Upload mapping and symbols
         if: steps.telemetry.outputs.upload == 'true'

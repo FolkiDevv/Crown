@@ -4,12 +4,25 @@ Crown — форк ThroneForAndroid со своим идентификаторо
 
 ## Где что задано
 
-- `fork.properties` — идентификатор, версия (`VERSION_NAME`), репозиторий обновлений, файл истории изменений, имя APK.
-- `nb4a.properties` — как в upstream: ядро (`THRONE_CORE_REF`) и версия Throne, на которой основана сборка. Не редактировать.
+- `fork.properties` — идентификатор, версия (`VERSION_NAME`), репозиторий обновлений, файл истории изменений, имя APK, ядро (`CROWN_CORE_REPOSITORY`, `CROWN_CORE_REF`, см. «Ядро»).
+- `nb4a.properties` — как в upstream: версия Throne, на которой основана сборка. Его `THRONE_CORE_REF` — ядро upstream, Crown его не собирает. Не редактировать.
 - `CROWN_CHANGELOG.md` — заметки к релизам, разделы `#### <версия>`, новые сверху.
 - `app/src/oss/res/` — название приложения (Crown / Корона) и значки Crown: значок приложения (`mipmap-anydpi-v26/ic_launcher.xml` со слоями `drawable/crown_launcher_*.xml`, для Android 7 — `mipmap-*dpi/ic_launcher.png`), значок плитки быстрых настроек и строки состояния (`drawable/ic_throne_tile.xml`), баннер Android TV (`drawable-xhdpi/tv_banner.png`). Ресурсы с именами из `src/main` переопределяют их для сборки, файлы upstream не меняются.
 
 `versionCode` вычисляется из версии: `((MAJOR·100 + MINOR)·100 + PATCH)·1000 + N`, где N = 999 у релиза и 1..998 у preview.
+
+## Ядро
+
+`ThroneCore.aar` и схема sing-box собираются из `core/` репозитория [FolkiDevv/CrownDesktop](https://github.com/FolkiDevv/CrownDesktop): ядро у десктопа и Android общее (ADR 0002 там). Коммит закреплён в `fork.properties`:
+
+```properties
+CROWN_CORE_REPOSITORY=FolkiDevv/CrownDesktop
+CROWN_CORE_REF=<полный хэш коммита>
+```
+
+Сборка запускает `script/build_android.sh` этого коммита. Он сам накладывает патчи sing-box из `core-patches/` CrownDesktop и падает, если патч не наложился. Своих патчей ядра в Crown нет. Собирают ядро `.github/actions/throne-core` (CI и выпуск, кеш по коммиту), `buildScript/fdroid/prebuild.sh` (F-Droid) и `.claude/skills/throne-swarm/kit/build.sh` (локальная сборка). Действие CI проверяет, что в AAR и в схеме есть опция `restore_selected` из патча `0003`.
+
+Исправление ядра, патч sing-box или слияние ядра Throne делаются pull request'ом в CrownDesktop. Чтобы Crown их получил, поднимите `CROWN_CORE_REF` до коммита с ними: лучше до коммита `dev` с зелёным CI. В About и в телеметрии ядро показано этим коммитом (`BuildConfig.THRONE_CORE_REF`, имя поля как в upstream).
 
 ## Ветки и выпуск
 

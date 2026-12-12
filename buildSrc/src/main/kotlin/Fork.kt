@@ -3,8 +3,9 @@ import org.gradle.api.Project
 import java.util.Properties
 
 /**
- * The Crown fork's identity (fork.properties): package name, version, update repository, changelog and APK name.
- * nb4a.properties stays identical to upstream; its VERSION_NAME is the Throne base shown next to the fork version.
+ * The Crown fork's identity (fork.properties): package name, version, update repository, changelog, APK name and the
+ * core commit. nb4a.properties stays identical to upstream; its VERSION_NAME is the Throne base shown next to the fork
+ * version.
  */
 class ForkIdentity(
     val packageName: String,
@@ -12,6 +13,8 @@ class ForkIdentity(
     val updateRepository: String,
     val changelog: String,
     val artifactName: String,
+    /** CROWN_CORE_REF: the commit of CROWN_CORE_REPOSITORY the core is built from. */
+    val coreRef: String,
 ) {
     private val parts: List<Int>
 
@@ -24,6 +27,9 @@ class ForkIdentity(
         }
         if (!updateRepository.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))) {
             throw GradleException("fork.properties: UPDATE_REPOSITORY must be owner/name, got $updateRepository")
+        }
+        if (!coreRef.matches(Regex("[0-9a-f]{40}"))) {
+            throw GradleException("fork.properties: CROWN_CORE_REF must be a full commit hash, got $coreRef")
         }
     }
 
@@ -47,5 +53,6 @@ fun Project.forkIdentity(): ForkIdentity {
         updateRepository = require("UPDATE_REPOSITORY"),
         changelog = require("CHANGELOG"),
         artifactName = require("ARTIFACT_NAME"),
+        coreRef = require("CROWN_CORE_REF"),
     )
 }

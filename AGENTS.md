@@ -6,6 +6,7 @@
 - Two processes: the UI and the VPN service (:bg). They share stored settings. A stored change must reach the running service, and writes from both sides can race.
 - Android can recreate an activity or kill the process at any time. State kept only in memory is lost.
 - Links, intents and files that come from outside the app are untrusted input.
+- The core (ThroneCore.aar, Go, sing-box patches) is not in this repo. It is built from FolkiDevv/CrownDesktop at `CROWN_CORE_REF` in `fork.properties` (CROWN.md, "Ядро"). Core changes go there, then the ref is raised here.
 
 ## Agent skills
 

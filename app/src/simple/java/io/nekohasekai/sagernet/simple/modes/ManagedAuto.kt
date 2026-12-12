@@ -20,7 +20,7 @@ import io.nekohasekai.sagernet.simple.config.SimpleConfig
  *   5 s, so a server that accepts the connection and stays silent costs less in each failover step. Measured on modelled
  *   links (#124): a working server's whole check took up to 1.44 s on `umts` and 2.84 s on `edge` (p99), so 3.5 s keeps
  *   a margin over `edge`. The selector's direct network check (`connectivity_url`) keeps the core's 5 s
- *   (core-patches/sing-box/0002): with this limit a slow local network was once taken for down. Also set at build
+ *   (sing-box patch 0002 of the core): with this limit a slow local network was once taken for down. Also set at build
  *   time ([probeTimeoutMs], touch point 22).
  *
  * Their network check ([connectivityUrl]) is an address that answers in a whitelisted network. Without one the config

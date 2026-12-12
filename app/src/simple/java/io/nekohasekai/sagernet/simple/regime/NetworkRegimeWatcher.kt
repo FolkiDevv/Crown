@@ -42,11 +42,10 @@ import kotlinx.coroutines.withContext
  * проверки белых списков"). Lives in `:bg`: SimpleHooks starts it when the service starts to connect and stops it
  * with the service, so with the VPN off nothing is checked. A check runs as soon as the VPN starts to connect,
  * when the physical network changes, when the user chooses «Авто» ([requestCheck]), every 15 minutes in a mobile
- * network, and in a mobile network with the screen on
- * as soon as the running «Авто» hints at whitelists, and with the screen on in any network as soon as it hints that
- * whitelists found there ended ([SelectorHint], [onSelectorPoll]). Checks run in «Авто», and in any mode
- * while a configuration for whitelists is in effect (the mode «Белые списки», a server for whitelists chosen by hand:
- * traffic-modes «Подсказка вне зоны белых списков»); a choice of one asks for a check too.
+ * network, and with the screen on as soon as the running «Авто» hints at whitelists (no server answering: only in a
+ * mobile network), or that whitelists found there ended ([SelectorHint], [onSelectorPoll]). Checks run in «Авто»,
+ * and in any mode while a configuration for whitelists is in effect (the mode «Белые списки», a server for whitelists
+ * chosen by hand: traffic-modes «Подсказка вне зоны белых списков»); a choice of one asks for a check too.
  *
  * The physical network comes from a ConnectivityManager callback of its own on its own thread (PhysicalNetworkMonitor,
  * the request DefaultNetworkListener makes; DefaultNetworkListener itself only if the system refuses it), so the
@@ -136,8 +135,9 @@ object NetworkRegimeWatcher {
         var lastCheckMs: Long? = null
 
         /**
-         * Hint checks in a row ([SelectorHint.MAX_IN_ROW]): a new network, or a check of any reason that changes the
-         * result, starts the count again, so only repeats of the same result are capped.
+         * Hint checks in a row ([SelectorHint.MAX_IN_ROW]): a new network, a check of any reason that changes the
+         * result, or «Авто» moving to the other tier ([SelectorHint.tierChanged]) starts the count again, so only
+         * repeats of the same result are capped.
          */
         var hintsInRow = 0
 
@@ -673,6 +673,7 @@ object NetworkRegimeWatcher {
         if (signal == SelectorHint.Reason.WHITELIST_TIER || signal == SelectorHint.Reason.ORDINARY_TIER) {
             val seen = SelectorHint.TierSeen(handle, status.selectorId, signal)
             if (SelectorHint.returned(owner.lastTier, seen)) owner.returned = handle to SystemClock.elapsedRealtime()
+            if (SelectorHint.tierChanged(owner.lastTier, seen)) synchronized(lock) { owner.hintsInRow = 0 }
             owner.lastTier = seen
         }
         if (signal == null || !SagerNet.power.isInteractive) return

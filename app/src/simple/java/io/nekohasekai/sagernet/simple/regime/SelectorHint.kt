@@ -7,9 +7,10 @@ import io.nekohasekai.sagernet.simple.modes.TrafficMode
  * Whether the running managed auto-selector hints that the network turned whitelists on, or off, without a network
  * change (traffic-modes "Моменты проверки белых списков"), so NetworkRegimeWatcher checks the network now instead of at
  * the next 15-minute timer (in Wi-Fi: instead of never). The core learns it first: in a mobile network none of its
- * servers answers any more, or «Авто» fell back to its second tier, the servers for whitelists; in any network, with
- * whitelists found there, «Авто» went back to an ordinary server of its first tier by itself. Pure Kotlin, covered by
- * JVM unit tests.
+ * servers answers any more; in any network «Авто» fell back to its second tier, the servers for whitelists, or, with
+ * whitelists found there, went back to an ordinary server of its first tier by itself. The fall back hints in Wi-Fi
+ * too: whitelists reach a Wi-Fi network as well (a router or a phone that shares a mobile network). Same rules as
+ * CrownDesktop core/crown/regime/hint.go. Pure Kotlin, covered by JVM unit tests.
  */
 object SelectorHint {
 
@@ -22,7 +23,11 @@ object SelectorHint {
      */
     const val MIN_INTERVAL_AFTER_NORMAL_MS = 15_000L
 
-    /** Hint checks in one network that may end with the same result in a row; a dead server must not loop them. */
+    /**
+     * Hint checks in one network that may end with the same result in a row; a dead server must not loop them. A move
+     * of «Авто» to the other tier ([tierChanged]) starts the count again: ordinary servers that keep failing and coming
+     * back get a check on each fall back, still no more often than the intervals above.
+     */
     const val MAX_IN_ROW = 3
 
     enum class Reason(val text: String) {
@@ -86,6 +91,15 @@ object SelectorHint {
         now.reason == Reason.ORDINARY_TIER && last == now.copy(reason = Reason.WHITELIST_TIER)
 
     /**
+     * Whether «Авто» moved to the other tier: the last tier signal seen ([last], null = none) was the other one, of the
+     * same selector in the same network. A move is a new event, and the hint checks it asks for do not count those of
+     * the tier before ([MAX_IN_ROW]): one fall back in an ordinary network, which its checks find ordinary, must not
+     * leave the whitelists that come later without a check.
+     */
+    fun tierChanged(last: TierSeen?, now: TierSeen): Boolean =
+        last != null && last.network == now.network && last.selectorId == now.selectorId && last.reason != now.reason
+
+    /**
      * Whether the result of this run in force in this network ([regime], null = none known) already answers [reason],
      * so the watcher drops it before it reads the database: whitelists are found already, or an ordinary network is.
      */
@@ -106,7 +120,8 @@ object SelectorHint {
                 null -> null
                 Reason.NONE_ALIVE -> Reason.NONE_ALIVE.takeIf { cellular }
                 // Only «Авто» has the servers for whitelists in its second tier («Авто · белые списки» the ordinary ones).
-                Reason.WHITELIST_TIER -> Reason.WHITELIST_TIER.takeIf { cellular && id == autoId && !whitelistsDetected }
+                // In any network: whitelists in Wi-Fi would otherwise keep «Умный» on a server for whitelists.
+                Reason.WHITELIST_TIER -> Reason.WHITELIST_TIER.takeIf { id == autoId && !whitelistsDetected }
                 // Whitelists let no ordinary server answer, so «Авто» back on one says they ended. In any network: in
                 // Wi-Fi no timer checks again. Once per return that came after the last check.
                 Reason.ORDINARY_TIER -> Reason.ORDINARY_TIER.takeIf {

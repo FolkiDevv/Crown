@@ -46,13 +46,13 @@
 - **THEN** 本地只运行可用的静态检查
 - **AND** 最终编译交由 GitHub Actions，运行时行为交由真机验证
 
-### Requirement: 核心由 CI 按 THRONE_CORE_REF 构建并缓存
+### Requirement: 核心由 CI 按 CROWN_CORE_REF 构建并缓存
 
-throne 核心 MUST 以 `nb4a.properties` 的 `THRONE_CORE_REF` 为唯一真实来源。CI MUST 从该 ref 检出 `throneproj/Throne` 构建 `ThroneCore.aar` 并生成 Android 构建标签一致的 sing-box 选项 schema，两者 MUST 以解析后的核心 commit 与核心构建脚本哈希为缓存键。核心 ref 或构建脚本变化 MUST 使缓存失效。
+核心 MUST 以 `fork.properties` 的 `CROWN_CORE_REPOSITORY`（`FolkiDevv/CrownDesktop`）与 `CROWN_CORE_REF`（完整 commit 哈希）为唯一真实来源。CI MUST 从该仓库检出该 commit，以其 `script/build_android.sh` 构建 `ThroneCore.aar`（sing-box 补丁由该仓库的 `core-patches/` 在构建时应用，本仓库 MUST NOT 再保存或应用自己的核心补丁），并生成 Android 构建标签一致、基于同一已打补丁 sing-box 的 sing-box 选项 schema；两者 MUST 以解析后的核心 commit 为缓存键（该 commit 同时固定构建脚本与补丁）。核心 ref 变化 MUST 使缓存失效。
 
 #### Scenario: 升级核心 ref
 
-- **WHEN** 维护者修改 `nb4a.properties` 的 `THRONE_CORE_REF` 并触发构建
+- **WHEN** 维护者修改 `fork.properties` 的 `CROWN_CORE_REF` 并触发构建
 - **THEN** CI 检出并构建对应核心 commit，重新生成 AAR 与 schema
 - **AND** 旧缓存不再被复用
 
@@ -68,7 +68,7 @@ throne 核心 MUST 以 `nb4a.properties` 的 `THRONE_CORE_REF` 为唯一真实�
 
 ### Requirement: Идентичность форка Crown
 
-Форк MUST собираться как отдельное приложение Crown: идентификатор `PACKAGE_NAME`, версия `VERSION_NAME`, репозиторий обновлений `UPDATE_REPOSITORY`, файл истории изменений `CHANGELOG` и префикс имён APK `ARTIFACT_NAME` MUST браться из `fork.properties`. `nb4a.properties` MUST оставаться совпадающим с upstream (`THRONE_CORE_REF` по-прежнему задаёт ядро, его `VERSION_NAME` — версия Throne, на которой основана сборка); MUST NOT вносить в него правки форка. Название приложения («Crown», в русской локали «Корона») MUST задаваться ресурсами `app/src/oss/res/`, не правкой `strings.xml` upstream. Значки Crown (значок приложения, значок плитки быстрых настроек и строки состояния, баннер Android TV) MUST задаваться там же ресурсами с теми же именами, не заменой файлов upstream в `app/src/main/res/`. Отображаемая версия MUST содержать версию Throne (`1.0.0 (Throne 2.0.7)`), а User-Agent запросов по умолчанию MUST иметь вид `Crown/Android/<версия Crown>` (`Crown/Android/1.0.0`, у preview-сборки `Crown/Android/1.0.0-pre.3`): название и версия форка, а не Throne. Правки файлов upstream ради идентичности форка MUST ограничиваться перечнем `FORK_IDENTITY_POINTS` в `tools/diagnostics/upstream_touch_points.py`; новые файлы форка — `fork.properties`, `CROWN_CHANGELOG.md`, `CROWN.md`, `buildSrc/src/main/kotlin/Fork.kt`, `app/src/oss/res/`, `buildScript/release_plan.sh`, `.github/images/crown/`, `.coderabbit.yaml`, `AGENTS.md` (заметки для агентов, в том числе для ревью) и `CLAUDE.md` (ссылка на него). `README.md` форка MUST описывать Crown (название, значок, интерфейс, возможности, установку), MUST указывать, что форк делается для определённой аудитории и не будет влит в оригинальный Throne, и MUST сохранять ссылки на оригинальный репозиторий, его авторов и способы их поддержать.
+Форк MUST собираться как отдельное приложение Crown: идентификатор `PACKAGE_NAME`, версия `VERSION_NAME`, репозиторий обновлений `UPDATE_REPOSITORY`, файл истории изменений `CHANGELOG` и префикс имён APK `ARTIFACT_NAME` MUST браться из `fork.properties`. `nb4a.properties` MUST оставаться совпадающим с upstream (его `VERSION_NAME` — версия Throne, на которой основана сборка; его `THRONE_CORE_REF` — ядро upstream, ядро Crown задаёт `CROWN_CORE_REF` в `fork.properties`); MUST NOT вносить в него правки форка. Название приложения («Crown», в русской локали «Корона») MUST задаваться ресурсами `app/src/oss/res/`, не правкой `strings.xml` upstream. Значки Crown (значок приложения, значок плитки быстрых настроек и строки состояния, баннер Android TV) MUST задаваться там же ресурсами с теми же именами, не заменой файлов upstream в `app/src/main/res/`. Отображаемая версия MUST содержать версию Throne (`1.0.0 (Throne 2.0.7)`), а User-Agent запросов по умолчанию MUST иметь вид `Crown/Android/<версия Crown>` (`Crown/Android/1.0.0`, у preview-сборки `Crown/Android/1.0.0-pre.3`): название и версия форка, а не Throne. Правки файлов upstream ради идентичности форка MUST ограничиваться перечнем `FORK_IDENTITY_POINTS` в `tools/diagnostics/upstream_touch_points.py`; новые файлы форка — `fork.properties`, `CROWN_CHANGELOG.md`, `CROWN.md`, `buildSrc/src/main/kotlin/Fork.kt`, `app/src/oss/res/`, `buildScript/release_plan.sh`, `.github/images/crown/`, `.coderabbit.yaml`, `AGENTS.md` (заметки для агентов, в том числе для ревью) и `CLAUDE.md` (ссылка на него). `README.md` форка MUST описывать Crown (название, значок, интерфейс, возможности, установку), MUST указывать, что форк делается для определённой аудитории и не будет влит в оригинальный Throne, и MUST сохранять ссылки на оригинальный репозиторий, его авторов и способы их поддержать.
 
 #### Scenario: User-Agent запросов
 

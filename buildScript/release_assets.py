@@ -63,7 +63,7 @@ def prop(file, key):
 
 
 def core_ref():
-    return prop("nb4a.properties", "THRONE_CORE_REF")
+    return prop("fork.properties", "CROWN_CORE_REF")
 
 
 def signer_sha256(apksigner, apk):

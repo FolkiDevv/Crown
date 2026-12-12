@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Crown telemetry ingest API
-  version: 1.2.0
+  version: 1.3.0
   description: |
     Контракт публичного API **Backend телеметрии** (поддомен приёма). Источник правды — этот файл в
     репозитории `crown-telemetry` вместе с эталонными JSON в `contract/fixtures/` (перечень и схема каждого —
@@ -20,7 +20,7 @@ info:
     - `/v1` меняется только при смене протокола; формат событий версионируется полем `schema`
       (backend принимает текущую и предыдущую). Неизвестные типы событий и поля сохраняются как есть.
     - Лимиты частоты — по Устройству, не по IP. Backend не читает и не хранит IP.
-    - Время — миллисекунды: `t`, `sent_t`, `exit_t`, `iat`, `exp` — Unix-время; `mono`, `sent_mono` — `elapsedRealtime`.
+    - Время — миллисекунды: `t`, `sent_t`, `exit_t`, `iat`, `exp` — Unix-время; `mono`, `sent_mono` — `elapsedRealtime` на Android, монотонные часы ОС с загрузки на десктопе.
 servers:
   - url: https://{ingest_host}
     variables:
@@ -417,9 +417,26 @@ components:
           pattern: '^[a-zA-Z0-9=-]{10,64}$'
     BatchHeader:
       type: object
-      description: Общие поля пакета; указываются один раз. Все события пакета записаны на этой версии приложения.
-      required: [schema, identities, vc, vn, core, sdk, manufacturer, model, abi, sent_t, sent_mono, boot]
+      description: |
+        Общие поля пакета; указываются один раз. Все события пакета записаны на этой версии приложения.
+        `sdk`, `manufacturer`, `model` и `boot` обязательны только для `platform: android` (с версии 1.3.0).
+      required: [schema, identities, vc, vn, core, abi, sent_t, sent_mono]
+      if:
+        not:
+          required: [platform]
+          properties:
+            platform:
+              not:
+                const: android
+      then:
+        required: [sdk, manufacturer, model, boot]
       properties:
+        platform:
+          $ref: '#/components/schemas/Platform'
+        os_version:
+          type: string
+          maxLength: 64
+          description: 'Версия ОС десктопа (`10.0.26200`, `15.2`, `Ubuntu 24.04`); необязательное поле (с версии 1.3.0).'
         schema:
           type: integer
           minimum: 1
@@ -450,9 +467,11 @@ components:
         model:
           type: string
           maxLength: 64
+          description: 'Десктоп: модель из HWID-заголовка `x-device-model`, если она есть.'
         abi:
           type: string
           maxLength: 32
+          description: 'Android: ABI; десктоп: `GOARCH` (`amd64`, `arm64`).'
         sent_t:
           type: integer
           format: int64
@@ -461,9 +480,15 @@ components:
           format: int64
         boot:
           type: integer
-          description: '`Settings.Global.BOOT_COUNT`'
+          description: '`Settings.Global.BOOT_COUNT`; десктоп не шлёт.'
         route:
           $ref: '#/components/schemas/SendRoute'
+    Platform:
+      type: string
+      enum: [android, windows, linux, macos]
+      description: |
+        Платформа клиента (с версии 1.3.0). Нет поля — `android`; значение вне перечня — 422 `bad_envelope`.
+        Без `boot` (десктоп) backend поправляет время событий только по `sent_t`.
     SendRoute:
       type: string
       enum: [direct, core]
@@ -527,7 +552,7 @@ components:
     EventCommon:
       type: object
       description: Поля каждого события. Событие целиком — не больше 64 КиБ без сжатия.
-      required: [id, seq, type, t, mono, boot, process, net]
+      required: [id, seq, type, t, mono, process, net]
       properties:
         id:
           type: string
@@ -550,10 +575,11 @@ components:
           format: int64
         boot:
           type: integer
+          description: 'Обязательно для `platform: android` (событие без него в таком пакете отбрасывается); десктоп не шлёт.'
         process:
           type: string
-          enum: [ui, bg, watch]
-          description: Записавший процесс; `watch` — только у событий из файлов (падения и `service_restore` решения `:watch`).
+          enum: [ui, bg, watch, core]
+          description: Записавший процесс; `watch` — только у событий из файлов (падения и `service_restore` решения `:watch`); `core` — Go-ядро десктопа, `ui` — GUI десктопа (с версии 1.3.0).
         net:
           $ref: '#/components/schemas/NetContext'
     Event:
@@ -583,7 +609,7 @@ components:
       properties:
         exit_process:
           type: string
-          enum: [ui, bg, watch]
+          enum: [ui, bg, watch, core]
         exit_t:
           type: integer
           format: int64
@@ -692,12 +718,17 @@ components:
               description: '`go_panic` с `runtime error`: `pc=` из строки `[signal …]` минус база `libthrone.so`.'
             build_id:
               type: string
-              pattern: '^[0-9a-f]{16,64}$'
-              description: Build-id `libthrone.so` для `fault_rel_pc`.
+              maxLength: 200
+              pattern: '^([0-9a-f]{16,64}|[A-Za-z0-9_=-]{1,64}(/[A-Za-z0-9_=-]{1,64}){1,3})$'
+              description: 'Build-id `libthrone.so` для `fault_rel_pc` (hex); десктоп: Go build ID бинаря ядра (`…/…`, с версии 1.3.0).'
             signal:
               type: string
               maxLength: 16
-              description: '`native`'
+              description: '`native` (POSIX)'
+            win_exception:
+              type: string
+              pattern: '^0x[0-9A-F]{8}$'
+              description: '`native` на Windows: код исключения (`0xC0000005`), с версии 1.3.0.'
             code:
               type: string
               maxLength: 32
@@ -731,7 +762,7 @@ components:
             type:
               const: process_death
             exit_process:
-              enum: [bg, watch]
+              enum: [bg, watch, core]
             reason:
               type: string
               enum: [low_memory, signaled, memory_limiter, anomaly, excessive_resource_usage, freezer, other]

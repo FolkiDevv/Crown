@@ -92,12 +92,38 @@ class SelectorHintLiftTest {
         assertNull(SelectorHint.decide(input().copy(hintsInRow = SelectorHint.MAX_IN_ROW)))
     }
 
+    /** No server answering stays a hint of a mobile network only. */
     @Test
-    fun theOtherHintsStayMobileOnly() {
+    fun noneAliveStaysMobileOnly() {
         val ordinary = input().copy(whitelistsDetected = false)
-        assertNull(SelectorHint.decide(ordinary.copy(status = secondTier)))
         assertNull(SelectorHint.decide(ordinary.copy(status = noneAlive)))
-        assertEquals(Reason.WHITELIST_TIER, SelectorHint.decide(ordinary.copy(status = secondTier, cellular = true)))
+        assertEquals(Reason.NONE_ALIVE, SelectorHint.decide(ordinary.copy(status = noneAlive, cellular = true)))
+    }
+
+    /**
+     * Crown 1.0.0-pre.16 on Wi-Fi: «Авто» fell back to a server for whitelists seconds after whitelists came, and the
+     * routing stayed «Умный», since only a mobile network asked for a check on it. The fall back hints in any network.
+     */
+    @Test
+    fun fallBackToTheWhitelistTierHintsInWifi() {
+        val wifi = input().copy(whitelistsDetected = false, status = secondTier)
+        assertEquals(Reason.WHITELIST_TIER, SelectorHint.decide(wifi))
+        assertEquals(Reason.WHITELIST_TIER, SelectorHint.decide(wifi.copy(cellular = true)))
+        // Found already, nothing to check.
+        assertNull(SelectorHint.decide(wifi.copy(whitelistsDetected = true)))
+    }
+
+    @Test
+    fun aMoveToTheOtherTierOfTheSameSelectorInTheSameNetworkStartsTheCountAgain() {
+        val net = 5L
+        fun seen(network: Long, id: Long, reason: Reason) = SelectorHint.TierSeen(network, id, reason)
+        val up = seen(net, auto, Reason.WHITELIST_TIER)
+        assertFalse(SelectorHint.tierChanged(null, up))
+        assertTrue(SelectorHint.tierChanged(seen(net, auto, Reason.ORDINARY_TIER), up))
+        assertTrue(SelectorHint.tierChanged(up, seen(net, auto, Reason.ORDINARY_TIER)))
+        assertFalse(SelectorHint.tierChanged(up, up))
+        assertFalse(SelectorHint.tierChanged(seen(6L, auto, Reason.ORDINARY_TIER), up))
+        assertFalse(SelectorHint.tierChanged(seen(net, autoWhitelist, Reason.ORDINARY_TIER), up))
     }
 
     @Test
