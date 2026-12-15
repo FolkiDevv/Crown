@@ -8,7 +8,7 @@ package io.nekohasekai.sagernet.simple.autoselector
  *   every change; the core tells a loss, the same network back and another network apart by the handles. The first
  *   report installs the core's network source: until then the selectors take sing-box's interface updates.
  *   A loss ([default] with 0) goes at once. A network goes once a box's sing-box has switched its default interface to
- *   it ([interfaceReady]), or [READY_WAIT_MS] after Android named it when no box did ([readyWaitOver]): on the word
+ *   it ([interfaceReady], [SETTLE_MS] after the switch), or [READY_WAIT_MS] after Android named it when no box did ([readyWaitOver]): on the word
  *   "network changed" the core checks every server at once, and a check that starts before sing-box has the interface
  *   fails at once — the false failures this signal is there to prevent. A box that reports a network Android has
  *   already replaced or lost is not heard.
