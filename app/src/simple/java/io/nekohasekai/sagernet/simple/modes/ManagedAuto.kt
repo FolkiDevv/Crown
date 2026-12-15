@@ -8,6 +8,13 @@ import io.nekohasekai.sagernet.simple.config.SimpleConfig
  * What the managed «Авто» selectors hold (design.md D5, simple-ui "Быстрое переключение «Авто»"), apart from the
  * database so that JVM tests cover it; TrafficModes stores the result.
  *
+ * Since Crown#153 the core runs them on its own `crown-auto-selector`
+ * ([io.nekohasekai.sagernet.simple.autoselector.CrownAutoSelector]): its model has its own passive watch, a 5 s watch
+ * of the selected server, a 3.5 s check timeout, and the network input from Android
+ * ([io.nekohasekai.sagernet.simple.autoselector.CoreNetworkSignal]) instead of a network check, so the settings below
+ * reach the config only when such a selector falls back to `auto-selector` (balancing, or behind an upstream). They
+ * stay stored: the classic editor shows them.
+ *
  * Their check settings set a server that stops answering aside sooner than the [AutoSelector] defaults, which left
  * 40–100 s without traffic:
  * - [PASSIVE]: the core also judges a server by the connections the apps make through it, so one that leaves them

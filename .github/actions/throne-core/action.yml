@@ -107,10 +107,18 @@ runs:
             || { echo "::error::ThroneCore.aar has no jni/$abi/libthrone.so"; exit 1; }
         done
         python3 -c 'import json, sys; json.load(open(sys.argv[1]))' app/src/main/assets/schema/sing-box.json
-        # restore_selected is the option of sing-box patch 0003 (Crown's managed "Auto" sets it): the AAR and the
-        # schema both come from the patched sing-box
+        # Crown's managed "Auto" runs on the core's own type crown-auto-selector (ConfigGenerator, CrownAutoSelector):
+        # an older core would refuse its config
         unzip -p app/libs/ThroneCore.aar jni/arm64-v8a/libthrone.so > "$RUNNER_TEMP/libthrone.so"
-        grep -aq 'restore_selected' "$RUNNER_TEMP/libthrone.so" \
-          || { echo "::error::ThroneCore.aar has no restore_selected: the core was built without its sing-box patches"; exit 1; }
-        grep -q '"restore_selected"' app/src/main/assets/schema/sing-box.json \
-          || { echo "::error::the sing-box schema has no restore_selected: it was generated without the sing-box patches"; exit 1; }
+        grep -aq 'crown-auto-selector' "$RUNNER_TEMP/libthrone.so" \
+          || { echo "::error::ThroneCore.aar has no crown-auto-selector: CROWN_CORE_REF is older than Crown's Auto needs"; exit 1; }
+        # ...and hears Android's network through Mobile.setDefaultNetwork / deviceWoke (CoreNetworkSignal)
+        unzip -p "$RUNNER_TEMP/throne-core-classes.jar" io/throneproj/mobile/Mobile.class > "$RUNNER_TEMP/Mobile.class"
+        for call in setDefaultNetwork deviceWoke; do
+          grep -aq "$call" "$RUNNER_TEMP/Mobile.class" \
+            || { echo "::error::ThroneCore.aar has no Mobile.$call: CROWN_CORE_REF is older than Crown's Auto needs"; exit 1; }
+        done
+        # the boolean optional is the rule-set option of the core's sing-box patch 0004 ("optional" alone is also an enum
+        # value of unpatched options): the schema comes from the patched sing-box
+        grep -q '"optional":{"type":"boolean"}' app/src/main/assets/schema/sing-box.json \
+          || { echo "::error::the sing-box schema has no optional: it was generated without the core's sing-box patches"; exit 1; }

@@ -60,6 +60,16 @@ dropped. Other selectors keep every valid result.
 - **THEN** the core starts without warm health, the members follow the group order, and the first pick is the first
   member of the build, not A and not the cache file's pick
 
+### Requirement: Android's word on the network
+The managed «Авто», «Авто · белые списки» and country selectors SHALL run on the core's own `crown-auto-selector`.
+The `:bg` process SHALL tell the core the physical default network (never the VPN) on each change, and that the device
+woke after 5 min or more of deep sleep. A check made while the network is lost SHALL NOT count against a server.
+
+#### Scenario: Airplane mode on and off
+- **GIVEN** «Авто» connected, its servers working
+- **WHEN** airplane mode goes on, then off
+- **THEN** the core logs the network lost, then back or changed, and no server is taken as failed afterwards
+
 ### Requirement: Failover time
 When the active node stops answering (connections refused, or accepted with no reply) while another candidate is
 confirmed working, the selector SHALL move new connections to that candidate within 20 s of the first failed

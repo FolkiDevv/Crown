@@ -1046,6 +1046,32 @@ class ConfigGenerator @JvmOverloads constructor(
             return
         }
 
+        // Crown (touch point 39): the selectors Crown builds run on the core's own type, whose checks, intervals, passive
+        // watch and network input are its model's own: only the members, their order and the last run's results go in.
+        if (!viaUpstream && !selector.balance && routing.selectors.crownAuto(selectorId)) {
+            val own = io.nekohasekai.sagernet.simple.autoselector.CrownAutoSelector.group(
+                tag = groupTag,
+                members = memberTags,
+                url = selector.testURL.ifEmpty { settings.testUrl },
+                toleranceMs = selector.toleranceMs,
+                tiers = if (selector.prioritized) tierTags else null,
+                warm = warm,
+                restoreSelected = !warmDropped,
+                pinned = pinnedTag,
+            )
+            state.outbounds.add(own)
+            state.autoSelector = AutoSelectorBuild(
+                groupTag = groupTag,
+                selectorId = selectorId,
+                members = members,
+                rejected = rejected,
+                intervalSec = selector.intervalSec,
+                landsOnProxy = request.landsOnProxy,
+                tierLabels = if (selector.prioritized) (0..selector.tiers.size).map(selector::tierLabel) else emptyList(),
+                upstream = false,
+            )
+            return
+        }
         val group = jsonObjectOf(
             "type" to "auto-selector",
             "tag" to groupTag,
@@ -1065,8 +1091,6 @@ class ConfigGenerator @JvmOverloads constructor(
         // Crown (touch point 22): the managed «Авто» gives up on a silent server sooner
         io.nekohasekai.sagernet.simple.SimpleHooks.probeTimeoutMs(selectorId)?.let { group["timeout"] = "${it}ms" }
         if (warm.isNotEmpty()) group["warm"] = warm
-        // Crown (touch point 37, core patch 0003): the last run's pick is of another network too, and its tag is positional.
-        if (warmDropped) group["restore_selected"] = false
         if (pinnedTag.isNotEmpty()) group["pinned"] = pinnedTag
         if (selector.maxRTTms > 0) group["max_rtt"] = "${selector.maxRTTms}ms"
         // Never the latency test URL: that one is fetched through the proxy and is routinely blocked directly.
