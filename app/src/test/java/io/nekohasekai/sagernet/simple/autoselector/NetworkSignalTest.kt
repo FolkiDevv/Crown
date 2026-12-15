@@ -63,12 +63,46 @@ class NetworkSignalTest {
     /** No box took the network (none runs, or its monitor gave up): it goes after the wait. */
     @Test
     fun withoutABoxTheNetworkGoesAfterTheWait() {
-        signal.default(100L)
-        signal.readyWaitOver(100L)
-        signal.default(101L)
-        signal.readyWaitOver(100L) // the wait of the network before
+        val first = signal.default(100L)!!
+        signal.readyWaitOver(100L, first)
+        val second = signal.default(101L)!!
+        signal.readyWaitOver(100L, first) // the wait of the network before
         assertEquals(listOf("network 100"), calls)
-        signal.readyWaitOver(101L)
+        signal.readyWaitOver(101L, second)
+        assertEquals(listOf("network 100", "network 101"), calls)
+    }
+
+    /** Android names the same network again on each capability change: that starts no new wait. */
+    @Test
+    fun theSameNetworkNamedAgainStartsNoWait() {
+        assertEquals(1L, signal.default(100L))
+        assertNull(signal.default(100L))
+    }
+
+    /**
+     * The default went to another network and back within the wait (the Wi-Fi keeps its handle): the wait and the
+     * interface switch from before it are over, the network goes once a box switches to it again.
+     */
+    @Test
+    fun aWaitFromBeforeTheNetworkCameBackIsOver() {
+        val first = signal.default(100L)!!
+        val switched = signal.generationOf(100L)
+        signal.default(101L)
+        signal.default(100L)
+        signal.readyWaitOver(100L, first)
+        signal.interfaceReady(100L, switched)
+        assertEquals(emptyList<String>(), calls)
+        signal.interfaceReady(100L, signal.generationOf(100L))
+        assertEquals(listOf("network 100"), calls)
+    }
+
+    /** A box may switch before Android names the network: it counts once Android does. */
+    @Test
+    fun aBoxAheadOfAndroidIsHeard() {
+        connect(100L)
+        val switched = signal.generationOf(101L)
+        signal.default(101L)
+        signal.interfaceReady(101L, switched)
         assertEquals(listOf("network 100", "network 101"), calls)
     }
 
@@ -110,6 +144,16 @@ class NetworkSignalTest {
         signal.asleep(0L)
         assertEquals(30 * minute, signal.awake(30 * minute))
         assertNull(signal.awake(31 * minute))
+        assertEquals(listOf("network 100", "woke"), calls)
+    }
+
+    /** Doze windows with the screen off: their short naps add up to a long sleep. */
+    @Test
+    fun shortDozeNapsAddUp() {
+        connect(100L)
+        signal.asleep(0L)
+        assertNull(signal.awake(3 * minute))
+        assertEquals(6 * minute, signal.awake(6 * minute))
         assertEquals(listOf("network 100", "woke"), calls)
     }
 

@@ -34,22 +34,39 @@ internal class NetworkSignal(
     private var reported: Long? = null
     private var sleepMark = sleptMs
 
-    /** Android's default network is now [handle] (0: none). A loss goes to the core at once. */
+    /** Grows each time Android names another network: a wait begun under an earlier one is over. */
+    private var generation = 0L
+
+    /**
+     * Android's default network is now [handle] (0: none). A loss goes to the core at once. Returns the generation to
+     * hand [readyWaitOver] when the network is another one, null when Android named the same one again.
+     */
     @Synchronized
-    fun default(handle: Long) {
+    fun default(handle: Long): Long? {
+        if (handle == current) return null
         current = handle
+        generation++
         if (handle == 0L) report(0L)
+        return generation
     }
 
-    /** A box's sing-box now dials through the interface of network [handle]. */
+    /** The generation to hand a later [interfaceReady] when [handle] is Android's network now, null otherwise. */
     @Synchronized
-    fun interfaceReady(handle: Long) {
+    fun generationOf(handle: Long): Long? = if (handle == current) generation else null
+
+    /**
+     * A box's sing-box now dials through the interface of network [handle]. [since]: the generation when it switched,
+     * if Android had named the network by then; a network that went away and came back since waits for a new switch.
+     */
+    @Synchronized
+    fun interfaceReady(handle: Long, since: Long? = null) {
+        if (since != null && since != generation) return
         if (handle != 0L && handle == current) report(handle)
     }
 
-    /** [READY_WAIT_MS] passed since Android named network [handle]: it goes to the core even if no box took it. */
+    /** [READY_WAIT_MS] passed since Android named network [handle] as [since]: it goes even if no box took it. */
     @Synchronized
-    fun readyWaitOver(handle: Long) = interfaceReady(handle)
+    fun readyWaitOver(handle: Long, since: Long) = interfaceReady(handle, since)
 
     private fun report(handle: Long) {
         if (reported == handle) return
@@ -65,14 +82,14 @@ internal class NetworkSignal(
 
     /**
      * The screen came on or Doze ended; [sleptMs] is the deep sleep since boot. Returns how long the device slept
-     * since the last mark when the core was told it woke, null otherwise.
+     * since the last mark (a screen off, or the last wake the core heard) when the core was told it woke, null otherwise.
      */
     @Synchronized
     fun awake(sleptMs: Long): Long? {
         val slept = sleptMs - sleepMark
-        sleepMark = sleptMs
-        // Before the first report the core has no source to tell.
+        // Before the first report the core has no source to tell. Short Doze windows add up until the screen goes off.
         if (slept < wokeAfterSleepMs || reported == null) return null
+        sleepMark = sleptMs
         core.deviceWoke()
         return slept
     }

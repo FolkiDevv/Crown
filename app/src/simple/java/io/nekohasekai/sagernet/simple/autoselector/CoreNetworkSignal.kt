@@ -71,9 +71,10 @@ object CoreNetworkSignal {
         runOnDefaultDispatcher {
             DefaultNetworkListener.startInline(this@CoreNetworkSignal) { network ->
                 val handle = network?.networkHandle ?: 0L
-                runCatching { signal.default(handle) }.onFailure { Logs.w(it) }
-                if (handle != 0L) {
-                    timer.postDelayed({ runCatching { signal.readyWaitOver(handle) }.onFailure { Logs.w(it) } }, NetworkSignal.READY_WAIT_MS)
+                // Android names the same network again on every capability change: only another one starts a wait.
+                val since = runCatching { signal.default(handle) }.onFailure { Logs.w(it) }.getOrNull()
+                if (handle != 0L && since != null) {
+                    timer.postDelayed({ runCatching { signal.readyWaitOver(handle, since) }.onFailure { Logs.w(it) } }, NetworkSignal.READY_WAIT_MS)
                 }
             }
         }
@@ -86,9 +87,10 @@ object CoreNetworkSignal {
     @JvmStatic
     fun interfaceReady(network: Network) {
         val handle = network.networkHandle
+        val since = signal.generationOf(handle)
         // sing-box applies the interface on its own goroutines after updateDefaultInterface returns: checks the core
         // started at once still failed on the emulator (1 of 2 airplane-mode returns).
-        timer.postDelayed({ runCatching { signal.interfaceReady(handle) }.onFailure { Logs.w(it) } }, NetworkSignal.SETTLE_MS)
+        timer.postDelayed({ runCatching { signal.interfaceReady(handle, since) }.onFailure { Logs.w(it) } }, NetworkSignal.SETTLE_MS)
     }
 
     private val timer by lazy { Handler(Looper.getMainLooper()) }
