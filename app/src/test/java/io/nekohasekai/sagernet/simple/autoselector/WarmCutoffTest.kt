@@ -75,6 +75,9 @@ class WarmCutoffTest {
     private fun store(staleBefore: Long, list: List<SelectorMember> = members) = object : SelectorStore {
         override fun group(gid: Long) = if (gid != GROUP) null else SelectorGroup(GROUP, "servers", -1, -1, null, null, list)
         override fun staleBefore(selectorId: Long, now: Long) = staleBefore
+
+        // The managed «Авто» runs on the core's own type (Crown#153): restore_selected is its option.
+        override fun crownAuto(selectorId: Long) = true
     }
 
     private fun selector() = AutoSelector().apply {
@@ -193,7 +196,7 @@ class WarmCutoffTest {
         val config = generator.build(SELECTOR_ID)
         assertNull(config.error)
         val outbounds = JSONObject(config.coreConfig).getJSONArray("outbounds")
-        return (0 until outbounds.length()).map { outbounds.getJSONObject(it) }.single { it.optString("type") == "auto-selector" }
+        return (0 until outbounds.length()).map { outbounds.getJSONObject(it) }.single { it.optString("type") == CrownAutoSelector.TYPE }
     }
 
     private companion object {

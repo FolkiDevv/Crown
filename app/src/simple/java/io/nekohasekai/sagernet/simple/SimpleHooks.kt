@@ -199,6 +199,24 @@ object SimpleHooks {
         0L
     }
 
+    /**
+     * Touch point 39 (SettingsMapper's selector store, read by ConfigGenerator.buildAutoSelectorGroup): whether
+     * auto-selector [selectorId] is one Crown builds («Авто», «Авто · белые списки», the country), which runs on the
+     * core's own `crown-auto-selector` ([io.nekohasekai.sagernet.simple.autoselector.CrownAutoSelector]). False (upstream's
+     * `auto-selector`) when the settings cannot be read.
+     */
+    @JvmStatic
+    fun crownAutoSelector(selectorId: Long): Boolean = try {
+        TrafficModes.isManagedSelector(selectorId)
+    } catch (e: Exception) {
+        Logs.w(e)
+        false
+    } catch (e: LinkageError) {
+        // No app context (the generator in JVM unit tests): DataStore fails to initialize.
+        Logs.w(e)
+        false
+    }
+
     /** Whether [selectorId] is one of the managed «Авто» selectors. Reads the settings, so it may throw. */
     private fun isManagedAuto(selectorId: Long): Boolean {
         if (selectorId <= 0L) return false

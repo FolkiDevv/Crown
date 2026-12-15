@@ -194,6 +194,8 @@ class NativeInterface : PlatformInterface {
             state.network = network
             state.isExpensive = isExpensive
             listener.updateDefaultInterface(linkProperties.interfaceName, interfaceIndex, isExpensive, false)
+            // Crown (touch point 39): the core's own auto-select may check servers in this network now.
+            io.nekohasekai.sagernet.simple.autoselector.CoreNetworkSignal.interfaceReady(network)
             if (changed) onDefaultInterfaceChanged(network)
             return
         }
