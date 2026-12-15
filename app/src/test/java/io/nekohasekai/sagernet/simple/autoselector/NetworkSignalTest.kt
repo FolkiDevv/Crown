@@ -23,26 +23,73 @@ class NetworkSignalTest {
         sleptMs = 0L,
     )
 
+    /** Android names it, a box's sing-box takes it: only then may the core check servers through it. */
+    private fun connect(handle: Long) {
+        signal.default(handle)
+        signal.interfaceReady(handle)
+    }
+
     @Test
-    fun everyChangeOfTheNetworkReachesTheCoreOnce() {
-        signal.network(100L)
-        signal.network(100L) // capabilities changed: the same network
-        signal.network(0L)
-        signal.network(100L)
-        signal.network(101L)
-        assertEquals(listOf("network 100", "network 0", "network 100", "network 101"), calls)
+    fun aNetworkReachesTheCoreOnceABoxHasItsInterface() {
+        signal.default(100L)
+        assertEquals(emptyList<String>(), calls)
+        signal.interfaceReady(100L)
+        signal.interfaceReady(100L) // a second box, or a metering change
+        assertEquals(listOf("network 100"), calls)
+    }
+
+    /** The false failures after a return: checks that start before sing-box has the interface fail at once. */
+    @Test
+    fun aLossGoesAtOnceAndTheReturnWaitsForTheInterface() {
+        connect(100L)
+        signal.default(0L)
+        signal.default(101L)
+        assertEquals(listOf("network 100", "network 0"), calls)
+        signal.interfaceReady(101L)
+        assertEquals(listOf("network 100", "network 0", "network 101"), calls)
+    }
+
+    /** A box still working through its queue reports a network Android has already lost or replaced. */
+    @Test
+    fun aBoxReportingAnOldNetworkIsNotHeard() {
+        connect(100L)
+        signal.default(0L)
+        signal.interfaceReady(100L)
+        signal.default(101L)
+        signal.interfaceReady(100L)
+        assertEquals(listOf("network 100", "network 0"), calls)
+    }
+
+    /** No box took the network (none runs, or its monitor gave up): it goes after the wait. */
+    @Test
+    fun withoutABoxTheNetworkGoesAfterTheWait() {
+        signal.default(100L)
+        signal.readyWaitOver(100L)
+        signal.default(101L)
+        signal.readyWaitOver(100L) // the wait of the network before
+        assertEquals(listOf("network 100"), calls)
+        signal.readyWaitOver(101L)
+        assertEquals(listOf("network 100", "network 101"), calls)
     }
 
     /** No network at all is a report too: it installs the source with the network lost. */
     @Test
     fun aFirstReportOfNoNetworkReachesTheCore() {
-        signal.network(0L)
+        signal.default(0L)
         assertEquals(listOf("network 0"), calls)
     }
 
     @Test
+    fun theSameNetworkBackIsReportedAgain() {
+        connect(100L)
+        signal.default(0L)
+        connect(100L)
+        assertEquals(listOf("network 100", "network 0", "network 100"), calls)
+    }
+
+    @Test
     fun aLongSleepTellsTheCoreTheDeviceWoke() {
-        signal.network(100L)
+        connect(100L)
         signal.asleep(2 * minute)
         assertEquals(6 * minute, signal.awake(8 * minute))
         assertEquals(listOf("network 100", "woke"), calls)
@@ -50,7 +97,7 @@ class NetworkSignalTest {
 
     @Test
     fun aShortNapKeepsTheResults() {
-        signal.network(100L)
+        connect(100L)
         signal.asleep(0L)
         assertNull(signal.awake(5 * minute - 1))
         assertEquals(listOf("network 100"), calls)
@@ -59,23 +106,24 @@ class NetworkSignalTest {
     /** Doze ended in a long sleep: the screen coming on soon after is no second wake. */
     @Test
     fun oneSleepWakesOnce() {
-        signal.network(100L)
+        connect(100L)
         signal.asleep(0L)
         assertEquals(30 * minute, signal.awake(30 * minute))
         assertNull(signal.awake(31 * minute))
         assertEquals(listOf("network 100", "woke"), calls)
     }
 
-    /** Sleep is counted from the last mark even without a screen-off before it (the process started with it off). */
+    /** Sleep is counted from the start even without a screen-off before it (the process started with it off). */
     @Test
     fun sleepCountsFromTheStartWithoutAScreenOff() {
-        signal.network(100L)
+        connect(100L)
         assertEquals(10 * minute, signal.awake(10 * minute))
     }
 
     /** Before the first report the core has no network source to tell. */
     @Test
     fun noWakeBeforeTheFirstNetworkReport() {
+        signal.default(100L)
         signal.asleep(0L)
         assertNull(signal.awake(60 * minute))
         assertEquals(emptyList<String>(), calls)

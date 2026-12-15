@@ -4,7 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Network
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -19,9 +22,10 @@ import io.throneproj.mobile.Mobile
  * sing-box for a new network and never for a lost one: while the network is gone it keeps the failed checks, and after
  * it returns «Авто» starts from false failures.
  *
- * The network is DefaultNetworkListener's (never the VPN itself), as an inline listener: it only hands the handle to
- * the core, which returns at once and delivers the events on a goroutine of its own. Installed once per `:bg` process
- * for its lifetime: the core's source is process-wide, and a box started later subscribes to it.
+ * The network is DefaultNetworkListener's (never the VPN itself), as an inline listener: a loss goes to the core at
+ * once, a new network once a box's sing-box has its interface ([interfaceReady], see [NetworkSignal]). The core returns
+ * at once and delivers the events on a goroutine of its own. Installed once per `:bg` process for its lifetime: the
+ * core's source is process-wide, and a box started later subscribes to it.
  */
 object CoreNetworkSignal {
 
@@ -66,10 +70,25 @@ object CoreNetworkSignal {
         // Registering the network callback is a binder call: off the caller's thread, as SagerNet's own listener.
         runOnDefaultDispatcher {
             DefaultNetworkListener.startInline(this@CoreNetworkSignal) { network ->
-                runCatching { signal.network(network?.networkHandle ?: 0L) }.onFailure { Logs.w(it) }
+                val handle = network?.networkHandle ?: 0L
+                runCatching { signal.default(handle) }.onFailure { Logs.w(it) }
+                if (handle != 0L) {
+                    timer.postDelayed({ runCatching { signal.readyWaitOver(handle) }.onFailure { Logs.w(it) } }, NetworkSignal.READY_WAIT_MS)
+                }
             }
         }
     }
+
+    /**
+     * NativeInterface's default interface monitor (touch point 39): a box's sing-box now dials through [network]'s
+     * interface, so the core's checks in that network can start.
+     */
+    @JvmStatic
+    fun interfaceReady(network: Network) {
+        runCatching { signal.interfaceReady(network.networkHandle) }.onFailure { Logs.w(it) }
+    }
+
+    private val timer by lazy { Handler(Looper.getMainLooper()) }
 
     private fun awake(why: String) {
         runCatching { signal.awake(sleptMs()) }

@@ -4,9 +4,14 @@ package io.nekohasekai.sagernet.simple.autoselector
  * What the core's own auto-select (`crown-auto-selector`, Crown#153) hears from Android, apart from Android so that
  * JVM tests cover it; [CoreNetworkSignal] feeds it.
  *
- * - [network]: the physical default network's handle (`Network.getNetworkHandle()`, 0 when there is none) goes to the
- *   core on every change. The core tells a loss, the same network back and another network apart by the handles. The
- *   first report installs the core's network source: until then the selectors take sing-box's interface updates.
+ * - The physical default network's handle (`Network.getNetworkHandle()`, 0 when there is none) goes to the core on
+ *   every change; the core tells a loss, the same network back and another network apart by the handles. The first
+ *   report installs the core's network source: until then the selectors take sing-box's interface updates.
+ *   A loss ([default] with 0) goes at once. A network goes once a box's sing-box has switched its default interface to
+ *   it ([interfaceReady]), or [READY_WAIT_MS] after Android named it when no box did ([readyWaitOver]): on the word
+ *   "network changed" the core checks every server at once, and a check that starts before sing-box has the interface
+ *   fails at once — the false failures this signal is there to prevent. A box that reports a network Android has
+ *   already replaced or lost is not heard.
  * - [asleep] / [awake]: the device slept. Go's clock stops in deep sleep, so after a long one the core's results look
  *   fresh while they are not: once the device has spent [wokeAfterSleepMs] or more in deep sleep since the last mark,
  *   the screen coming on or Doze ending tells the core that the device woke, and every server is checked again. A
@@ -24,12 +29,29 @@ internal class NetworkSignal(
         fun deviceWoke()
     }
 
+    /** The default network as Android named it last (0: none, null: not named yet). */
+    private var current: Long? = null
     private var reported: Long? = null
     private var sleepMark = sleptMs
 
-    /** The physical default network is now [handle] (0: none). Sent only when it changed. */
+    /** Android's default network is now [handle] (0: none). A loss goes to the core at once. */
     @Synchronized
-    fun network(handle: Long) {
+    fun default(handle: Long) {
+        current = handle
+        if (handle == 0L) report(0L)
+    }
+
+    /** A box's sing-box now dials through the interface of network [handle]. */
+    @Synchronized
+    fun interfaceReady(handle: Long) {
+        if (handle != 0L && handle == current) report(handle)
+    }
+
+    /** [READY_WAIT_MS] passed since Android named network [handle]: it goes to the core even if no box took it. */
+    @Synchronized
+    fun readyWaitOver(handle: Long) = interfaceReady(handle)
+
+    private fun report(handle: Long) {
         if (reported == handle) return
         reported = handle
         core.setDefaultNetwork(handle)
@@ -58,5 +80,11 @@ internal class NetworkSignal(
     companion object {
         /** Deep sleep after which the results before it count as stale. */
         const val WOKE_AFTER_SLEEP_MS = 5 * 60 * 1000L
+
+        /**
+         * How long a network Android named waits for a box to take it. A box's monitor takes it within a second
+         * (LinkProperties lag, NativeInterface retries 10 times); with no box running nothing checks anyway.
+         */
+        const val READY_WAIT_MS = 5_000L
     }
 }
