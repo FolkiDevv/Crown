@@ -86,5 +86,8 @@ internal class NetworkSignal(
          * (LinkProperties lag, NativeInterface retries 10 times); with no box running nothing checks anyway.
          */
         const val READY_WAIT_MS = 5_000L
+
+        /** How long after a box took the network's interface the core hears of the network: sing-box settles in it. */
+        const val SETTLE_MS = 1_000L
     }
 }

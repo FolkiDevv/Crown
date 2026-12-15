@@ -85,7 +85,10 @@ object CoreNetworkSignal {
      */
     @JvmStatic
     fun interfaceReady(network: Network) {
-        runCatching { signal.interfaceReady(network.networkHandle) }.onFailure { Logs.w(it) }
+        val handle = network.networkHandle
+        // sing-box applies the interface on its own goroutines after updateDefaultInterface returns: checks the core
+        // started at once still failed on the emulator (1 of 2 airplane-mode returns).
+        timer.postDelayed({ runCatching { signal.interfaceReady(handle) }.onFailure { Logs.w(it) } }, NetworkSignal.SETTLE_MS)
     }
 
     private val timer by lazy { Handler(Looper.getMainLooper()) }
