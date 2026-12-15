@@ -62,6 +62,12 @@ fun interface SelectorStore {
      */
     fun staleBefore(selectorId: Long, now: Long): Long = 0L
 
+    /**
+     * Crown (touch point 39): whether selector [selectorId] is one Crown builds, which runs on the core's own
+     * `crown-auto-selector`; false, upstream's, keeps it on `auto-selector`.
+     */
+    fun crownAuto(selectorId: Long): Boolean = false
+
     companion object {
         @JvmField
         val NONE = SelectorStore { null }

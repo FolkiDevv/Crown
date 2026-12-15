@@ -205,6 +205,9 @@ object SettingsMapper {
         override fun staleBefore(selectorId: Long, now: Long): Long =
             cutoffs.getOrPut(selectorId) { io.nekohasekai.sagernet.simple.SimpleHooks.warmCutoff(selectorId, now) }
 
+        // Crown (touch point 39): the selectors Crown builds run on the core's own type.
+        override fun crownAuto(selectorId: Long): Boolean = io.nekohasekai.sagernet.simple.SimpleHooks.crownAutoSelector(selectorId)
+
         private fun load(gid: Long): SelectorGroup? {
             val group = (if (gid > 0) SagerDatabase.groupDao.getById(gid) else null) ?: return null
             val members = SagerDatabase.proxyDao.getByGroup(gid).map {
