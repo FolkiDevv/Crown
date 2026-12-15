@@ -112,6 +112,10 @@ runs:
         unzip -p app/libs/ThroneCore.aar jni/arm64-v8a/libthrone.so > "$RUNNER_TEMP/libthrone.so"
         grep -aq 'crown-auto-selector' "$RUNNER_TEMP/libthrone.so" \
           || { echo "::error::ThroneCore.aar has no crown-auto-selector: CROWN_CORE_REF is older than Crown's Auto needs"; exit 1; }
-        # optional is the rule-set option of the core's sing-box patch 0004: the schema comes from the patched sing-box
-        grep -q '"optional"' app/src/main/assets/schema/sing-box.json \
+        # ...and hears Android's network through Mobile.setDefaultNetwork / deviceWoke (CoreNetworkSignal)
+        unzip -p "$RUNNER_TEMP/throne-core-classes.jar" io/throneproj/mobile/Mobile.class | grep -aq 'setDefaultNetwork' \
+          || { echo "::error::ThroneCore.aar has no Mobile.setDefaultNetwork: CROWN_CORE_REF is older than Crown's Auto needs"; exit 1; }
+        # the boolean optional is the rule-set option of the core's sing-box patch 0004 ("optional" alone is also an enum
+        # value of unpatched options): the schema comes from the patched sing-box
+        grep -q '"optional":{"type":"boolean"}' app/src/main/assets/schema/sing-box.json \
           || { echo "::error::the sing-box schema has no optional: it was generated without the core's sing-box patches"; exit 1; }

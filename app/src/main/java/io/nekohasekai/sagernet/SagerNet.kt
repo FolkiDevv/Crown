@@ -93,6 +93,8 @@ class SagerNet : Application(),
                 // The core (and its JNI library) is loaded in the :bg process only.
                 CoreRuntime.setup(this)
                 AutoSelectorRuntime.install()
+                // Crown (touch point 39): the core's own auto-select hears Android's word on the network and on sleep.
+                io.nekohasekai.sagernet.simple.autoselector.CoreNetworkSignal.install(this)
                 // Warm the default-network cache so a box's interface monitor gets its interface synchronously.
                 runOnDefaultDispatcher {
                     // Crown (touch point 35): inline, ahead of BaseService's listener that writes the same field.
