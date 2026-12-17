@@ -102,8 +102,8 @@ class SmartProxyGuardTest {
 
     @Test
     fun presetsFollowWhitelistOverlayAndLeaveClassicAlone() {
-        val services = mapOf(ServicePreset.STEAM to Direction.DIRECT, ServicePreset.XBOX to Direction.VPN,
-            ServicePreset.EPIC to Direction.DEFAULT)
+        val services = mapOf(ServicePreset("Steam", "geosite-steam") to Direction.DIRECT, ServicePreset("Xbox", "geosite-xbox") to Direction.VPN,
+            ServicePreset("Epic Games", "geosite-epicgames") to Direction.DEFAULT)
         val tags = listOf("geoip-ru", "geosite-ru", "geosite-category-ru", "geosite-ru-available-only-inside") +
             services.keys.map { it.tag }
         val catalog = RuleSetCatalog(tags.map { it to "https://example.org/$it.srs" })

@@ -115,7 +115,7 @@ internal fun RoutingScreen(modes: ModesViewModel, snackbar: SnackbarHostState, c
                     }
                     Page.SERVICES -> LazyColumn(contentPadding = PaddingValues(16.dp)) {
                         item { Text(presetHint(state)) }
-                        items(ServicePreset.entries) { service ->
+                        items(state.services.keys.toList(), key = { it.tag }) { service ->
                             Label(service.title)
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                                 Direction.entries.forEachIndexed { index, direction ->

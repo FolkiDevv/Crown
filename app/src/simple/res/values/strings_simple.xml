@@ -691,7 +691,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_route_default">By mode</string>
     <string name="simple_route_direct">Direct</string>
     <string name="simple_route_vpn">Via VPN</string>
-    <string name="simple_presets_hint">Route game and launcher domains. Apps excluded from VPN always connect directly.</string>
+    <string name="simple_presets_hint">Choose how to route service domains. Apps excluded from VPN always connect directly.</string>
     <string name="simple_presets_paused">Presets are paused. They apply in Smart mode, including when Auto selects it.</string>
     <string name="simple_routing_reload">Changing routing may reconnect the VPN.</string>
 </resources>

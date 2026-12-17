@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "services": [
+    {"title": "Steam", "tag": "geosite-steam"},
+    {"title": "Epic Games", "tag": "geosite-epicgames"},
+    {"title": "Xbox", "tag": "geosite-xbox"},
+    {"title": "PlayStation", "tag": "geosite-playstation"}
+  ]
+}
