@@ -1,5 +1,7 @@
 package io.nekohasekai.sagernet.simple.settings
 
+import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,11 +19,16 @@ import io.nekohasekai.sagernet.simple.FocusShapes
 import io.nekohasekai.sagernet.simple.focusRing
 import io.nekohasekai.sagernet.simple.focusWhenShown
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -175,6 +182,8 @@ private data class AppRow(val label: String, val packages: List<String>, val ins
 @Composable
 private fun AppPicker(state: ModesUiState, selected: Boolean, cancel: () -> Unit, save: (AppEdit) -> Unit) {
     val context = LocalContext.current
+    val iconSize = with(LocalDensity.current) { 40.dp.roundToPx() }
+    val icons = remember(iconSize) { LruCache<String, ImageBitmap>(64) }
     val original = rememberSaveable { ArrayList(if (selected) state.selected else state.bypass) }
     val revision = rememberSaveable { state.revision }
     var draft by rememberSaveable { mutableStateOf(original) }
@@ -203,6 +212,30 @@ private fun AppPicker(state: ModesUiState, selected: Boolean, cancel: () -> Unit
             }, key = { it.packages.first() }) { row ->
                 val checked = row.packages.any(draft::contains)
                 ListItem(
+                    leadingContent = {
+                        val packageName = row.packages.first()
+                        val icon by produceState(icons.get(packageName), packageName, iconSize) {
+                            if (value == null && row.installed) {
+                                value = withContext(Dispatchers.IO) {
+                                    try {
+                                        context.packageManager.getApplicationIcon(packageName)
+                                            .toBitmap(iconSize, iconSize).asImageBitmap()
+                                            .also { icons.put(packageName, it) }
+                                    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                                        null // Uninstalled after the list was loaded.
+                                    } catch (_: RuntimeException) {
+                                        null // An app may supply a broken drawable.
+                                    }
+                                }
+                            }
+                        }
+                        val bitmap = icon
+                        if (bitmap != null) {
+                            Image(bitmap, contentDescription = null, modifier = Modifier.size(40.dp))
+                        } else {
+                            Icon(painterResource(R.drawable.ic_navigation_apps), contentDescription = null, modifier = Modifier.size(40.dp))
+                        }
+                    },
                     headlineContent = { Text(row.label, maxLines = 2) },
                     supportingContent = { Text(row.packages.joinToString(), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                     trailingContent = { Checkbox(checked, null) },
