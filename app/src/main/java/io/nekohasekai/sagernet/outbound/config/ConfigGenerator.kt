@@ -1511,16 +1511,18 @@ class ConfigGenerator @JvmOverloads constructor(
         }
         // The build copy lacks the disabled rules; an origin names a rule by its place in the stored profile.
         val storedIndexes = routing.profile?.rules?.withIndex()?.filter { !it.value.disabled }?.map { it.index }.orEmpty()
-        if (!settings.adblockEnable) appendServices()
+        // Preserve leading profile actions (including ad blocking) before choosing an outbound.
+        val firstRoute = profileRules.indexOfFirst { (it as? JsonObject)?.string("action") == "route" }
         for ((i, rule) in profileRules.withIndex()) {
+            if (i == firstRoute) appendServices()
             rules.add(rule)
             val source = sourceIndexes[i]
             origins.add(
                 if (source < 0) RouteRuleOrigin(RouteRuleOriginKind.AD_BLOCK)
                 else RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, storedIndexes.getOrElse(source) { source }, route.rules[source].name)
             )
-            if (source < 0) appendServices()
         }
+        if (firstRoute < 0) appendServices()
         val defaultOutbound = route.default_outbound_id
         // A block default is a direct final that nothing reaches (:2064-2068, :2126-2128).
         if (defaultOutbound == OutboundIds.BLOCK) append(jsonObjectOf("action" to "reject"), RouteRuleOriginKind.BLOCK_FINAL)

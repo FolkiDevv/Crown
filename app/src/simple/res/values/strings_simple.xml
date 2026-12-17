@@ -691,5 +691,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_route_vpn">Via VPN</string>
     <string name="simple_presets_hint">Choose how to route service domains. Apps excluded from VPN always connect directly.</string>
     <string name="simple_presets_paused">Presets are paused. They apply in Smart mode, including when Auto selects it.</string>
+    <string name="simple_adblock">Ad blocking</string>
+    <string name="simple_adblock_summary">Block known ad domains for traffic routed through Crown. Custom full configs use their own rules.</string>
     <string name="simple_routing_reload">Changing routing may reconnect the VPN.</string>
 </resources>

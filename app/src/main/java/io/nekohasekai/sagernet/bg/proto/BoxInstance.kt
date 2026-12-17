@@ -15,7 +15,9 @@ import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.outbound.config.AutoSelectorBuild
 import io.nekohasekai.sagernet.outbound.config.GeneratedConfig
 import io.nekohasekai.sagernet.outbound.config.PortLease
+import io.nekohasekai.sagernet.outbound.config.RouteRuleOriginKind
 import io.nekohasekai.sagernet.outbound.types.Custom
+import io.nekohasekai.sagernet.simple.modes.RunningCore
 import io.throneproj.mobile.Instance
 import io.throneproj.mobile.Mobile
 import io.throneproj.mobile.StartOptions
@@ -36,6 +38,7 @@ abstract class BoxInstance(
     /** This start does not wait for remote rule-sets the core has no copy of ([DeferredRuleSets]). */
     var deferRuleSets = false
 
+    private var restoreServices = false
     var serviceSnapshot = ""
         private set
 
@@ -75,7 +78,7 @@ abstract class BoxInstance(
         val route = RouteManager.routeFor(profile.groupId)
         routeId = if (isCustomFullConfig()) 0L else route.id
         val routing = io.nekohasekai.sagernet.database.SettingsMapper.routingInput(route)
-        serviceSnapshot = io.nekohasekai.sagernet.simple.modes.ServicePreset.snapshot(routing.services)
+        restoreServices = routing.serviceRules.isNotEmpty()
         if (routeId > 0L && routing.overlay != null) {
             for ((service, direction) in routing.services) {
                 if (direction.outbound != null && service !in routing.serviceRules) {
@@ -84,6 +87,10 @@ abstract class BoxInstance(
             }
         }
         config = CoreConfigs.buildMain(profile, deferRuleSets, ports, route, routing)
+        // Read the actual generated rule, since the setting can change while building.
+        serviceSnapshot = RunningCore.routingSnapshot(
+            routing.services, config.routeRuleOrigins.any { it.kind == RouteRuleOriginKind.AD_BLOCK },
+        )
     }
 
     protected open suspend fun loadConfig() {
@@ -145,7 +152,7 @@ abstract class BoxInstance(
         }
         CoreRuntime.attachRunning(box, profile.id, RunningRouteRules(config.routeRuleOrigins, config.outboundNames, routeId))
         io.nekohasekai.sagernet.simple.SimpleHooks.onCoreStarted(box)
-        if (deferRuleSets) DeferredRuleSets.afterStart(box, config.coreConfig, restoreServices = serviceSnapshot.isNotEmpty())
+        if (deferRuleSets) DeferredRuleSets.afterStart(box, config.coreConfig, restoreServices = restoreServices)
     }
 
     private fun isCustomFullConfig(): Boolean = (profile.outbound as? Custom)?.isFullConfig() == true

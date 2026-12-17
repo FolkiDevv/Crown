@@ -126,6 +126,16 @@ class ServiceRoutingTest {
     }
 
     @Test
+    fun togglingAdBlockPreservesTheOrderOfOtherRules() {
+        val off = buildBypassRussia(true)
+        val on = buildBypassRussia(true, settings = GeneratorSettings(dnsQueryTimeout = "5s", adblockEnable = true))
+        assertFalse(routeRuleSets(off).any { it.getString("tag") == RuleSets.ADBLOCK_TAG })
+        assertTrue(routeRuleSets(on).any { it.getString("tag") == RuleSets.ADBLOCK_TAG })
+        val withoutAds = routeRules(on).filterNot { it.optJSONArray("rule_set")?.optString(0) == RuleSets.ADBLOCK_TAG }
+        assertEquals(routeRules(off).map { it.toString() }, withoutAds.map { it.toString() })
+    }
+
+    @Test
     fun adBlockRejectPrecedesServiceRoutes() {
         val config = buildBypassRussia(true, settings = GeneratorSettings(dnsQueryTimeout = "5s", adblockEnable = true))
         val rules = routeRules(config)

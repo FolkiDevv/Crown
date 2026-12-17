@@ -25,6 +25,12 @@ class ServicePresetTest {
         assertEquals("", ServicePreset.snapshot(services.associateWith { Direction.DEFAULT }))
     }
 
+    @Test
+    fun adBlockChangesTheRunningSnapshotEvenWithoutPresets() {
+        assertEquals("", RunningCore.routingSnapshot(emptyMap(), false))
+        assertNotEquals("", RunningCore.routingSnapshot(emptyMap(), true))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun duplicatePreferenceKeysAreRejected() {
         ServicePreset.parse(

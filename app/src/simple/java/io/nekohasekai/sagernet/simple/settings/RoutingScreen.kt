@@ -112,6 +112,16 @@ internal fun RoutingScreen(modes: ModesViewModel, snackbar: SnackbarHostState, c
                         item {
                             NavigationItem(stringResource(R.string.simple_presets), presetHint(state), asCard = true) { page = Page.SERVICES }
                         }
+                        item {
+                            SwitchItem(
+                                title = stringResource(R.string.simple_adblock),
+                                summary = stringResource(R.string.simple_adblock_summary),
+                                checked = state.adBlock,
+                                enabled = !state.busy && state.card != null,
+                                asCard = true,
+                                onChange = modes::setAdBlock,
+                            )
+                        }
                         item { Text(stringResource(R.string.simple_routing_reload), style = MaterialTheme.typography.bodySmall) }
                     }
                     Page.SERVICES -> LazyColumn(contentPadding = PaddingValues(16.dp)) {

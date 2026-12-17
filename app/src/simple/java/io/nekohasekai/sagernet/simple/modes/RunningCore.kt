@@ -55,10 +55,13 @@ object RunningCore {
         }
     }
 
+    fun routingSnapshot(services: Map<ServicePreset, Direction>, adBlock: Boolean): String =
+        ServicePreset.snapshot(services) + if (adBlock) ";adblock" else ""
+
     /** The stored choice: the server and the routing profile a start builds it with (BoxInstance.buildConfig). */
     fun target(): Target {
         val selected = DataStore.selectedProxy
         val route = ProfileManager.getProfile(selected)?.let { RouteManager.routeIdFor(it.groupId) } ?: 0L
-        return Target(selected, route, ServicePreset.snapshot(ServicePreset.effective(route)))
+        return Target(selected, route, routingSnapshot(ServicePreset.effective(route), DataStore.adblockEnable))
     }
 }

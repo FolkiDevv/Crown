@@ -34,6 +34,7 @@ enum class AppList {
 data class AppEdit(val list: AppList, val original: List<String>, val packages: List<String>, val revision: Long)
 
 data class ModesUiState(
+    val adBlock: Boolean = false,
     val services: Map<ServicePreset, Direction> = emptyMap(),
     val selected: List<String> = emptyList(),
     val bypass: List<String> = emptyList(),
@@ -127,7 +128,17 @@ class ModesViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch {
             applying {
                 withContext(Dispatchers.IO) { service.save(direction) }
-                TrafficModeApplier.servicesChanged()
+                TrafficModeApplier.routingOptionsChanged()
+            }
+        }
+    }
+
+    fun setAdBlock(enabled: Boolean) {
+        if (busy || state.value.card == null || state.value.adBlock == enabled) return
+        viewModelScope.launch {
+            applying {
+                withContext(Dispatchers.IO) { DataStore.adblockEnable = enabled }
+                TrafficModeApplier.routingOptionsChanged()
             }
         }
     }
@@ -203,6 +214,7 @@ class ModesViewModel(application: Application) : AndroidViewModel(application),
                 ModesUiState(
                     mode = mode,
                     card = TrafficModePlan.card(mode, DataStore.currentRouteId, TrafficModes.managedIds(), scope, whitelistRules),
+                    adBlock = DataStore.adblockEnable,
                     services = ServicePreset.read(),
                     revision = TrafficModes.modeRevision(),
                     selected = TrafficModes.selectedApps(),

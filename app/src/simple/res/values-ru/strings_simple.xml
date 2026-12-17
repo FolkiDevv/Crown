@@ -687,5 +687,7 @@
     <string name="simple_route_vpn">Через VPN</string>
     <string name="simple_presets_hint">Правила для доменов сервисов. Приложения без VPN всегда подключаются напрямую.</string>
     <string name="simple_presets_paused">Пресеты приостановлены. Они действуют в умном режиме, в том числе когда его выбирает «Авто».</string>
+    <string name="simple_adblock">Блокировка рекламы</string>
+    <string name="simple_adblock_summary">Блокировать рекламные домены. Полные пользовательские конфигурации используют свои правила.</string>
     <string name="simple_routing_reload">При изменении маршрутизации VPN может переподключиться.</string>
 </resources>

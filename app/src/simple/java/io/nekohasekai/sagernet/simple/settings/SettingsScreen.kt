@@ -112,7 +112,7 @@ fun SettingsScreen(
     val repairFocus = rememberFocusWhenShown(bringIntoComposition = { list.scrollToItem(0) })
     LazyColumn(modifier.fillMaxSize(), state = list) {
         item { RepairEntry(actions.openRepair, Modifier.focusRequester(repairFocus)) }
-        if (state.fallback) item { FallbackNotice(actions.dismissFallback) }
+        if (state.fallback) item { FallbackNotice(actions.dismissFallback, Modifier.padding(horizontal = 16.dp)) }
         item {
             NavigationItem(stringResource(R.string.simple_routing), modeHeadline(state.card), onClick = actions.openRouting)
         }
@@ -357,12 +357,23 @@ private fun ClassicScreenItem(screen: ClassicScreen, open: (ClassicScreen) -> Un
 }
 
 @Composable
-private fun SwitchItem(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchItem(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    asCard: Boolean = false,
+    onChange: (Boolean) -> Unit,
+) {
     ListItem(
+        colors = if (asCard) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            else ListItemDefaults.colors(),
         headlineContent = { Text(title) },
         supportingContent = { Text(summary) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
+        modifier = (if (asCard) Modifier.clip(MaterialTheme.shapes.large) else Modifier)
+            .unavailable(!enabled)
+            .toggleable(value = checked, role = Role.Switch) { if (enabled) onChange(it) },
     )
 }
 
@@ -430,11 +441,9 @@ private fun ClassicWarningDialog(onOpen: () -> Unit, onDismiss: () -> Unit) {
 
 /** «Только выбранные приложения» lost its last app, so «Авто» is on (traffic-modes "Пустой список выбранных приложений"). */
 @Composable
-internal fun FallbackNotice(onDismiss: () -> Unit) {
+internal fun FallbackNotice(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,

@@ -145,10 +145,11 @@ object TrafficModeApplier {
         lock.withLock { rebuildLocked() }
     }
 
-    suspend fun servicesChanged(): Unit = withContext(Dispatchers.IO) {
+    suspend fun routingOptionsChanged(): Unit = withContext(Dispatchers.IO) {
         lock.withLock {
-            if (serviceState() == BaseService.State.Connected && RunningCore.mismatch() == null) return@withLock
-            reloadWhenConnected("simple modes: service routing changed", verifiable = true)
+            val state = serviceState()
+            if (state == BaseService.State.Connected && RunningCore.mismatch() == null) return@withLock
+            reloadWhenConnected("simple modes: routing options changed", verifiable = true, state = state)
         }
     }
 
@@ -290,8 +291,7 @@ object TrafficModeApplier {
      * connected core runs; a change it cannot see (the per-app scope, a profile rewritten under the same id) is marked
      * pending and reloaded once.
      */
-    private fun reloadWhenConnected(message: String, verifiable: Boolean = false) {
-        val state = serviceState()
+    private fun reloadWhenConnected(message: String, verifiable: Boolean = false, state: BaseService.State = serviceState()) {
         if (!isRunning(state)) return
         val quiet = state == BaseService.State.Connected && settleJob?.isActive != true &&
             SystemClock.elapsedRealtime() - lastReloadAt >= RESTART_WAIT_MS
