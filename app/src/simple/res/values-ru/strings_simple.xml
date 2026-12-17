@@ -38,7 +38,6 @@
     <string name="simple_server_auto">Авто</string>
     <string name="simple_server_auto_choosing">Авто: выбираем лучший сервер</string>
     <string name="simple_latency_ms">%1$d мс</string>
-    <string name="simple_card_mode">Режим трафика</string>
     <string name="simple_mode_smart">Умный</string>
 
     <string name="simple_problem_lost_title">Соединение потеряно</string>
@@ -73,16 +72,15 @@
     <string name="simple_settings_apps_bypass_none">Все приложения идут через VPN</string>
     <string name="simple_mode_fallback_notice">В режиме «Только выбранные приложения» не осталось приложений, поэтому включён режим «Авто».</string>
     <string name="simple_mode_fallback_auto">Включён режим «Авто»: не выбрано ни одного приложения</string>
-    <string name="simple_mode_apps_none_chosen">Выберите хотя бы одно приложение, чтобы включить этот режим.</string>
     <string name="simple_mode_apply_failed">Не удалось применить режим трафика.</string>
-    <string name="simple_settings_mode_custom">Сейчас действуют свои правила из классического интерфейса. Выберите режим, чтобы вернуться к нему.</string>
+    <string name="simple_settings_mode_custom">Выберите режим трафика, чтобы заменить текущие правила.</string>
 
     <!-- Режимы трафика: карточка режима на главной -->
     <string name="simple_mode_card_auto_smart">Авто · умный режим</string>
     <string name="simple_mode_card_auto_whitelist">Авто · белые списки</string>
     <string name="simple_mode_card_whitelist_hint">Через VPN, кроме локальной сети и приложений без VPN</string>
     <string name="simple_mode_card_custom">Свои правила</string>
-    <string name="simple_mode_card_custom_hint">Заданы в классическом интерфейсе</string>
+    <string name="simple_mode_card_custom_hint">Выберите режим трафика</string>
 
     <!-- Названия сущностей, которые создают режимы трафика; они видны и в классическом интерфейсе -->
     <string name="simple_route_whitelist_name">Белые списки (простой интерфейс)</string>
@@ -682,4 +680,14 @@
     </plurals>
     <string name="simple_remote_split_no_apps">Список приложений не изменён: для «Только выбранные приложения» не осталось ни одного установленного приложения</string>
     <string name="simple_remote_no_apps">Режим «Только выбранные приложения» не включён: не выбрано ни одного приложения</string>
+    <string name="simple_routing">Маршрутизация</string>
+    <string name="simple_presets">Готовые пресеты</string>
+    <string name="simple_route_default">По режиму</string>
+    <string name="simple_route_direct">Напрямую</string>
+    <string name="simple_route_vpn">Через VPN</string>
+    <string name="simple_presets_hint">Правила для доменов сервисов. Приложения без VPN всегда подключаются напрямую.</string>
+    <string name="simple_presets_paused">Пресеты приостановлены. Они действуют в умном режиме, в том числе когда его выбирает «Авто».</string>
+    <string name="simple_adblock">Блокировка рекламы</string>
+    <string name="simple_adblock_summary">Блокировать запросы к рекламным доменам.</string>
+    <string name="simple_routing_reload">При изменении маршрутизации VPN может переподключиться.</string>
 </resources>

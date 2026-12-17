@@ -3,10 +3,8 @@ package io.nekohasekai.sagernet.simple.modes
 import android.app.Application
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import io.nekohasekai.sagernet.R
-import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepo
 import io.nekohasekai.sagernet.database.ProxyGroup
@@ -24,7 +22,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** The two app lists the simple UI keeps, both edited in the classic AppManagerActivity. */
+/** The two app lists the simple UI keeps. */
 enum class AppList {
     /** The apps of «Только выбранные приложения». */
     SELECTED,
@@ -33,12 +31,17 @@ enum class AppList {
     BYPASS,
 }
 
+data class AppEdit(val list: AppList, val original: List<String>, val packages: List<String>, val revision: Long)
+
 data class ModesUiState(
+    val adBlock: Boolean = false,
+    val services: Map<ServicePreset, Direction> = emptyMap(),
+    val selected: List<String> = emptyList(),
+    val bypass: List<String> = emptyList(),
+    val revision: Long = 0,
     val mode: TrafficMode = TrafficMode.AUTO,
     /** null until read. */
     val card: ModeCard? = null,
-    val selectedApps: Int = 0,
-    val bypassApps: Int = 0,
     /** «Только выбранные приложения» lost its last app and «Авто» took over. */
     val fallback: Boolean = false,
     /** A mode is being applied. */
@@ -52,7 +55,7 @@ data class ModesUiState(
  * the stored (or default) mode into effect; afterwards a mode is applied when the user picks it or edits one of its
  * app lists, so routing chosen in the classic interface stays until then (the card then shows it as custom routing).
  */
-class ModesViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application),
+class ModesViewModel(application: Application) : AndroidViewModel(application),
     GroupRepo.Listener {
 
     private val mutableState = MutableStateFlow(ModesUiState())
@@ -62,16 +65,6 @@ class ModesViewModel(application: Application, private val saved: SavedStateHand
 
     /** One-off snackbar texts (string resources) for the settings section. */
     val messages: SharedFlow<Int> = mutableMessages.asSharedFlow()
-
-    /** The app list being edited in AppManagerActivity; kept across a process death while it is open. */
-    private var editing: AppList?
-        get() = saved.get<String>(KEY_EDITING)?.let { name -> AppList.entries.firstOrNull { it.name == name } }
-        set(value) = saved.set(KEY_EDITING, value?.name)
-
-    /** The edit was opened by picking «Только выбранные приложения» with no app chosen yet. */
-    private var choosingAppsMode: Boolean
-        get() = saved.get<Boolean>(KEY_CHOOSING) ?: false
-        set(value) = saved.set(KEY_CHOOSING, value)
 
     private val work = Mutex()
 
@@ -84,14 +77,11 @@ class ModesViewModel(application: Application, private val saved: SavedStateHand
 
     init {
         GroupRepo.addListener(this)
-        // An app list edit in flight (this is a new process after Android stopped the old one meanwhile) brings its
-        // list back through appListClosed; applying before that would overwrite what was edited.
-        val resuming = editing != null
         viewModelScope.launch {
             applying {
                 // The first start, or an include list without apps left behind: apply now. Otherwise only bring the
                 // managed entities up to date (groups added meanwhile, a newer configuration).
-                val applyNow = !resuming && withContext(Dispatchers.IO) {
+                val applyNow = withContext(Dispatchers.IO) {
                     !TrafficModes.isModeStored() || TrafficModeApplier.hasEmptyIncludeList()
                 }
                 if (applyNow) {
@@ -123,95 +113,34 @@ class ModesViewModel(application: Application, private val saved: SavedStateHand
         }
     }
 
-    /**
-     * The user picked [mode]. «Только выбранные приложения» without a chosen app opens the app list first
-     * ([openAppList]); the mode is switched on only once an app is chosen there.
-     */
-    fun select(mode: TrafficMode, openAppList: (AppList) -> Unit) {
-        if (mutableState.value.busy) return
+    fun select(mode: TrafficMode) {
+        if (busy) return
+        viewModelScope.launch { applying { TrafficModeApplier.select(getApplication(), mode) } }
+    }
+
+    fun saveApps(edit: AppEdit) {
+        if (busy) return
+        viewModelScope.launch { applying { TrafficModeApplier.saveApps(getApplication(), edit) } }
+    }
+
+    fun setService(service: ServicePreset, direction: Direction) {
+        if (busy || state.value.services[service] == direction) return
         viewModelScope.launch {
-            if (mode == TrafficMode.APPS && withContext(Dispatchers.IO) { TrafficModes.selectedApps().isEmpty() }) {
-                choosingAppsMode = true
-                edit(AppList.SELECTED, openAppList)
-                return@launch
-            }
             applying {
-                TrafficModeApplier.select(getApplication(), mode)
+                withContext(Dispatchers.IO) { service.save(direction) }
+                TrafficModeApplier.routingOptionsChanged()
             }
         }
     }
 
-    /**
-     * Opens [list] in AppManagerActivity: the per-app keys are set to it first, as that screen edits them. The keys in
-     * effect before are kept and put back when it closes, so the application then compares against the scope the
-     * service really runs with (otherwise an added bypass app looks like no change and the TUN keeps the old list).
-     */
-    fun edit(list: AppList, openAppList: (AppList) -> Unit) {
+    fun setAdBlock(enabled: Boolean) {
+        if (busy || state.value.card == null || state.value.adBlock == enabled) return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                val apps = if (list == AppList.SELECTED) TrafficModes.selectedApps() else TrafficModes.bypassApps()
-                saved[KEY_PRE_PROXY_APPS] = DataStore.proxyApps
-                saved[KEY_PRE_BYPASS] = DataStore.bypass
-                saved[KEY_PRE_INDIVIDUAL] = DataStore.individual
-                saved[KEY_PRE_STARTS] = TrafficModeApplier.serviceStarts()
-                DataStore.proxyApps = true
-                DataStore.bypass = list == AppList.BYPASS
-                DataStore.individual = apps.joinToString("\n")
-            }
-            editing = list
-            openAppList(list)
-        }
-    }
-
-    /** AppManagerActivity closed: its list becomes the simple list, and the mode is applied again. */
-    fun appListClosed() {
-        val list = editing ?: return
-        editing = null
-        val choosing = choosingAppsMode
-        choosingAppsMode = false
-        viewModelScope.launch {
-            val own = getApplication<Application>().packageName
-            // A core started meanwhile (a reconnect, a switch from the notification) built its TUN from the staged keys.
-            var stagedScopeMayRun = false
-            val apps = withContext(Dispatchers.IO) {
-                val edited = TrafficModePlan.parseList(DataStore.individual) - own
-                val startsBefore = saved.get<Long>(KEY_PRE_STARTS)
-                stagedScopeMayRun = TrafficModePlan.stagedScopeMayRun(
-                    startsAtEdit = startsBefore,
-                    startsNow = TrafficModeApplier.serviceStarts(),
-                    startInProgress = DataStore.serviceState == BaseService.State.Connecting,
-                )
-                saved.remove<Long>(KEY_PRE_STARTS)
-                restorePreEditScope()
-                edited
-            }
             applying {
-                withContext(Dispatchers.IO) {
-                    if (list == AppList.SELECTED) TrafficModes.setSelectedApps(apps) else TrafficModes.setBypassApps(apps)
-                }
-                when {
-                    choosing && apps.isNotEmpty() -> TrafficModeApplier.select(getApplication(), TrafficMode.APPS, stagedScopeMayRun)
-                    choosing -> {
-                        // Nothing chosen: the mode stays as it was, and the per-app keys go back to it.
-                        mutableMessages.tryEmit(R.string.simple_mode_apps_none_chosen)
-                        TrafficModeApplier.apply(getApplication(), stagedScopeMayRun)
-                    }
-
-                    else -> TrafficModeApplier.apply(getApplication(), stagedScopeMayRun)
-                }
+                withContext(Dispatchers.IO) { DataStore.adblockEnable = enabled }
+                TrafficModeApplier.routingOptionsChanged()
             }
         }
-    }
-
-    /** The per-app keys [edit] found, back in DataStore; nothing when they were not recorded. */
-    private fun restorePreEditScope() {
-        val proxyApps = saved.get<Boolean>(KEY_PRE_PROXY_APPS) ?: return
-        DataStore.proxyApps = proxyApps
-        DataStore.bypass = saved.get<Boolean>(KEY_PRE_BYPASS) ?: true
-        DataStore.individual = saved.get<String>(KEY_PRE_INDIVIDUAL).orEmpty()
-        saved.remove<Boolean>(KEY_PRE_PROXY_APPS)
-        saved.remove<Boolean>(KEY_PRE_BYPASS)
-        saved.remove<String>(KEY_PRE_INDIVIDUAL)
     }
 
     fun dismissFallback() {
@@ -285,8 +214,11 @@ class ModesViewModel(application: Application, private val saved: SavedStateHand
                 ModesUiState(
                     mode = mode,
                     card = TrafficModePlan.card(mode, DataStore.currentRouteId, TrafficModes.managedIds(), scope, whitelistRules),
-                    selectedApps = TrafficModes.selectedApps().size,
-                    bypassApps = TrafficModes.bypassApps().size,
+                    adBlock = DataStore.adblockEnable,
+                    services = ServicePreset.read(),
+                    revision = TrafficModes.modeRevision(),
+                    selected = TrafficModes.selectedApps(),
+                    bypass = TrafficModes.bypassApps(),
                     fallback = TrafficModes.fallbackNotice(),
                     busy = false,
                 )
@@ -298,12 +230,4 @@ class ModesViewModel(application: Application, private val saved: SavedStateHand
         mutableState.value = next.copy(busy = busy, applied = applied)
     }
 
-    private companion object {
-        const val KEY_EDITING = "modes_editing"
-        const val KEY_CHOOSING = "modes_choosing_apps"
-        const val KEY_PRE_PROXY_APPS = "modes_pre_proxy_apps"
-        const val KEY_PRE_BYPASS = "modes_pre_bypass"
-        const val KEY_PRE_INDIVIDUAL = "modes_pre_individual"
-        const val KEY_PRE_STARTS = "modes_pre_service_starts"
-    }
 }

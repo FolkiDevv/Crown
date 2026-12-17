@@ -108,7 +108,7 @@ import io.nekohasekai.sagernet.simple.home.HomeActions
 import io.nekohasekai.sagernet.simple.home.HomeScreen
 import io.nekohasekai.sagernet.simple.home.HomeProblem
 import io.nekohasekai.sagernet.simple.home.HomeViewModel
-import io.nekohasekai.sagernet.simple.modes.AppList
+import io.nekohasekai.sagernet.simple.settings.RoutingScreen
 import io.nekohasekai.sagernet.simple.modes.ModesViewModel
 import io.nekohasekai.sagernet.simple.repair.RepairAction
 import io.nekohasekai.sagernet.simple.repair.RepairActions
@@ -139,7 +139,6 @@ import io.nekohasekai.sagernet.simple.subs.NoticesViewModel
 import io.nekohasekai.sagernet.simple.subs.SubscriptionAlerts
 import io.nekohasekai.sagernet.simple.subs.SubscriptionState
 import io.nekohasekai.sagernet.simple.subs.openLink
-import io.nekohasekai.sagernet.ui.AppManagerActivity
 import io.nekohasekai.sagernet.ui.GroupSettingsActivity
 import io.nekohasekai.sagernet.ui.MainActivity
 import io.nekohasekai.sagernet.ui.ScannerActivity
@@ -183,11 +182,6 @@ class SimpleActivity : AppCompatActivity() {
     private val settings: SettingsViewModel by viewModels()
     private val repair: RepairViewModel by viewModels()
     private val notices: NoticesViewModel by viewModels()
-
-    /** The classic app list (AppManagerActivity) editing one of the simple UI's two app lists. */
-    private val appList = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        modes.appListClosed()
-    }
 
     /**
      * A classic editor of a server or a subscription; it reports a change the running connection must take (it reloads
@@ -271,7 +265,6 @@ class SimpleActivity : AppCompatActivity() {
                     notices = notices,
                     openRepairTarget = ::openRepairTarget,
                     launchers = AddLaunchers(::pasteClipboard, ::openScanner, ::chooseFile),
-                    openAppList = ::openAppList,
                     requestStart = ::requestStart,
                     onOpenClassic = { SimpleUi.switchTo(this, simple = false) },
                     openClassicScreen = ::openClassicScreen,
@@ -778,16 +771,6 @@ class SimpleActivity : AppCompatActivity() {
         }
     }
 
-    /** The classic app list over the per-app keys ModesViewModel.edit has just set to [list]. */
-    private fun openAppList(@Suppress("UNUSED_PARAMETER") list: AppList) {
-        try {
-            appList.launch(Intent(this, AppManagerActivity::class.java))
-        } catch (e: ActivityNotFoundException) {
-            Logs.w(e)
-            modes.appListClosed()
-        }
-    }
-
     /**
      * The notification permission (13+) once per install, as the classic first start asks it (FirstStartPrompts):
      * without it Android hides the notification of the running VPN. Skipped when the classic UI asked already.
@@ -881,7 +864,6 @@ fun SimpleApp(
     /** A system settings screen «Починка» leads to (only the user changes Android's settings). */
     openRepairTarget: (RepairAction) -> Unit,
     launchers: AddLaunchers,
-    openAppList: (AppList) -> Unit,
     requestStart: () -> Unit,
     onOpenClassic: () -> Unit,
     openClassicScreen: (ClassicScreen) -> Unit,
@@ -892,8 +874,10 @@ fun SimpleApp(
     onSectionShown: () -> Unit = {},
 ) {
     var section by rememberSaveable { mutableStateOf(requestedSection ?: SimpleSection.HOME) }
+    var routing by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(requestedSection) {
         if (requestedSection != null) {
+            routing = false
             section = requestedSection
             onSectionShown()
         }
@@ -923,6 +907,9 @@ fun SimpleApp(
     // One snackbar for every section: the add flow reports from wherever it was started.
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+    LaunchedEffect(modes) {
+        modes.messages.collect { snackbar.showSnackbar(context.getString(it)) }
+    }
     // The subscription messages (simple-ui "Сообщения подписки"): a page of the provider is checked again on return.
     val noticeActions = remember(notices, context) {
         NoticeActions(
@@ -1064,7 +1051,7 @@ fun SimpleApp(
                         requestStart = requestStart,
                         openServers = { section = SimpleSection.SERVERS },
                         add = addActions,
-                        openMode = { section = SimpleSection.SETTINGS },
+                        openMode = { routing = true },
                         openRepair = openRepair,
                     ),
                     snackbar,
@@ -1093,8 +1080,8 @@ fun SimpleApp(
                 section == SimpleSection.SERVERS -> serversSection(true, true)
                 else -> SettingsSection(
                     modes,
+                    { routing = true },
                     settings,
-                    openAppList,
                     onOpenClassic,
                     openClassicScreen,
                     openRepair,
@@ -1103,6 +1090,8 @@ fun SimpleApp(
             }
         }
     }
+
+    if (routing) RoutingScreen(modes, snackbar) { routing = false }
 
     // The add flow over any section.
     val addState by add.state.collectAsStateWithLifecycle()
@@ -1349,8 +1338,8 @@ private fun HomeAndServers(
 @Composable
 private fun SettingsSection(
     modes: ModesViewModel,
+    openRouting: () -> Unit,
     settings: SettingsViewModel,
-    openAppList: (AppList) -> Unit,
     onOpenClassic: () -> Unit,
     openClassicScreen: (ClassicScreen) -> Unit,
     openRepair: () -> Unit,
@@ -1360,9 +1349,6 @@ private fun SettingsSection(
     val settingsState by settings.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    LaunchedEffect(modes) {
-        modes.messages.collect { snackbar.showSnackbar(context.getString(it)) }
-    }
     // «Телеметрия» (add-proactive-telemetry C6): a screen over the section, kept across recreation; its row shows in the
     // advanced mode while an own subscription or a farewell is there.
     var telemetryOpen by rememberSaveable { mutableStateOf(false) }
@@ -1390,8 +1376,7 @@ private fun SettingsSection(
             settings = settingsState,
             telemetry = telemetry,
             actions = SettingsActions(
-                selectMode = { modes.select(it, openAppList) },
-                editApps = { modes.edit(it, openAppList) },
+                openRouting = openRouting,
                 dismissFallback = modes::dismissFallback,
                 setAutostart = settings::setAutostart,
                 setAutoUpdate = settings::setAutoUpdate,

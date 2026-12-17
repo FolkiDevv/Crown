@@ -47,7 +47,6 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_server_auto_choosing">Auto: choosing the best server</string>
     <!-- %1$d: delay in milliseconds -->
     <string name="simple_latency_ms">%1$d ms</string>
-    <string name="simple_card_mode">Traffic mode</string>
     <string name="simple_mode_smart">Smart</string>
 
     <!-- Home: problem banner -->
@@ -82,16 +81,15 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_settings_apps_bypass_none">All apps go through the VPN</string>
     <string name="simple_mode_fallback_notice">No apps were left in «Selected apps only», so the traffic mode switched to Auto.</string>
     <string name="simple_mode_fallback_auto">Switched to Auto: no apps are selected</string>
-    <string name="simple_mode_apps_none_chosen">Choose at least one app to turn this mode on.</string>
     <string name="simple_mode_apply_failed">Could not apply the traffic mode.</string>
-    <string name="simple_settings_mode_custom">Custom routing from the classic interface is in effect. Choose a mode to switch back.</string>
+    <string name="simple_settings_mode_custom">Choose a traffic mode to replace the current rules.</string>
 
     <!-- Traffic modes: the mode card on the home screen -->
     <string name="simple_mode_card_auto_smart">Auto · smart mode</string>
     <string name="simple_mode_card_auto_whitelist">Auto · whitelists</string>
     <string name="simple_mode_card_whitelist_hint">Through the VPN, except the local network and apps without VPN</string>
     <string name="simple_mode_card_custom">Custom routing</string>
-    <string name="simple_mode_card_custom_hint">Set in the classic interface</string>
+    <string name="simple_mode_card_custom_hint">Choose a traffic mode</string>
 
     <!-- Names of the entities the traffic modes create; they also show in the classic interface -->
     <string name="simple_route_whitelist_name">Whitelists (simple interface)</string>
@@ -686,4 +684,14 @@ The choice is not remembered: the next launch opens the new interface.</string>
     </plurals>
     <string name="simple_remote_split_no_apps">App list not changed: no installed app left for «Selected apps only»</string>
     <string name="simple_remote_no_apps">«Selected apps only» was not turned on: no app is chosen</string>
+    <string name="simple_routing">Routing</string>
+    <string name="simple_presets">Service presets</string>
+    <string name="simple_route_default">By mode</string>
+    <string name="simple_route_direct">Direct</string>
+    <string name="simple_route_vpn">Via VPN</string>
+    <string name="simple_presets_hint">Choose how to route service domains. Apps excluded from VPN always connect directly.</string>
+    <string name="simple_presets_paused">Presets are paused. They apply in Smart mode, including when Auto selects it.</string>
+    <string name="simple_adblock">Ad blocking</string>
+    <string name="simple_adblock_summary">Block requests to advertising domains.</string>
+    <string name="simple_routing_reload">Changing routing may reconnect the VPN.</string>
 </resources>

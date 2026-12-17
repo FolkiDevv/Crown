@@ -258,6 +258,7 @@ class ConfigGenerator @JvmOverloads constructor(
 
         collectRuleSets(state, route)
         if (state.failed) return
+        if (!state.forTest) routing.serviceRules.keys.forEach { it.register(pre.ruleSets, routing.catalog, settings.rulesetMirror) }
 
         if (settings.enableDnsRouting) {
             val directSites = route.directSites()
@@ -1267,6 +1268,17 @@ class ConfigGenerator @JvmOverloads constructor(
 
         // Below the fakeip rule, which keeps answering A / AAAA for these sites as on the desktop (R6 §3.5).
         val pre = state.prerequisites
+        // Keep DNS and traffic on the same path, behind the whitelist overlay and FakeIP.
+        if (overlay != null && !settings.deferRuleSets) {
+            for ((service, outbound) in routing.serviceRules) {
+                val direct = outbound == Tags.DIRECT
+                appendDnsRoute(
+                    rules, service.match(),
+                    if (direct) Tags.DNS_DIRECT else Tags.DNS_REMOTE,
+                    if (direct) buildContext.directDnsDisableIpv6 else settings.remoteDnsDisableIpv6, race,
+                )
+            }
+        }
         // Ahead of the site lists, so on its network a rule's DNS server wins the way its route does.
         for ((server, conditions, selectors) in pre.conditionalDns) {
             if (state.forTest && server == Tags.DNS_REMOTE) continue
@@ -1402,8 +1414,11 @@ class ConfigGenerator @JvmOverloads constructor(
      */
     private fun appendDnsRoute(rules: JsonArray, conditions: JsonObject, server: String, disableIPv6: Boolean, race: DnsRace) {
         if (disableIPv6) {
-            val guard = conditions.copy()
-            guard["query_type"] = JsonArray.of("AAAA")
+            val aaaa = jsonObjectOf("query_type" to JsonArray.of("AAAA"))
+            val guard = if (conditions.string("type") == "logical") {
+                // A logical DNS rule only accepts query_type on a child.
+                jsonObjectOf("type" to "logical", "mode" to "and", "rules" to JsonArray.of(conditions.copy(), aaaa))
+            } else conditions.copy().merge(aaaa)
             guard["action"] = "predefined"
             rules.add(guard)
         }
@@ -1484,28 +1499,22 @@ class ConfigGenerator @JvmOverloads constructor(
                 origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, overlay.name))
             }
         }
+        fun appendServices() {
+            if (state.forTest) return
+            for ((service, outbound) in routing.serviceRules) {
+                // An uncached exclusion starts empty on a deferred start. Inverting it
+                // would send every overlapping service down the broader route.
+                if (settings.deferRuleSets && service.exclude.isNotEmpty()) continue
+                rules.add(service.route(outbound))
+                origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, service.title))
+            }
+        }
         // The build copy lacks the disabled rules; an origin names a rule by its place in the stored profile.
         val storedIndexes = routing.profile?.rules?.withIndex()?.filter { !it.value.disabled }?.map { it.index }.orEmpty()
-        var insertedSmartGuard = false
+        // Preserve leading profile actions (including ad blocking) before choosing an outbound.
+        val firstRoute = profileRules.indexOfFirst { (it as? JsonObject)?.string("action") == "route" }
         for ((i, rule) in profileRules.withIndex()) {
-            // Crown: keep YouTube/Google geosite rule-sets on `proxy` ahead of `geoip-ru => direct` in the managed
-            // smart profile so Russian GGC IPs never leak direct into ISP DPI and bypass crown-auto-selector.
-            if (overlay != null && !insertedSmartGuard && rule is JsonObject &&
-                io.nekohasekai.sagernet.simple.modes.SmartProxyGuard.isDirectGeoIpRuRule(rule)
-            ) {
-                val guardSets = io.nekohasekai.sagernet.simple.modes.SmartProxyGuard.resolveRuleSets(routing.catalog)
-                if (guardSets.isNotEmpty()) {
-                    for (tag in guardSets) {
-                        if (!state.prerequisites.ruleSets.containsKey(tag)) {
-                            val url = routing.catalog.urlOf(tag) ?: continue
-                            state.prerequisites.ruleSets[tag] = RuleSets.mirrorLink(url, settings.rulesetMirror)
-                        }
-                    }
-                    rules.add(io.nekohasekai.sagernet.simple.modes.SmartProxyGuard.proxyRule(guardSets))
-                    origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, io.nekohasekai.sagernet.simple.modes.SmartProxyGuard.RULE_NAME))
-                }
-                insertedSmartGuard = true
-            }
+            if (i == firstRoute) appendServices()
             rules.add(rule)
             val source = sourceIndexes[i]
             origins.add(
@@ -1513,6 +1522,7 @@ class ConfigGenerator @JvmOverloads constructor(
                 else RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, storedIndexes.getOrElse(source) { source }, route.rules[source].name)
             )
         }
+        if (firstRoute < 0) appendServices()
         val defaultOutbound = route.default_outbound_id
         // A block default is a direct final that nothing reaches (:2064-2068, :2126-2128).
         if (defaultOutbound == OutboundIds.BLOCK) append(jsonObjectOf("action" to "reject"), RouteRuleOriginKind.BLOCK_FINAL)

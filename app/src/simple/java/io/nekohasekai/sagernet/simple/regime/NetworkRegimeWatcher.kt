@@ -1037,7 +1037,7 @@ object NetworkRegimeWatcher {
                     if (DataStore.serviceState == BaseService.State.Connected && TrafficModeApplier.serviceStarts() == starts) break
                 }
                 val target = RunningCore.target()
-                val mismatch = RunningCore.mismatch(DataStore.currentProfile, DataStore.runningRouteId, target.selected, target.route)
+                val mismatch = RunningCore.mismatch(target)
                 if (mismatch == null) {
                     owner.verifyGuard.settled()
                     return@launch

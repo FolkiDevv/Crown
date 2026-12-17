@@ -68,9 +68,9 @@ object CoreConfigs {
         deferRuleSets: Boolean = false,
         ports: PortLease? = null,
         route: RouteProfile = RouteManager.routeFor(profile.groupId),
+        routing: RoutingInput = SettingsMapper.routingInput(route),
     ): GeneratedConfig {
         val (landing, front, groupName) = groupProxies(profile.groupId)
-        val routing = SettingsMapper.routingInput(route)
         val dns = routing.profile?.activeDns()
         val settings = SettingsMapper.generatorSettings(dns).copy(deferRuleSets = deferRuleSets)
         val generated = EndpointSources.scope {

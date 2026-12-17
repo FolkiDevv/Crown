@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.bg.proto
 
+import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.CoreRuntime
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
@@ -86,12 +87,12 @@ object DeferredRuleSets {
         }
 
     /** Logs the deferred start of [box], which runs [coreConfig], and retries its downloads while it runs. */
-    fun afterStart(box: Instance, coreConfig: String) {
+    fun afterStart(box: Instance, coreConfig: String, restoreServices: Boolean) {
         downloading = true
-        retry(box, coreConfig)
+        retry(box, coreConfig, restoreServices)
     }
 
-    private fun retry(box: Instance, coreConfig: String) = runOnIoDispatcher {
+    private fun retry(box: Instance, coreConfig: String, restoreServices: Boolean) = runOnIoDispatcher {
         val tags = remoteTags(coreConfig)
         if (tags.isEmpty()) {
             if (CoreRuntime.running?.instance === box) downloading = false
@@ -112,7 +113,10 @@ object DeferredRuleSets {
             }
             val failures = result.error.orEmpty()
             if (failures.isEmpty()) {
-                if (CoreRuntime.running?.instance === box) downloading = false
+                if (CoreRuntime.running?.instance !== box) return@runOnIoDispatcher
+                downloading = false
+                // Deferred configs omit service DNS and routes with inverted exclusions.
+                if (restoreServices) SagerNet.reloadService()
                 Logs.i("rule-sets: all ${result.updated} downloaded through the proxy and cached for later starts")
                 return@runOnIoDispatcher
             }

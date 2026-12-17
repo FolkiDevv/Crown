@@ -145,6 +145,14 @@ object TrafficModeApplier {
         lock.withLock { rebuildLocked() }
     }
 
+    suspend fun routingOptionsChanged(): Unit = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val state = serviceState()
+            if (state == BaseService.State.Connected && RunningCore.mismatch() == null) return@withLock
+            reloadWhenConnected("simple modes: routing options changed", verifiable = true, state = state)
+        }
+    }
+
     /**
      * A server or subscription was edited in a classic editor that asks for a restart: the running service, whatever it
      * runs, is rebuilt with the stored settings (the classic interface offers the same reload). Nothing while it is off.
@@ -283,8 +291,7 @@ object TrafficModeApplier {
      * connected core runs; a change it cannot see (the per-app scope, a profile rewritten under the same id) is marked
      * pending and reloaded once.
      */
-    private fun reloadWhenConnected(message: String, verifiable: Boolean = false) {
-        val state = serviceState()
+    private fun reloadWhenConnected(message: String, verifiable: Boolean = false, state: BaseService.State = serviceState()) {
         if (!isRunning(state)) return
         val quiet = state == BaseService.State.Connected && settleJob?.isActive != true &&
             SystemClock.elapsedRealtime() - lastReloadAt >= RESTART_WAIT_MS
@@ -513,13 +520,34 @@ object TrafficModeApplier {
     fun hasEmptyIncludeList(): Boolean =
         DataStore.proxyApps && !DataStore.bypass && TrafficModePlan.parseList(DataStore.individual).isEmpty()
 
-    private suspend fun applyLocked(context: Context, stagedScopeMayRun: Boolean = false): Result {
+    suspend fun saveApps(context: Context, edit: AppEdit): Result = withContext(Dispatchers.IO) {
+        val result = lock.withLock { applyLocked(context, edit = edit) }
+        if (edit.list == AppList.SELECTED) WhitelistZoneState.afterChoice(context)
+        result
+    }
+
+    private suspend fun applyLocked(context: Context, stagedScopeMayRun: Boolean = false, edit: AppEdit? = null): Result {
         val ensured = TrafficModes.ensureManaged(context)
         val managed = ensured.ids
         // Everything the plan is made of (the mode, the network check's result, the route and server in effect) is
         // read in the same write transaction that stores the plan: `:bg` stores a network result (applyRegime) in a
         // transaction of its own, so it lands either wholly before this one — and the plan follows it — or after it.
         val plan = SagerDatabase.instance.runInTransaction(Callable {
+            if (edit != null) {
+                val selectedList = edit.list == AppList.SELECTED
+                val old = if (selectedList) TrafficModes.selectedApps() else TrafficModes.bypassApps()
+                check(old == edit.original && TrafficModes.modeRevision() == edit.revision)
+                val apps = TrafficModePlan.clean(edit.packages) - context.packageName
+                if (selectedList) {
+                    require(apps.isNotEmpty())
+                    TrafficModes.setSelectedApps(apps)
+                    TrafficModes.setMode(TrafficMode.APPS)
+                    TrafficModes.setFallbackNotice(false)
+                    TrafficModes.bumpModeRevision()
+                } else {
+                    TrafficModes.setBypassApps(apps)
+                }
+            }
             var mode = TrafficModes.mode()
             val selected = TrafficModes.selectedApps()
             val applicable = TrafficModePlan.applicable(mode, selected)
