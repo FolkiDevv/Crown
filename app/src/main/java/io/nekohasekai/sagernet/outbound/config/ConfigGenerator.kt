@@ -1484,6 +1484,17 @@ class ConfigGenerator @JvmOverloads constructor(
                 origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, overlay.name))
             }
         }
+        // The overlay's catch-all wins on restricted networks. Only the managed smart
+        // profile carries this overlay. Classic profiles and test configs stay untouched.
+        if (overlay != null) {
+            for ((service, direction) in routing.services) {
+                val outbound = direction.outbound ?: continue
+                val url = routing.catalog.urlOf(service.tag) ?: continue
+                state.prerequisites.ruleSets.putIfAbsent(service.tag, RuleSets.mirrorLink(url, settings.rulesetMirror))
+                rules.add(jsonObjectOf("action" to "route", "rule_set" to service.tag, "outbound" to outbound))
+                origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, service.title))
+            }
+        }
         // The build copy lacks the disabled rules; an origin names a rule by its place in the stored profile.
         val storedIndexes = routing.profile?.rules?.withIndex()?.filter { !it.value.disabled }?.map { it.index }.orEmpty()
         var insertedSmartGuard = false

@@ -9,7 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.ListItemDefaults
+import io.nekohasekai.sagernet.simple.home.modeHeadline
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -42,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -53,8 +53,6 @@ import io.nekohasekai.sagernet.simple.focusRing
 import io.nekohasekai.sagernet.simple.focusWhenShown
 import io.nekohasekai.sagernet.simple.rememberFocusWhenShown
 import io.nekohasekai.sagernet.simple.unavailable
-import io.nekohasekai.sagernet.simple.modes.AppList
-import io.nekohasekai.sagernet.simple.modes.ModeCard
 import io.nekohasekai.sagernet.simple.modes.ModesUiState
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
 import io.nekohasekai.sagernet.simple.telemetry.SenderStatus
@@ -62,8 +60,7 @@ import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 
 /** What the settings section opens and changes. */
 class SettingsActions(
-    val selectMode: (TrafficMode) -> Unit,
-    val editApps: (AppList) -> Unit,
+    val openRouting: () -> Unit,
     val dismissFallback: () -> Unit,
     val setAutostart: (Boolean) -> Unit,
     val setAutoUpdate: (Boolean) -> Unit,
@@ -113,7 +110,10 @@ fun SettingsScreen(
     val repairFocus = rememberFocusWhenShown(bringIntoComposition = { list.scrollToItem(0) })
     LazyColumn(modifier.fillMaxSize(), state = list) {
         item { RepairEntry(actions.openRepair, Modifier.focusRequester(repairFocus)) }
-        modeItems(state, actions)
+        if (state.fallback) item { FallbackNotice(actions.dismissFallback) }
+        item {
+            NavigationItem(stringResource(R.string.simple_routing), modeHeadline(state.card), onClick = actions.openRouting)
+        }
 
         item { SectionDivider() }
         item { Header(R.string.simple_settings_connection) }
@@ -246,54 +246,6 @@ private fun RepairEntry(onClick: () -> Unit, modifier: Modifier) {
     }
 }
 
-/** The traffic mode, its app list and «Приложения без VPN» (batch 3). */
-private fun LazyListScope.modeItems(state: ModesUiState, actions: SettingsActions) {
-    item { Header(R.string.simple_settings_mode) }
-    if (state.fallback) {
-        item { FallbackNotice(actions.dismissFallback) }
-    }
-    val custom = state.card == ModeCard.CUSTOM
-    if (custom) {
-        // A routing profile picked in the classic interface is in effect, so no mode shows as chosen.
-        item {
-            Text(
-                stringResource(R.string.simple_settings_mode_custom),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-            )
-        }
-    }
-    item {
-        Column(Modifier.selectableGroup()) {
-            TrafficMode.entries.forEach { mode ->
-                ModeOption(mode, selected = !custom && state.mode == mode, enabled = !state.busy) { actions.selectMode(mode) }
-            }
-        }
-    }
-    if (state.mode == TrafficMode.APPS) {
-        item {
-            NavigationItem(
-                title = stringResource(R.string.simple_settings_apps_selected),
-                summary = pluralStringResource(R.plurals.simple_apps_count, state.selectedApps, state.selectedApps),
-                enabled = !state.busy,
-            ) { actions.editApps(AppList.SELECTED) }
-        }
-    }
-    item { SectionDivider() }
-    item {
-        NavigationItem(
-            title = stringResource(R.string.simple_settings_apps_bypass),
-            summary = if (state.bypassApps == 0) {
-                stringResource(R.string.simple_settings_apps_bypass_none)
-            } else {
-                pluralStringResource(R.plurals.simple_apps_count, state.bypassApps, state.bypassApps)
-            },
-            enabled = !state.busy,
-        ) { actions.editApps(AppList.BYPASS) }
-    }
-}
-
 /**
  * «Обновления», only where the in-app updater exists: «Проверить обновления» ([check]) always, and in the advanced
  * mode the switches of the classic Settings › General › Updates on the same keys — the daily check and pre-releases
@@ -351,7 +303,7 @@ private fun Header(@StringRes text: Int) {
 }
 
 @Composable
-private fun ModeOption(mode: TrafficMode, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun ModeOption(mode: TrafficMode, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val (title, summary) = when (mode) {
         TrafficMode.AUTO -> R.string.simple_mode_auto to R.string.simple_mode_auto_summary
         TrafficMode.SMART -> R.string.simple_mode_smart to R.string.simple_mode_smart_summary
@@ -359,6 +311,9 @@ private fun ModeOption(mode: TrafficMode, selected: Boolean, enabled: Boolean, o
         TrafficMode.APPS -> R.string.simple_mode_apps to R.string.simple_mode_apps_summary
     }
     ListItem(
+        colors = ListItemDefaults.colors(
+            containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        ),
         headlineContent = { Text(stringResource(title)) },
         supportingContent = { Text(stringResource(summary)) },
         leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
@@ -370,7 +325,7 @@ private fun ModeOption(mode: TrafficMode, selected: Boolean, enabled: Boolean, o
 }
 
 @Composable
-private fun NavigationItem(
+internal fun NavigationItem(
     title: String,
     summary: String,
     enabled: Boolean = true,

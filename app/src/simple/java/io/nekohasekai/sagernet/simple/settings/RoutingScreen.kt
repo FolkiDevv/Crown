@@ -1,0 +1,195 @@
+package io.nekohasekai.sagernet.simple.settings
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.simple.home.modeHeadline
+import io.nekohasekai.sagernet.simple.modes.*
+import io.nekohasekai.sagernet.utils.PackageCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private enum class Page(val title: Int) {
+    ROUTING(R.string.simple_routing),
+    SERVICES(R.string.simple_presets),
+    SELECTED(R.string.simple_settings_apps_selected),
+    BYPASS(R.string.simple_settings_apps_bypass),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RoutingScreen(modes: ModesViewModel, close: () -> Unit) {
+    // Keep the originating pane composed (including scroll and focus), but outside the dialog's focus tree.
+    var page by rememberSaveable { mutableStateOf(Page.ROUTING) }
+    val back = { if (page == Page.ROUTING) close() else page = Page.ROUTING }
+    val state by modes.state.collectAsState()
+    val list = rememberLazyListState()
+    val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    LaunchedEffect(modes) {
+        modes.messages.collect { snackbar.showSnackbar(context.getString(it)) }
+    }
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize().imePadding(),
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(page.title)) },
+                    navigationIcon = {
+                        IconButton(onClick = back) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigation_back))
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
+                when (page) {
+                    Page.ROUTING -> LazyColumn(
+                        state = list,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        item { Label(stringResource(R.string.simple_settings_mode)) }
+                        if (state.card == ModeCard.CUSTOM) item { Text(stringResource(R.string.simple_settings_mode_custom)) }
+                        item {
+                            Column(Modifier.clip(MaterialTheme.shapes.extraLarge).selectableGroup()) {
+                                TrafficMode.entries.forEach { mode ->
+                                    ModeOption(mode, state.card != ModeCard.CUSTOM && state.mode == mode, !state.busy && state.card != null) {
+                                        if (mode == TrafficMode.APPS && state.selected.isEmpty()) page = Page.SELECTED
+                                        else modes.select(mode)
+                                    }
+                                }
+                            }
+                        }
+                        if (state.mode == TrafficMode.AUTO && state.card != ModeCard.CUSTOM) {
+                            item { Text(modeHeadline(state.card), style = MaterialTheme.typography.bodyMedium) }
+                        }
+                        item {
+                            val selected = state.mode == TrafficMode.APPS
+                            val count = if (selected) state.selected.size else state.bypass.size
+                            NavigationItem(
+                                stringResource(if (selected) R.string.simple_settings_apps_selected else R.string.simple_settings_apps_bypass),
+                                pluralStringResource(R.plurals.simple_apps_count, count, count),
+                                enabled = !state.busy && state.card != null && state.card != ModeCard.CUSTOM,
+                            ) { page = if (selected) Page.SELECTED else Page.BYPASS }
+                        }
+                        item {
+                            NavigationItem(stringResource(R.string.simple_presets), presetHint(state)) { page = Page.SERVICES }
+                        }
+                        item { Text(stringResource(R.string.simple_routing_reload), style = MaterialTheme.typography.bodySmall) }
+                    }
+                    Page.SERVICES -> LazyColumn(contentPadding = PaddingValues(16.dp)) {
+                        item { Text(presetHint(state)) }
+                        items(ServicePreset.entries) { service ->
+                            Label(service.title)
+                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                Direction.entries.forEachIndexed { index, direction ->
+                                    SegmentedButton(
+                                        selected = state.services[service] == direction,
+                                        onClick = { modes.setService(service, direction) },
+                                        enabled = !state.busy && state.card != null,
+                                        shape = SegmentedButtonDefaults.itemShape(index, Direction.entries.size),
+                                        icon = {},
+                                    ) {
+                                        Text(stringResource(when (direction) {
+                                            Direction.DEFAULT -> R.string.simple_route_default
+                                            Direction.DIRECT -> R.string.simple_route_direct
+                                            Direction.VPN -> R.string.simple_route_vpn
+                                        }))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Page.SELECTED, Page.BYPASS -> AppPicker(state, page == Page.SELECTED, back) {
+                        modes.saveApps(it)
+                        back()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+}
+
+@Composable
+private fun presetHint(state: ModesUiState) = stringResource(
+    if (state.card?.whitelists == true || state.card == ModeCard.CUSTOM || state.mode == TrafficMode.APPS)
+        R.string.simple_presets_paused else R.string.simple_presets_hint,
+)
+
+private data class AppRow(val label: String, val packages: List<String>, val installed: Boolean)
+
+@Composable
+private fun AppPicker(state: ModesUiState, selected: Boolean, cancel: () -> Unit, save: (AppEdit) -> Unit) {
+    val context = LocalContext.current
+    val original = rememberSaveable { ArrayList(if (selected) state.selected else state.bypass) }
+    val revision = rememberSaveable { state.revision }
+    var draft by rememberSaveable { mutableStateOf(original) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val rows by produceState<List<AppRow>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            val installed = PackageCache.reload().installedPackages - context.packageName
+            val visible = installed.values.mapNotNull { it.applicationInfo }.groupBy { it.uid }.values.map { group ->
+                val info = group.first()
+                AppRow(info.loadLabel(context.packageManager).toString(), group.map { it.packageName }, true)
+            }
+            val missing = original.filterNot { installed.containsKey(it) || it == context.packageName }
+            (visible + missing.map { AppRow(it, listOf(it), false) })
+                .sortedWith(compareByDescending<AppRow> { it.packages.any(original::contains) }.thenBy { it.label.lowercase() })
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(stringResource(R.string.search_apps)) })
+        if (rows == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        LazyColumn(Modifier.weight(1f)) {
+            items(rows.orEmpty().filter { row ->
+                row.label.contains(query, true) || row.packages.any { it.contains(query, true) }
+            }, key = { it.packages.first() }) { row ->
+                val checked = row.packages.any(draft::contains)
+                ListItem(
+                    headlineContent = { Text(row.label, maxLines = 2) },
+                    supportingContent = { Text(row.packages.joinToString()) },
+                    trailingContent = { Checkbox(checked, null) },
+                    modifier = Modifier.toggleable(checked, role = Role.Checkbox) {
+                        draft = ArrayList(if (it) draft + row.packages else draft - row.packages.toSet())
+                    },
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = cancel) { Text(stringResource(R.string.simple_cancel)) }
+            Button(
+                enabled = !state.busy && rows != null && (!selected || rows.orEmpty().any { it.installed && it.packages.any(draft::contains) }),
+                onClick = {
+                    save(AppEdit(if (selected) AppList.SELECTED else AppList.BYPASS, original, draft, revision))
+                },
+            ) { Text(stringResource(R.string.apply) + " · " + draft.size) }
+        }
+    }
+}

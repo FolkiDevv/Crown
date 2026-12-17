@@ -686,4 +686,12 @@ The choice is not remembered: the next launch opens the new interface.</string>
     </plurals>
     <string name="simple_remote_split_no_apps">App list not changed: no installed app left for «Selected apps only»</string>
     <string name="simple_remote_no_apps">«Selected apps only» was not turned on: no app is chosen</string>
+    <string name="simple_routing">Routing</string>
+    <string name="simple_presets">Service presets</string>
+    <string name="simple_route_default">By mode</string>
+    <string name="simple_route_direct">Direct</string>
+    <string name="simple_route_vpn">Via VPN</string>
+    <string name="simple_presets_hint">Route game and launcher domains. Apps excluded from VPN always connect directly.</string>
+    <string name="simple_presets_paused">Presets are paused. They apply in Smart mode, including when Auto selects it.</string>
+    <string name="simple_routing_reload">Changing routing may reconnect the VPN.</string>
 </resources>

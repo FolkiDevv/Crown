@@ -422,8 +422,7 @@ private fun ServerCardView(state: HomeUiState, whitelists: Boolean, onClick: () 
 }
 
 @Composable
-private fun ModeCardView(card: ModeCard?, onClick: () -> Unit, modifier: Modifier) {
-    val headline = when (card) {
+internal fun modeHeadline(card: ModeCard?): String = when (card) {
         null -> ""
         ModeCard.AUTO_SMART -> stringResource(R.string.simple_mode_card_auto_smart)
         ModeCard.AUTO_WHITELIST -> stringResource(R.string.simple_mode_card_auto_whitelist)
@@ -432,13 +431,18 @@ private fun ModeCardView(card: ModeCard?, onClick: () -> Unit, modifier: Modifie
         ModeCard.APPS -> stringResource(R.string.simple_mode_apps)
         ModeCard.CUSTOM -> stringResource(R.string.simple_mode_card_custom)
     }
+
+@Composable
+private fun ModeCardView(card: ModeCard?, onClick: () -> Unit, modifier: Modifier) {
+    val headline = modeHeadline(card)
+
     val supporting = when (card) {
         ModeCard.AUTO_WHITELIST, ModeCard.WHITELIST -> stringResource(R.string.simple_mode_card_whitelist_hint)
         ModeCard.CUSTOM -> stringResource(R.string.simple_mode_card_custom_hint)
         else -> null
     }
     HomeCard(
-        overline = stringResource(R.string.simple_card_mode),
+        overline = stringResource(R.string.simple_routing),
         headline = headline,
         supporting = supporting,
         trailing = null,

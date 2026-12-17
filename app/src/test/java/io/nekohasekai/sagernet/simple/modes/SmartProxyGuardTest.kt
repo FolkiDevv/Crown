@@ -38,6 +38,7 @@ class SmartProxyGuardTest {
 
     private fun buildBypassRussia(
         withOverlay: Boolean,
+        services: Map<ServicePreset, Direction> = emptyMap(),
         ruleSetCatalog: RuleSetCatalog = catalog,
         settings: GeneratorSettings = GeneratorSettings(dnsQueryTimeout = "5s", rulesetMirror = RuleSets.MIRROR_CLOUDFLARE),
         extraRules: List<RouteRule> = emptyList(),
@@ -81,6 +82,7 @@ class SmartProxyGuardTest {
             routing = RoutingInput(
                 route,
                 ruleSetCatalog,
+                services = services,
                 overlay = if (withOverlay) AutoRegime.overlay("Белые списки") else null,
             ),
         ).build(1L)
@@ -96,6 +98,24 @@ class SmartProxyGuardTest {
     private fun routeRuleSets(config: GeneratedConfig): List<JSONObject> {
         val array: JSONArray = JSONObject(config.coreConfig).getJSONObject("route").getJSONArray("rule_set")
         return (0 until array.length()).map { array.getJSONObject(it) }
+    }
+
+    @Test
+    fun presetsFollowWhitelistOverlayAndLeaveClassicAlone() {
+        val services = mapOf(ServicePreset.STEAM to Direction.DIRECT, ServicePreset.XBOX to Direction.VPN,
+            ServicePreset.EPIC to Direction.DEFAULT)
+        val catalog = RuleSetCatalog(services.keys.map { it.tag to "https://example.org/" + it.tag + ".srs" })
+        fun config(smart: Boolean) = buildBypassRussia(smart, services, catalog)
+        val generated = config(true)
+        val rules = routeRules(generated)
+        val steam = rules.indexOfFirst { it.optString("rule_set") == "geosite-steam" }
+        assertTrue(steam > rules.indexOfLast { it.has("clash_mode") })
+        assertEquals("direct", rules[steam].getString("outbound"))
+        assertEquals("proxy", rules[steam + 1].getString("outbound"))
+        assertEquals("Steam", generated.routeRuleOrigins[steam].name)
+        assertFalse(rules.any { it.optString("rule_set") == "geosite-epicgames" })
+        assertTrue(routeRuleSets(generated).any { it.getString("tag") == "geosite-steam" })
+        assertFalse(routeRules(config(false)).any { it.optString("rule_set") == "geosite-steam" })
     }
 
     @Test

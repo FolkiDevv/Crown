@@ -513,13 +513,32 @@ object TrafficModeApplier {
     fun hasEmptyIncludeList(): Boolean =
         DataStore.proxyApps && !DataStore.bypass && TrafficModePlan.parseList(DataStore.individual).isEmpty()
 
-    private suspend fun applyLocked(context: Context, stagedScopeMayRun: Boolean = false): Result {
+    suspend fun saveApps(context: Context, edit: AppEdit): Result = withContext(Dispatchers.IO) {
+        lock.withLock { applyLocked(context, edit = edit) }
+    }
+
+    private suspend fun applyLocked(context: Context, stagedScopeMayRun: Boolean = false, edit: AppEdit? = null): Result {
         val ensured = TrafficModes.ensureManaged(context)
         val managed = ensured.ids
         // Everything the plan is made of (the mode, the network check's result, the route and server in effect) is
         // read in the same write transaction that stores the plan: `:bg` stores a network result (applyRegime) in a
         // transaction of its own, so it lands either wholly before this one — and the plan follows it — or after it.
         val plan = SagerDatabase.instance.runInTransaction(Callable {
+            if (edit != null) {
+                val selectedList = edit.list == AppList.SELECTED
+                val old = if (selectedList) TrafficModes.selectedApps() else TrafficModes.bypassApps()
+                check(old == edit.original && TrafficModes.modeRevision() == edit.revision)
+                val apps = TrafficModePlan.clean(edit.packages) - context.packageName
+                if (selectedList) {
+                    require(apps.isNotEmpty())
+                    TrafficModes.setSelectedApps(apps)
+                    TrafficModes.setMode(TrafficMode.APPS)
+                    TrafficModes.setFallbackNotice(false)
+                    TrafficModes.bumpModeRevision()
+                } else {
+                    TrafficModes.setBypassApps(apps)
+                }
+            }
             var mode = TrafficModes.mode()
             val selected = TrafficModes.selectedApps()
             val applicable = TrafficModePlan.applicable(mode, selected)
