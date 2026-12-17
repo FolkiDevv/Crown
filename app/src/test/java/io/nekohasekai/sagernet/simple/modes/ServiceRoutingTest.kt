@@ -159,6 +159,18 @@ class ServiceRoutingTest {
     }
 
     @Test
+    fun ipv6GuardCombinesAaaaWithTheWholeLogicalMatch() {
+        val config = buildBypassRussia(true, settings = GeneratorSettings(remoteDnsDisableIpv6 = true))
+        val rules = JSONObject(config.coreConfig).getJSONObject("dns").getJSONArray("rules")
+        val guard = (0 until rules.length()).map { rules.getJSONObject(it) }
+            .first { it.optString("type") == "logical" && it.optString("action") == "predefined" }
+        assertFalse(guard.has("query_type"))
+        val parts = guard.getJSONArray("rules")
+        assertEquals("logical", parts.getJSONObject(0).getString("type"))
+        assertEquals("AAAA", parts.getJSONObject(1).getJSONArray("query_type").getString(0))
+    }
+
+    @Test
     fun choosingByModeRemovesBothLegacyOverrides() {
         val config = buildBypassRussia(true, defaults.mapValues { Direction.DEFAULT })
         assertFalse(routeRuleSets(config).any { it.getString("tag") in defaults.keys.map { service -> service.tag } })
@@ -173,9 +185,12 @@ class ServiceRoutingTest {
         }
         val config = buildBypassRussia(
             withOverlay = true,
+            services = defaults.mapValues { (service, direction) -> if (service.title == "Google") Direction.DIRECT else direction },
             settings = GeneratorSettings(dnsQueryTimeout = "5s", deferRuleSets = true),
             extraRules = listOf(existingYoutube),
         )
+        assertFalse(config.routeRuleOrigins.any { it.name == "Google" })
+        assertTrue(config.routeRuleOrigins.any { it.name == "YouTube" })
         val sets = routeRuleSets(config)
         assertEquals(1, sets.count { it.getString("tag") == "geosite-youtube" })
         assertEquals(1, sets.count { it.getString("tag") == "geosite-google" })

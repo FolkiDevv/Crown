@@ -1414,8 +1414,11 @@ class ConfigGenerator @JvmOverloads constructor(
      */
     private fun appendDnsRoute(rules: JsonArray, conditions: JsonObject, server: String, disableIPv6: Boolean, race: DnsRace) {
         if (disableIPv6) {
-            val guard = conditions.copy()
-            guard["query_type"] = JsonArray.of("AAAA")
+            val aaaa = jsonObjectOf("query_type" to JsonArray.of("AAAA"))
+            val guard = if (conditions.string("type") == "logical") {
+                // A logical DNS rule only accepts query_type on a child.
+                jsonObjectOf("type" to "logical", "mode" to "and", "rules" to JsonArray.of(conditions.copy(), aaaa))
+            } else conditions.copy().merge(aaaa)
             guard["action"] = "predefined"
             rules.add(guard)
         }
@@ -1498,6 +1501,9 @@ class ConfigGenerator @JvmOverloads constructor(
         }
         if (!state.forTest) {
             for ((service, outbound) in routing.serviceRules) {
+                // An uncached exclusion starts empty on a deferred start. Inverting it
+                // would send every overlapping service down the broader route.
+                if (settings.deferRuleSets && service.exclude.isNotEmpty()) continue
                 rules.add(service.route(outbound))
                 origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, service.title))
             }
