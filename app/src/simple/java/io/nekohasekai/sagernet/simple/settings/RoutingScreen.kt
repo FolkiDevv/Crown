@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.simple.settings
 
+import android.content.pm.PackageManager
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -39,6 +40,7 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.simple.home.modeHeadline
 import io.nekohasekai.sagernet.simple.modes.*
 import io.nekohasekai.sagernet.utils.PackageCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -177,6 +179,23 @@ private fun presetHint(state: ModesUiState) = stringResource(
         R.string.simple_presets_paused else R.string.simple_presets_hint,
 )
 
+// PackageManager decodes the original app resource before it can be scaled down.
+private val iconDispatcher = Dispatchers.IO.limitedParallelism(2)
+
+private fun PackageManager.pickerIcon(packageName: String, size: Int): ImageBitmap? = try {
+    getApplicationIcon(packageName).toBitmap(size, size).asImageBitmap()
+} catch (_: PackageManager.NameNotFoundException) {
+    null // Uninstalled after the list was loaded.
+} catch (e: CancellationException) {
+    throw e
+} catch (_: RuntimeException) {
+    null // Broken drawable.
+} catch (_: OutOfMemoryError) {
+    null // Oversized bitmap.
+} catch (_: StackOverflowError) {
+    null // Recursive drawable.
+}
+
 private data class AppRow(val label: String, val packages: List<String>, val installed: Boolean)
 
 @Composable
@@ -215,17 +234,11 @@ private fun AppPicker(state: ModesUiState, selected: Boolean, cancel: () -> Unit
                     leadingContent = {
                         val packageName = row.packages.first()
                         val icon by produceState(icons.get(packageName), packageName, iconSize) {
+                            value = icons.get(packageName)
                             if (value == null && row.installed) {
-                                value = withContext(Dispatchers.IO) {
-                                    try {
-                                        context.packageManager.getApplicationIcon(packageName)
-                                            .toBitmap(iconSize, iconSize).asImageBitmap()
-                                            .also { icons.put(packageName, it) }
-                                    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
-                                        null // Uninstalled after the list was loaded.
-                                    } catch (_: RuntimeException) {
-                                        null // An app may supply a broken drawable.
-                                    }
+                                value = withContext(iconDispatcher) {
+                                    context.packageManager.pickerIcon(packageName, iconSize)
+                                        ?.also { icons.put(packageName, it) }
                                 }
                             }
                         }
