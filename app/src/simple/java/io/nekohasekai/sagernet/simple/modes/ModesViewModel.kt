@@ -118,6 +118,7 @@ class ModesViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun saveApps(edit: AppEdit) {
+        if (busy) return
         viewModelScope.launch { applying { TrafficModeApplier.saveApps(getApplication(), edit) } }
     }
 

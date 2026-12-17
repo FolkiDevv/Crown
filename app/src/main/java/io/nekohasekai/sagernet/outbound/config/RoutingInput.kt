@@ -24,6 +24,11 @@ class RoutingInput @JvmOverloads constructor(
     @JvmField val overlay: ClashModeOverlay? = null,
     val services: Map<ServicePreset, Direction> = emptyMap(),
 ) {
+    // Never broaden a rule if the catalog lacks one of its exclusions.
+    val serviceRules = if (overlay == null) emptyMap() else services.mapNotNull { (service, direction) ->
+        direction.outbound?.takeIf { service.available(catalog) }?.let { service to it }
+    }.toMap()
+
     companion object {
         /** The built-in Default profile (RouteProfile::GetDefaultChain) and no rule-set names. */
         @JvmField

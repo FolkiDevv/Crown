@@ -1,9 +1,18 @@
 {
   "version": 1,
   "services": [
-    {"title": "Steam", "tag": "geosite-steam"},
-    {"title": "Epic Games", "tag": "geosite-epicgames"},
-    {"title": "Xbox", "tag": "geosite-xbox"},
-    {"title": "PlayStation", "tag": "geosite-playstation"}
+    {"title": "Google", "tag": "geosite-google", "default": "VPN", "exclude": ["geosite-youtube", "geosite-google-gemini"]},
+    {"title": "YouTube", "tag": "geosite-youtube", "default": "VPN"},
+    {"title": "Telegram", "tag": "geosite-telegram"},
+    {"title": "WhatsApp", "tag": "geosite-whatsapp"},
+    {"title": "Discord", "tag": "geosite-discord"},
+    {"title": "Instagram", "tag": "geosite-instagram"},
+    {"title": "TikTok", "tag": "geosite-tiktok"},
+    {"title": "Spotify", "tag": "geosite-spotify"},
+    {"title": "Twitter (X)", "tag": "geosite-twitter"},
+    {"title": "ChatGPT", "tag": "geosite-openai"},
+    {"title": "Claude", "tag": "geosite-anthropic"},
+    {"title": "Grok", "tag": "geosite-xai"},
+    {"title": "Gemini", "tag": "geosite-google-gemini"}
   ]
 }

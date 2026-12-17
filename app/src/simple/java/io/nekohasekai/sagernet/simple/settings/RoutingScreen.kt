@@ -205,7 +205,7 @@ private fun AppPicker(state: ModesUiState, selected: Boolean, cancel: () -> Unit
             TextButton(onClick = cancel, modifier = Modifier.focusRing(FocusShapes.Pill)) { Text(stringResource(R.string.simple_cancel)) }
             Button(
                 modifier = Modifier.focusRing(FocusShapes.Pill),
-                enabled = !state.busy && rows != null && (!selected || rows.orEmpty().any { it.installed && it.packages.any(draft::contains) }),
+                enabled = state.card != null && !state.busy && rows != null && (!selected || rows.orEmpty().any { it.installed && it.packages.any(draft::contains) }),
                 onClick = {
                     save(AppEdit(if (selected) AppList.SELECTED else AppList.BYPASS, original, draft, revision))
                 },
