@@ -12,6 +12,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import io.nekohasekai.sagernet.simple.FocusShapes
+import io.nekohasekai.sagernet.simple.focusRing
+import io.nekohasekai.sagernet.simple.focusWhenShown
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -36,17 +40,12 @@ private enum class Page(val title: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun RoutingScreen(modes: ModesViewModel, close: () -> Unit) {
+internal fun RoutingScreen(modes: ModesViewModel, snackbar: SnackbarHostState, close: () -> Unit) {
     // Keep the originating pane composed (including scroll and focus), but outside the dialog's focus tree.
     var page by rememberSaveable { mutableStateOf(Page.ROUTING) }
     val back = { if (page == Page.ROUTING) close() else page = Page.ROUTING }
     val state by modes.state.collectAsState()
     val list = rememberLazyListState()
-    val snackbar = remember { SnackbarHostState() }
-    val context = LocalContext.current
-    LaunchedEffect(modes) {
-        modes.messages.collect { snackbar.showSnackbar(context.getString(it)) }
-    }
     Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Scaffold(
             modifier = Modifier.fillMaxSize().imePadding(),
@@ -55,7 +54,7 @@ internal fun RoutingScreen(modes: ModesViewModel, close: () -> Unit) {
                 TopAppBar(
                     title = { Text(stringResource(page.title)) },
                     navigationIcon = {
-                        IconButton(onClick = back) {
+                        IconButton(onClick = back, modifier = Modifier.focusRing(FocusShapes.Pill, (-3).dp).focusWhenShown(page)) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigation_back))
                         }
                     },
@@ -89,7 +88,8 @@ internal fun RoutingScreen(modes: ModesViewModel, close: () -> Unit) {
                             val count = if (selected) state.selected.size else state.bypass.size
                             NavigationItem(
                                 stringResource(if (selected) R.string.simple_settings_apps_selected else R.string.simple_settings_apps_bypass),
-                                pluralStringResource(R.plurals.simple_apps_count, count, count),
+                                if (!selected && count == 0) stringResource(R.string.simple_settings_apps_bypass_none)
+                                else pluralStringResource(R.plurals.simple_apps_count, count, count),
                                 enabled = !state.busy && state.card != null && state.card != ModeCard.CUSTOM,
                             ) { page = if (selected) Page.SELECTED else Page.BYPASS }
                         }
@@ -104,11 +104,13 @@ internal fun RoutingScreen(modes: ModesViewModel, close: () -> Unit) {
                             Label(service.title)
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                                 Direction.entries.forEachIndexed { index, direction ->
+                                    val shape = SegmentedButtonDefaults.itemShape(index, Direction.entries.size)
                                     SegmentedButton(
                                         selected = state.services[service] == direction,
                                         onClick = { modes.setService(service, direction) },
                                         enabled = !state.busy && state.card != null,
-                                        shape = SegmentedButtonDefaults.itemShape(index, Direction.entries.size),
+                                        shape = shape,
+                                        modifier = Modifier.focusRing(shape, (-2).dp),
                                         icon = {},
                                     ) {
                                         Text(stringResource(when (direction) {
@@ -153,7 +155,9 @@ private fun AppPicker(state: ModesUiState, selected: Boolean, cancel: () -> Unit
     var query by rememberSaveable { mutableStateOf("") }
     val rows by produceState<List<AppRow>?>(null) {
         value = withContext(Dispatchers.IO) {
-            val installed = PackageCache.reload().installedPackages - context.packageName
+            val installed = PackageCache.reload().let { cache ->
+                cache.installedPackages.filterKeys { it != context.packageName && it in cache.installedApps }
+            }
             val visible = installed.values.mapNotNull { it.applicationInfo }.groupBy { it.uid }.values.map { group ->
                 val info = group.first()
                 AppRow(info.loadLabel(context.packageManager).toString(), group.map { it.packageName }, true)
@@ -174,7 +178,7 @@ private fun AppPicker(state: ModesUiState, selected: Boolean, cancel: () -> Unit
                 val checked = row.packages.any(draft::contains)
                 ListItem(
                     headlineContent = { Text(row.label, maxLines = 2) },
-                    supportingContent = { Text(row.packages.joinToString()) },
+                    supportingContent = { Text(row.packages.joinToString(), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                     trailingContent = { Checkbox(checked, null) },
                     modifier = Modifier.toggleable(checked, role = Role.Checkbox) {
                         draft = ArrayList(if (it) draft + row.packages else draft - row.packages.toSet())
@@ -183,8 +187,9 @@ private fun AppPicker(state: ModesUiState, selected: Boolean, cancel: () -> Unit
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = cancel) { Text(stringResource(R.string.simple_cancel)) }
+            TextButton(onClick = cancel, modifier = Modifier.focusRing(FocusShapes.Pill)) { Text(stringResource(R.string.simple_cancel)) }
             Button(
+                modifier = Modifier.focusRing(FocusShapes.Pill),
                 enabled = !state.busy && rows != null && (!selected || rows.orEmpty().any { it.installed && it.packages.any(draft::contains) }),
                 onClick = {
                     save(AppEdit(if (selected) AppList.SELECTED else AppList.BYPASS, original, draft, revision))

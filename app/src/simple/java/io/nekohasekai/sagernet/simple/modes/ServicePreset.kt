@@ -16,6 +16,14 @@ enum class ServicePreset(val title: String, val tag: String) {
     fun save(direction: Direction) = DataStore.configurationStore.putString(key, direction.name)
 
     companion object {
+        // Exact snapshot, so a change back to the running choice needs no restart.
+        fun snapshot(services: Map<ServicePreset, Direction>): String =
+            entries.joinToString(",") { services[it]?.outbound.orEmpty() }
+
+        fun effective(route: Long) =
+            if (route > 0L && route == TrafficModes.managedIds().smartRoute && TrafficModes.mode() != TrafficMode.APPS)
+                read() else emptyMap()
+
         fun read() = entries.associateWith { service ->
             val value = DataStore.configurationStore.getString(service.key)
             Direction.entries.firstOrNull { it.name == value } ?: Direction.DEFAULT

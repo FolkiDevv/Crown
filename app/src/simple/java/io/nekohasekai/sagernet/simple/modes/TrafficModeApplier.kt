@@ -514,7 +514,9 @@ object TrafficModeApplier {
         DataStore.proxyApps && !DataStore.bypass && TrafficModePlan.parseList(DataStore.individual).isEmpty()
 
     suspend fun saveApps(context: Context, edit: AppEdit): Result = withContext(Dispatchers.IO) {
-        lock.withLock { applyLocked(context, edit = edit) }
+        val result = lock.withLock { applyLocked(context, edit = edit) }
+        if (edit.list == AppList.SELECTED) WhitelistZoneState.afterChoice(context)
+        result
     }
 
     private suspend fun applyLocked(context: Context, stagedScopeMayRun: Boolean = false, edit: AppEdit? = null): Result {

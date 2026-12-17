@@ -258,6 +258,13 @@ class ConfigGenerator @JvmOverloads constructor(
 
         collectRuleSets(state, route)
         if (state.failed) return
+        if (!state.forTest && routing.overlay != null) {
+            for ((service, direction) in routing.services) {
+                if (direction.outbound == null) continue
+                val url = routing.catalog.urlOf(service.tag) ?: continue
+                pre.ruleSets.putIfAbsent(service.tag, RuleSets.mirrorLink(url, settings.rulesetMirror))
+            }
+        }
 
         if (settings.enableDnsRouting) {
             val directSites = route.directSites()
@@ -1267,6 +1274,19 @@ class ConfigGenerator @JvmOverloads constructor(
 
         // Below the fakeip rule, which keeps answering A / AAAA for these sites as on the desktop (R6 §3.5).
         val pre = state.prerequisites
+        // Keep DNS and traffic on the same path, behind the whitelist overlay and FakeIP.
+        if (overlay != null) {
+            for ((service, direction) in routing.services) {
+                val outbound = direction.outbound ?: continue
+                if (service.tag !in pre.ruleSets) continue
+                val direct = outbound == Tags.DIRECT
+                appendDnsRoute(
+                    rules, jsonObjectOf("rule_set" to service.tag),
+                    if (direct) Tags.DNS_DIRECT else Tags.DNS_REMOTE,
+                    if (direct) buildContext.directDnsDisableIpv6 else settings.remoteDnsDisableIpv6, race,
+                )
+            }
+        }
         // Ahead of the site lists, so on its network a rule's DNS server wins the way its route does.
         for ((server, conditions, selectors) in pre.conditionalDns) {
             if (state.forTest && server == Tags.DNS_REMOTE) continue
@@ -1489,8 +1509,7 @@ class ConfigGenerator @JvmOverloads constructor(
         if (overlay != null) {
             for ((service, direction) in routing.services) {
                 val outbound = direction.outbound ?: continue
-                val url = routing.catalog.urlOf(service.tag) ?: continue
-                state.prerequisites.ruleSets.putIfAbsent(service.tag, RuleSets.mirrorLink(url, settings.rulesetMirror))
+                if (service.tag !in state.prerequisites.ruleSets) continue
                 rules.add(jsonObjectOf("action" to "route", "rule_set" to service.tag, "outbound" to outbound))
                 origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, service.title))
             }

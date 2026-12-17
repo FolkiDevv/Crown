@@ -37,6 +37,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var runningProfiles by configurationStore.stringList(Key.RUNNING_PROFILES)
 
     /** The routing profile the config [currentProfile] last started with was built with, 0 for a custom full config; read it through RouteManager.runningRouteId. */
+    var runningServices by configurationStore.string("simple_running_services")
     var runningRouteId by configurationStore.long(Key.RUNNING_ROUTE)
 
     var selectedProxy by configurationStore.long(Key.PROFILE_ID)

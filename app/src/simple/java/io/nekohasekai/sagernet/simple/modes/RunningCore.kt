@@ -14,9 +14,9 @@ object RunningCore {
     enum class Mismatch { SERVER, ROUTE }
 
     /** Reads the stored choice and what the running core was started with (call only while it is connected). */
-    fun mismatch(): Mismatch? {
-        val target = target()
-        return mismatch(DataStore.currentProfile, DataStore.runningRouteId, target.selected, target.route)
+    fun mismatch(target: Target = target()): Mismatch? {
+        return mismatch(DataStore.currentProfile, DataStore.runningRouteId, target.selected, target.route,
+            DataStore.runningServices != target.services)
     }
 
     /**
@@ -24,15 +24,15 @@ object RunningCore {
      * server is gone. Neither counts as a difference: a reload could not bring it (without the server it would stop
      * the service).
      */
-    fun mismatch(runningProfile: Long, runningRoute: Long, selected: Long, expectedRoute: Long): Mismatch? = when {
+    fun mismatch(runningProfile: Long, runningRoute: Long, selected: Long, expectedRoute: Long, servicesChanged: Boolean = false): Mismatch? = when {
         selected <= 0L || expectedRoute <= 0L -> null
         runningProfile != selected -> Mismatch.SERVER
-        runningRoute > 0L && runningRoute != expectedRoute -> Mismatch.ROUTE
+        runningRoute > 0L && (runningRoute != expectedRoute || servicesChanged) -> Mismatch.ROUTE
         else -> null
     }
 
     /** What a check reloaded the core for: the choice it was asked to bring, so the same one is not reloaded twice. */
-    data class Target(val selected: Long, val route: Long)
+    data class Target(val selected: Long, val route: Long, val services: String = "")
 
     /**
      * `:bg`'s check reloads a core once per [Target]: when the core still differs after a reload made for the same
@@ -59,6 +59,6 @@ object RunningCore {
     fun target(): Target {
         val selected = DataStore.selectedProxy
         val route = ProfileManager.getProfile(selected)?.let { RouteManager.routeIdFor(it.groupId) } ?: 0L
-        return Target(selected, route)
+        return Target(selected, route, ServicePreset.snapshot(ServicePreset.effective(route)))
     }
 }

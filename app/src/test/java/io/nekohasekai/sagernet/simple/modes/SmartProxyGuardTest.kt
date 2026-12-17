@@ -104,7 +104,9 @@ class SmartProxyGuardTest {
     fun presetsFollowWhitelistOverlayAndLeaveClassicAlone() {
         val services = mapOf(ServicePreset.STEAM to Direction.DIRECT, ServicePreset.XBOX to Direction.VPN,
             ServicePreset.EPIC to Direction.DEFAULT)
-        val catalog = RuleSetCatalog(services.keys.map { it.tag to "https://example.org/" + it.tag + ".srs" })
+        val tags = listOf("geoip-ru", "geosite-ru", "geosite-category-ru", "geosite-ru-available-only-inside") +
+            services.keys.map { it.tag }
+        val catalog = RuleSetCatalog(tags.map { it to "https://example.org/$it.srs" })
         fun config(smart: Boolean) = buildBypassRussia(smart, services, catalog)
         val generated = config(true)
         val rules = routeRules(generated)
@@ -113,6 +115,10 @@ class SmartProxyGuardTest {
         assertEquals("direct", rules[steam].getString("outbound"))
         assertEquals("proxy", rules[steam + 1].getString("outbound"))
         assertEquals("Steam", generated.routeRuleOrigins[steam].name)
+        val dns = JSONObject(generated.coreConfig).getJSONObject("dns").getJSONArray("rules")
+        val dnsRules = (0 until dns.length()).map { dns.getJSONObject(it) }
+        assertTrue(dnsRules.any { it.optString("rule_set") == "geosite-xbox" && it.optString("server").startsWith("dns-remote") })
+        assertTrue(dnsRules.any { it.optString("rule_set") == "geosite-steam" && it.optString("server").startsWith("dns-direct") })
         assertFalse(rules.any { it.optString("rule_set") == "geosite-epicgames" })
         assertTrue(routeRuleSets(generated).any { it.getString("tag") == "geosite-steam" })
         assertFalse(routeRules(config(false)).any { it.optString("rule_set") == "geosite-steam" })

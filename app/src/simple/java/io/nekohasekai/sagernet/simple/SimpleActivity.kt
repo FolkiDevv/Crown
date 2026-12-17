@@ -907,6 +907,9 @@ fun SimpleApp(
     // One snackbar for every section: the add flow reports from wherever it was started.
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+    LaunchedEffect(modes) {
+        modes.messages.collect { snackbar.showSnackbar(context.getString(it)) }
+    }
     // The subscription messages (simple-ui "Сообщения подписки"): a page of the provider is checked again on return.
     val noticeActions = remember(notices, context) {
         NoticeActions(
@@ -1088,7 +1091,7 @@ fun SimpleApp(
         }
     }
 
-    if (routing) RoutingScreen(modes) { routing = false }
+    if (routing) RoutingScreen(modes, snackbar) { routing = false }
 
     // The add flow over any section.
     val addState by add.state.collectAsStateWithLifecycle()

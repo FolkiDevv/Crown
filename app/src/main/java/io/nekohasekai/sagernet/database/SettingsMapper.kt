@@ -44,8 +44,7 @@ object SettingsMapper {
         if (SagerNet.application.isBgProcess) CoreMemberCheck else null,
         // Crown (#104): «Авто» switches to the whitelist rules by clash mode, without a rebuild.
         io.nekohasekai.sagernet.simple.modes.AutoRegime.overlayFor(profile.id),
-        if (io.nekohasekai.sagernet.simple.modes.TrafficModes.mode() == io.nekohasekai.sagernet.simple.modes.TrafficMode.APPS)
-            emptyMap() else io.nekohasekai.sagernet.simple.modes.ServicePreset.read(),
+        io.nekohasekai.sagernet.simple.modes.ServicePreset.effective(profile.id),
     )
 
     /** GroupsRepo / ProfilesRepo for the auto-selector plan; each group is read once per store. */

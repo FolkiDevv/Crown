@@ -37,6 +37,8 @@ abstract class BoxInstance(
     var deferRuleSets = false
 
     /** The routing profile [config] was built with (BuildConfigResult::routeId), 0 for a custom full config. */
+    var serviceSnapshot = ""
+        private set
     var routeId = 0L
         private set
 
@@ -71,7 +73,9 @@ abstract class BoxInstance(
         if (isCustomFullConfig()) deferRuleSets = false
         val route = RouteManager.routeFor(profile.groupId)
         routeId = if (isCustomFullConfig()) 0L else route.id
-        config = CoreConfigs.buildMain(profile, deferRuleSets, ports, route)
+        val routing = io.nekohasekai.sagernet.database.SettingsMapper.routingInput(route)
+        serviceSnapshot = io.nekohasekai.sagernet.simple.modes.ServicePreset.snapshot(routing.services)
+        config = CoreConfigs.buildMain(profile, deferRuleSets, ports, route, routing)
     }
 
     protected open suspend fun loadConfig() {
