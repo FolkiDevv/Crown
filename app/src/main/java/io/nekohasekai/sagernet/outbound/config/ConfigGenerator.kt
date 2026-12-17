@@ -1486,7 +1486,26 @@ class ConfigGenerator @JvmOverloads constructor(
         }
         // The build copy lacks the disabled rules; an origin names a rule by its place in the stored profile.
         val storedIndexes = routing.profile?.rules?.withIndex()?.filter { !it.value.disabled }?.map { it.index }.orEmpty()
+        var insertedSmartGuard = false
         for ((i, rule) in profileRules.withIndex()) {
+            // Crown: keep YouTube/Google geosite rule-sets on `proxy` ahead of `geoip-ru => direct` in the managed
+            // smart profile so Russian GGC IPs never leak direct into ISP DPI and bypass crown-auto-selector.
+            if (overlay != null && !insertedSmartGuard && rule is JsonObject &&
+                io.nekohasekai.sagernet.simple.modes.SmartProxyGuard.isDirectGeoIpRuRule(rule)
+            ) {
+                val guardSets = io.nekohasekai.sagernet.simple.modes.SmartProxyGuard.resolveRuleSets(routing.catalog)
+                if (guardSets.isNotEmpty()) {
+                    for (tag in guardSets) {
+                        if (!state.prerequisites.ruleSets.containsKey(tag)) {
+                            val url = routing.catalog.urlOf(tag) ?: continue
+                            state.prerequisites.ruleSets[tag] = RuleSets.mirrorLink(url, settings.rulesetMirror)
+                        }
+                    }
+                    rules.add(io.nekohasekai.sagernet.simple.modes.SmartProxyGuard.proxyRule(guardSets))
+                    origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, io.nekohasekai.sagernet.simple.modes.SmartProxyGuard.RULE_NAME))
+                }
+                insertedSmartGuard = true
+            }
             rules.add(rule)
             val source = sourceIndexes[i]
             origins.add(
