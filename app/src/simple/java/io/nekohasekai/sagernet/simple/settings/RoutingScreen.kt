@@ -17,6 +17,10 @@ import io.nekohasekai.sagernet.simple.FocusShapes
 import io.nekohasekai.sagernet.simple.focusRing
 import io.nekohasekai.sagernet.simple.focusWhenShown
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -47,6 +51,16 @@ internal fun RoutingScreen(modes: ModesViewModel, snackbar: SnackbarHostState, c
     val state by modes.state.collectAsState()
     val list = rememberLazyListState()
     Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // A full-screen dialog has its own system bars, independent of SimpleTheme's activity window.
+        val view = LocalView.current
+        val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
         Scaffold(
             modifier = Modifier.fillMaxSize().imePadding(),
             snackbarHost = { SnackbarHost(snackbar) },
@@ -91,10 +105,11 @@ internal fun RoutingScreen(modes: ModesViewModel, snackbar: SnackbarHostState, c
                                 if (!selected && count == 0) stringResource(R.string.simple_settings_apps_bypass_none)
                                 else pluralStringResource(R.plurals.simple_apps_count, count, count),
                                 enabled = !state.busy && state.card != null && state.card != ModeCard.CUSTOM,
+                                asCard = true,
                             ) { page = if (selected) Page.SELECTED else Page.BYPASS }
                         }
                         item {
-                            NavigationItem(stringResource(R.string.simple_presets), presetHint(state)) { page = Page.SERVICES }
+                            NavigationItem(stringResource(R.string.simple_presets), presetHint(state), asCard = true) { page = Page.SERVICES }
                         }
                         item { Text(stringResource(R.string.simple_routing_reload), style = MaterialTheme.typography.bodySmall) }
                     }

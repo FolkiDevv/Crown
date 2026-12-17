@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
@@ -331,9 +332,12 @@ internal fun NavigationItem(
     summary: String,
     enabled: Boolean = true,
     arrow: Boolean = true,
+    asCard: Boolean = false,
     onClick: () -> Unit,
 ) {
     ListItem(
+        colors = if (asCard) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            else ListItemDefaults.colors(),
         headlineContent = { Text(title) },
         supportingContent = { Text(summary) },
         trailingContent = if (arrow) {
@@ -341,7 +345,7 @@ internal fun NavigationItem(
         } else {
             null
         },
-        modifier = Modifier
+        modifier = (if (asCard) Modifier.clip(MaterialTheme.shapes.large) else Modifier)
             .unavailable(!enabled)
             .clickable { if (enabled) onClick() },
     )
