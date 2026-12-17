@@ -126,6 +126,19 @@ class ServiceRoutingTest {
     }
 
     @Test
+    fun adBlockRejectPrecedesServiceRoutes() {
+        val config = buildBypassRussia(true, settings = GeneratorSettings(dnsQueryTimeout = "5s", adblockEnable = true))
+        val rules = routeRules(config)
+        assertEquals(rules.size, config.routeRuleOrigins.size)
+        val reject = rules.indexOfFirst { it.optJSONArray("rule_set")?.optString(0) == RuleSets.ADBLOCK_TAG }
+        assertTrue(reject >= 0)
+        assertEquals("reject", rules[reject].getString("action"))
+        for (name in listOf("Google", "YouTube")) {
+            assertTrue(config.routeRuleOrigins.indexOfFirst { it.name == name } > reject)
+        }
+    }
+
+    @Test
     fun googleExcludesBothIndependentServicesInTrafficAndDns() {
         val google = defaults.keys.single { it.title == "Google" }
         val youtube = defaults.keys.single { it.title == "YouTube" }

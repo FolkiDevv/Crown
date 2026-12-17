@@ -38,7 +38,6 @@
     <string name="simple_server_auto">Авто</string>
     <string name="simple_server_auto_choosing">Авто: выбираем лучший сервер</string>
     <string name="simple_latency_ms">%1$d мс</string>
-    <string name="simple_card_mode">Режим трафика</string>
     <string name="simple_mode_smart">Умный</string>
 
     <string name="simple_problem_lost_title">Соединение потеряно</string>
@@ -73,7 +72,6 @@
     <string name="simple_settings_apps_bypass_none">Все приложения идут через VPN</string>
     <string name="simple_mode_fallback_notice">В режиме «Только выбранные приложения» не осталось приложений, поэтому включён режим «Авто».</string>
     <string name="simple_mode_fallback_auto">Включён режим «Авто»: не выбрано ни одного приложения</string>
-    <string name="simple_mode_apps_none_chosen">Выберите хотя бы одно приложение, чтобы включить этот режим.</string>
     <string name="simple_mode_apply_failed">Не удалось применить режим трафика.</string>
     <string name="simple_settings_mode_custom">Сейчас действуют свои правила из классического интерфейса. Выберите режим, чтобы вернуться к нему.</string>
 

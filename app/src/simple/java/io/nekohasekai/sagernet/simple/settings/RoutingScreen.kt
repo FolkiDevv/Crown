@@ -82,6 +82,7 @@ internal fun RoutingScreen(modes: ModesViewModel, snackbar: SnackbarHostState, c
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        if (state.fallback) item { FallbackNotice(modes::dismissFallback) }
                         item { Label(stringResource(R.string.simple_settings_mode)) }
                         if (state.card == ModeCard.CUSTOM) item { Text(stringResource(R.string.simple_settings_mode_custom)) }
                         item {

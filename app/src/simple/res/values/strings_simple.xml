@@ -47,7 +47,6 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_server_auto_choosing">Auto: choosing the best server</string>
     <!-- %1$d: delay in milliseconds -->
     <string name="simple_latency_ms">%1$d ms</string>
-    <string name="simple_card_mode">Traffic mode</string>
     <string name="simple_mode_smart">Smart</string>
 
     <!-- Home: problem banner -->
@@ -82,7 +81,6 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_settings_apps_bypass_none">All apps go through the VPN</string>
     <string name="simple_mode_fallback_notice">No apps were left in «Selected apps only», so the traffic mode switched to Auto.</string>
     <string name="simple_mode_fallback_auto">Switched to Auto: no apps are selected</string>
-    <string name="simple_mode_apps_none_chosen">Choose at least one app to turn this mode on.</string>
     <string name="simple_mode_apply_failed">Could not apply the traffic mode.</string>
     <string name="simple_settings_mode_custom">Custom routing from the classic interface is in effect. Choose a mode to switch back.</string>
 

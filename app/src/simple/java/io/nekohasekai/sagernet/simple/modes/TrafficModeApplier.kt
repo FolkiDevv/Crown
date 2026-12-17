@@ -145,6 +145,13 @@ object TrafficModeApplier {
         lock.withLock { rebuildLocked() }
     }
 
+    suspend fun servicesChanged(): Unit = withContext(Dispatchers.IO) {
+        lock.withLock {
+            if (serviceState() == BaseService.State.Connected && RunningCore.mismatch() == null) return@withLock
+            reloadWhenConnected("simple modes: service routing changed", verifiable = true)
+        }
+    }
+
     /**
      * A server or subscription was edited in a classic editor that asks for a restart: the running service, whatever it
      * runs, is rebuilt with the stored settings (the classic interface offers the same reload). Nothing while it is off.

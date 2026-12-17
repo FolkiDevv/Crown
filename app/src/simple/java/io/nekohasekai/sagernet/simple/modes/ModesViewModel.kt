@@ -127,7 +127,7 @@ class ModesViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch {
             applying {
                 withContext(Dispatchers.IO) { service.save(direction) }
-                TrafficModeApplier.settingsChanged()
+                TrafficModeApplier.servicesChanged()
             }
         }
     }

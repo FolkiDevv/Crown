@@ -1499,7 +1499,8 @@ class ConfigGenerator @JvmOverloads constructor(
                 origins.add(RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, -1, overlay.name))
             }
         }
-        if (!state.forTest) {
+        fun appendServices() {
+            if (state.forTest) return
             for ((service, outbound) in routing.serviceRules) {
                 // An uncached exclusion starts empty on a deferred start. Inverting it
                 // would send every overlapping service down the broader route.
@@ -1510,6 +1511,7 @@ class ConfigGenerator @JvmOverloads constructor(
         }
         // The build copy lacks the disabled rules; an origin names a rule by its place in the stored profile.
         val storedIndexes = routing.profile?.rules?.withIndex()?.filter { !it.value.disabled }?.map { it.index }.orEmpty()
+        if (!settings.adblockEnable) appendServices()
         for ((i, rule) in profileRules.withIndex()) {
             rules.add(rule)
             val source = sourceIndexes[i]
@@ -1517,6 +1519,7 @@ class ConfigGenerator @JvmOverloads constructor(
                 if (source < 0) RouteRuleOrigin(RouteRuleOriginKind.AD_BLOCK)
                 else RouteRuleOrigin(RouteRuleOriginKind.PROFILE_RULE, storedIndexes.getOrElse(source) { source }, route.rules[source].name)
             )
+            if (source < 0) appendServices()
         }
         val defaultOutbound = route.default_outbound_id
         // A block default is a direct final that nothing reaches (:2064-2068, :2126-2128).

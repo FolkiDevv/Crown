@@ -430,7 +430,7 @@ private fun ClassicWarningDialog(onOpen: () -> Unit, onDismiss: () -> Unit) {
 
 /** «Только выбранные приложения» lost its last app, so «Авто» is on (traffic-modes "Пустой список выбранных приложений"). */
 @Composable
-private fun FallbackNotice(onDismiss: () -> Unit) {
+internal fun FallbackNotice(onDismiss: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
