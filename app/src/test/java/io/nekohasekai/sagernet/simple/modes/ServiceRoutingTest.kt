@@ -160,7 +160,7 @@ class ServiceRoutingTest {
 
     @Test
     fun ipv6GuardCombinesAaaaWithTheWholeLogicalMatch() {
-        val config = buildBypassRussia(true, settings = GeneratorSettings(remoteDnsDisableIpv6 = true))
+        val config = buildBypassRussia(true, settings = GeneratorSettings(dnsQueryTimeout = "5s", remoteDnsDisableIpv6 = true))
         val rules = JSONObject(config.coreConfig).getJSONObject("dns").getJSONArray("rules")
         val guard = (0 until rules.length()).map { rules.getJSONObject(it) }
             .first { it.optString("type") == "logical" && it.optString("action") == "predefined" }
