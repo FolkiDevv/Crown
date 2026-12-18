@@ -110,6 +110,7 @@ import io.nekohasekai.sagernet.simple.home.HomeProblem
 import io.nekohasekai.sagernet.simple.home.HomeViewModel
 import io.nekohasekai.sagernet.simple.settings.RoutingScreen
 import io.nekohasekai.sagernet.simple.modes.ModesViewModel
+import io.nekohasekai.sagernet.simple.modes.TrafficModes
 import io.nekohasekai.sagernet.simple.repair.RepairAction
 import io.nekohasekai.sagernet.simple.repair.RepairActions
 import io.nekohasekai.sagernet.simple.repair.RepairEnvironment
@@ -166,7 +167,7 @@ import kotlinx.coroutines.withContext
  * (bottom bar on narrow windows, navigation rail on medium/wide ones) and the switch to the classic interface.
  * Batch 2: the home section (connect button with its status, server and mode cards, problem banner).
  * Batch 4: adding servers (clipboard, QR, link, file; links, files and shares opened from other apps) and the
- * clipboard offer when the interface opens.
+ * clipboard offer when the interface opens while there is no server yet (#152).
  * Batch 10: the whole settings section with the advanced mode (classic screens through [ClassicVisit]); the switch to
  * the classic interface sits in the advanced mode behind a warning and is not remembered.
  * Batch 7: «Починка» (RepairScreen) over the sections, from the settings' top button and the home banner.
@@ -227,7 +228,10 @@ class SimpleActivity : AppCompatActivity() {
         texts?.let(add::importTexts)
     }
 
-    /** The clipboard is looked at once each time the interface comes to the front, when its window has the focus. */
+    /**
+     * The clipboard is looked at once each time the interface comes to the front, when its window has the focus, and
+     * only while there is no server yet (#152): afterwards it is read only on the user's action.
+     */
     private var clipboardCheck = false
 
     // As ThemedActivity: the night mode AppCompat holds is resolved again (the system's may have changed) before it
@@ -523,7 +527,14 @@ class SimpleActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || !clipboardCheck) return
         clipboardCheck = false
-        add.checkClipboard(clipboardText(onlyNew = true))
+        lifecycleScope.launch {
+            val none = withContext(Dispatchers.IO) {
+                runCatching { !TrafficModes.hasServers() }.onFailure { Logs.w(it) }.getOrDefault(false)
+            }
+            if (!none) return@launch
+            // The focus left during the query: the next focus checks again.
+            if (hasWindowFocus()) add.checkClipboard(clipboardText(onlyNew = true)) else clipboardCheck = true
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ adding
