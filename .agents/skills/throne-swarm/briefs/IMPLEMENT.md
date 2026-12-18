@@ -74,8 +74,8 @@ conflicts, and the code must move without edits.
 
 ## 6. Build
 
-Commit, then from your worktree: `bash "$KIT/run-build.sh" "$RUN/out" <SHA> <change-id>-<n>` (foreground, timeout
-600000). Unit tests and the build must pass. Fix a failed build or test yourself.
+Commit, then from your worktree: `bash "$KIT/run-build.sh" "$RUN/out" <SHA> <change-id>-<n>` (foreground, shell
+timeout 600 s, as `COMMON.md` rule 8 says). Unit tests and the build must pass. Fix a failed build or test yourself.
 
 ## 7. Code review
 
