@@ -464,6 +464,7 @@ private fun ModeCardView(card: ModeCard?, coverage: AppCoverage?, onClick: () ->
         onClick = onClick,
         modifier = modifier,
         warning = card?.whitelists == true,
+        wrap = true,
     )
 }
 
@@ -479,6 +480,8 @@ private fun HomeCard(
     warning: Boolean = false,
     /** A short third line under [supporting]. */
     note: String? = null,
+    /** The texts wrap instead of being cut: short fixed texts that must stay whole at a large font (#162). */
+    wrap: Boolean = false,
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val container = when {
@@ -517,7 +520,7 @@ private fun HomeCard(
                 Text(
                     headline,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
+                    maxLines = if (wrap) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 supporting?.let {
@@ -525,7 +528,7 @@ private fun HomeCard(
                         it,
                         style = MaterialTheme.typography.bodyMedium,
                         color = secondary,
-                        maxLines = 2,
+                        maxLines = if (wrap) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -534,7 +537,7 @@ private fun HomeCard(
                         it,
                         style = MaterialTheme.typography.bodySmall,
                         color = secondary,
-                        maxLines = 2,
+                        maxLines = if (wrap) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

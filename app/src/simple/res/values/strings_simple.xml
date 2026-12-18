@@ -90,8 +90,8 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_mode_card_whitelist_hint">Through the VPN, except the local network and apps without VPN</string>
     <string name="simple_mode_card_smart_hint">Russian sites directly, the rest through the VPN</string>
     <plurals name="simple_mode_card_apps_only">
-        <item quantity="one">Only %d app goes through the VPN</item>
-        <item quantity="other">Only %d apps go through the VPN</item>
+        <item quantity="one">%d app through the VPN</item>
+        <item quantity="other">%d apps through the VPN</item>
     </plurals>
     <plurals name="simple_mode_card_apps_bypass">
         <item quantity="one">%d app without VPN</item>

@@ -81,10 +81,10 @@
     <string name="simple_mode_card_whitelist_hint">Через VPN, кроме локальной сети и приложений без VPN</string>
     <string name="simple_mode_card_smart_hint">Российские сайты — напрямую, остальное — через VPN</string>
     <plurals name="simple_mode_card_apps_only">
-        <item quantity="one">Через VPN идёт только %d приложение</item>
-        <item quantity="few">Через VPN идут только %d приложения</item>
-        <item quantity="many">Через VPN идут только %d приложений</item>
-        <item quantity="other">Через VPN идут только %d приложения</item>
+        <item quantity="one">%d приложение через VPN</item>
+        <item quantity="few">%d приложения через VPN</item>
+        <item quantity="many">%d приложений через VPN</item>
+        <item quantity="other">%d приложения через VPN</item>
     </plurals>
     <plurals name="simple_mode_card_apps_bypass">
         <item quantity="one">%d приложение без VPN</item>
