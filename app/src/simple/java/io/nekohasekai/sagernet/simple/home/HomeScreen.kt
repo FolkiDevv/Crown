@@ -520,7 +520,7 @@ private fun HomeCard(
                 Text(
                     headline,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = if (wrap) 2 else 1,
+                    maxLines = if (wrap) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 supporting?.let {

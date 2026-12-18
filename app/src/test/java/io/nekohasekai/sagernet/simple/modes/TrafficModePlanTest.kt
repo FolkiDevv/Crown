@@ -251,5 +251,9 @@ class TrafficModePlanTest {
         assertEquals(null, TrafficModePlan.coverage(scope, own))
         // A bypass list left with nothing but the app itself names no app either (a classic edit may store one).
         assertEquals(null, TrafficModePlan.coverage(PerAppScope(true, true, listOf(own, " ")), own))
+        // An empty include list takes every app into the TUN: no count, whatever the card shows.
+        assertEquals(null, TrafficModePlan.coverage(PerAppScope(true, false, emptyList()), own))
+        // An include list of the app alone: no other app goes through the VPN.
+        assertEquals(AppCoverage(include = true, count = 0), TrafficModePlan.coverage(PerAppScope(true, false, listOf(own)), own))
     }
 }

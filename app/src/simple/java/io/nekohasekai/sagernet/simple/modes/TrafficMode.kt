@@ -175,12 +175,14 @@ object TrafficModePlan {
 
     /**
      * The apps the per-app scope in effect names, as the home screen's mode card counts them (#162): without
-     * [ownPackage], which every scope keeps in the tunnel. null when the scope names none to count: no per-app rule, or
-     * an empty bypass list.
+     * [ownPackage], which every scope keeps in the tunnel. null when the scope names none to count: no per-app rule, an
+     * empty list (the TUN then takes every app, ConfigGenerator), or a bypass list of the app alone. An include list of
+     * the app alone counts 0: no other app goes through the VPN.
      */
     fun coverage(scope: PerAppScope, ownPackage: String): AppCoverage? {
-        if (!scope.enabled) return null
-        val count = (clean(scope.packages) - ownPackage).size
+        val packages = clean(scope.packages)
+        if (!scope.enabled || packages.isEmpty()) return null
+        val count = (packages - ownPackage).size
         if (scope.bypass && count == 0) return null
         return AppCoverage(include = !scope.bypass, count = count)
     }
