@@ -2,7 +2,7 @@
 # usage: emu.sh status | serial <avd> | start <avd> | restart <avd>
 # Each AVD has its own fixed port, so a serial means the same emulator after every restart. An emulator that
 # device_open boots by itself takes the first free port, and that moved verifiers onto each other's devices.
-# Restart only an emulator whose lock your swarm holds. `start` and `restart` can take 6 minutes: Bash timeout 400000.
+# Restart only an emulator whose lock your swarm holds. `start` and `restart` can take 6 minutes: shell timeout 400 s.
 set -uo pipefail
 KIT="$(cd "$(dirname "$0")" && pwd)"
 . "$KIT/lib.sh"

@@ -109,7 +109,7 @@ FORK_DIRS = (
     "buildScript/release_plan.sh", ".github/images/crown/", ".coderabbit.yaml", "AGENTS.md", "CLAUDE.md",
     # 32: telemetry (openspec add-proactive-telemetry, design.md D12): the symbol index tool and the CI upload
     "tools/gosymindex/", "buildScript/telemetry_upload.sh",
-    ".claude/skills/", ".gitattributes",
+    ".claude/skills/", ".agents/skills/", ".gitattributes",
 )
 NEW_ONLY_DIRS = ("app/src/test/",)
 
