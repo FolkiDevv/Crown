@@ -88,6 +88,15 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_mode_card_auto_smart">Auto · smart mode</string>
     <string name="simple_mode_card_auto_whitelist">Auto · whitelists</string>
     <string name="simple_mode_card_whitelist_hint">Through the VPN, except the local network and apps without VPN</string>
+    <string name="simple_mode_card_smart_hint">Russian sites directly, the rest through the VPN</string>
+    <plurals name="simple_mode_card_apps_only">
+        <item quantity="one">%d app through the VPN</item>
+        <item quantity="other">%d apps through the VPN</item>
+    </plurals>
+    <plurals name="simple_mode_card_apps_bypass">
+        <item quantity="one">%d app without VPN</item>
+        <item quantity="other">%d apps without VPN</item>
+    </plurals>
     <string name="simple_mode_card_custom">Custom routing</string>
     <string name="simple_mode_card_custom_hint">Choose a traffic mode</string>
 
