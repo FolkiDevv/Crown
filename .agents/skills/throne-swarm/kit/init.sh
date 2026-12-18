@@ -39,9 +39,10 @@ Verifiers add here what the next one will need: the first-launch order that work
 tool traps. No secrets. Shared scripts go in this folder too.
 EOF
 
-BRIEFS="$KIT/../briefs"
+BRIEFS="$KIT/../briefs"; SKILLS="$(cd "$KIT/../.." && pwd)"
 for f in COMMON.md IMPLEMENT.md VERIFY.md; do
   sed -e "s|{{RUN}}|$(winpath "$RUN")|g" -e "s|{{TS}}|$(winpath "$TS")|g" -e "s|{{KIT}}|$(winpath "$KIT")|g" \
+      -e "s|{{SKILLS}}|$(winpath "$SKILLS")|g" \
       -e "s|{{REPO}}|$(winpath "$(crown_repo)")|g" "$BRIEFS/$f" > "$RUN/brief/$f"
 done
 

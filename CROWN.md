@@ -20,7 +20,7 @@ CROWN_CORE_REPOSITORY=FolkiDevv/CrownDesktop
 CROWN_CORE_REF=<полный хэш коммита>
 ```
 
-Сборка запускает `script/build_android.sh` этого коммита. Он сам накладывает патчи sing-box из `core-patches/` CrownDesktop и падает, если патч не наложился. Своих патчей ядра в Crown нет. Собирают ядро `.github/actions/throne-core` (CI и выпуск, кеш по коммиту), `buildScript/fdroid/prebuild.sh` (F-Droid) и `.claude/skills/throne-swarm/kit/build.sh` (локальная сборка). Действие CI проверяет, что в AAR и в схеме есть опция `restore_selected` из патча `0003`.
+Сборка запускает `script/build_android.sh` этого коммита. Он сам накладывает патчи sing-box из `core-patches/` CrownDesktop и падает, если патч не наложился. Своих патчей ядра в Crown нет. Собирают ядро `.github/actions/throne-core` (CI и выпуск, кеш по коммиту), `buildScript/fdroid/prebuild.sh` (F-Droid) и `.agents/skills/throne-swarm/kit/build.sh` (локальная сборка). Действие CI проверяет, что в AAR и в схеме есть опция `restore_selected` из патча `0003`.
 
 Исправление ядра, патч sing-box или слияние ядра Throne делаются pull request'ом в CrownDesktop. Чтобы Crown их получил, поднимите `CROWN_CORE_REF` до коммита с ними: лучше до коммита `dev` с зелёным CI. В About и в телеметрии ядро показано этим коммитом (`BuildConfig.THRONE_CORE_REF`, имя поля как в upstream).
 

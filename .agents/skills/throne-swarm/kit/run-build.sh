@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: run-build.sh <out-dir> <ref> <name> [gradle tasks...]
 # Builds a COMMITTED ref of the Crown repo in the throne-builder Docker image. Run it in the foreground from inside
-# the worktree that holds the commit (Bash timeout 600000). The container owns the result: if the tool call times
+# the worktree that holds the commit (shell timeout 600 s). The container owns the result: if the tool call times
 # out or is killed after the build started, the build goes on and still writes its log and SHA file. Then read
 # <out-dir>/<name>.log for "BUILD SUCCESSFUL|FAILED" and call it done only when <out-dir>/<name>/SHA exists. If the
 # log still says QUEUED and no throne-build-<name>- container runs, the build never started: run it again.
