@@ -88,7 +88,7 @@ sealed interface AddEvent {
 /**
  * The universal add of the simple UI: the clipboard, a QR code, a link typed in, a file, a link or file opened from
  * another app. Formats are told apart by [SimpleImport] without the classic choice dialogs; nothing is added without
- * the user's action (the clipboard is only offered).
+ * the user's action (the clipboard is only offered, and only while there is no server yet).
  */
 class AddViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -193,8 +193,8 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * The clipboard when the simple UI opens: offered only when it is something to add, not in the app yet and not
-     * turned down before. Nothing is added here.
+     * The clipboard when the simple UI opens with no server yet (the activity checks that, #152): offered only when it
+     * is something to add, not in the app yet and not turned down before. Nothing is added here.
      */
     fun checkClipboard(text: String?) {
         if (text.isNullOrBlank()) return
