@@ -1174,6 +1174,7 @@ private fun HomeSection(
             HomeScreen(
                 state = state,
                 modeCard = modesState.card,
+                modeCoverage = modesState.coverage,
                 actions = actions,
                 onToggle = { home.toggle(actions.requestStart) },
                 onDismissProblem = home::dismissProblem,

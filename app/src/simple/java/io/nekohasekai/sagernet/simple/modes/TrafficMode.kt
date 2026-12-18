@@ -43,6 +43,9 @@ enum class ModeCard {
     val whitelists: Boolean get() = this == AUTO_WHITELIST || this == WHITELIST
 }
 
+/** [count] apps go through the VPN alone ([include]), or go around it. */
+data class AppCoverage(val include: Boolean, val count: Int)
+
 /** What a change of the applied state asks of a running service. */
 enum class ServiceChange {
     NONE,
@@ -168,6 +171,18 @@ object TrafficModePlan {
 
             else -> ModeCard.CUSTOM
         }
+    }
+
+    /**
+     * The apps the per-app scope in effect names, as the home screen's mode card counts them (#162): without
+     * [ownPackage], which every scope keeps in the tunnel. null when the scope names none to count: no per-app rule, or
+     * an empty bypass list.
+     */
+    fun coverage(scope: PerAppScope, ownPackage: String): AppCoverage? {
+        if (!scope.enabled) return null
+        val count = (clean(scope.packages) - ownPackage).size
+        if (scope.bypass && count == 0) return null
+        return AppCoverage(include = !scope.bypass, count = count)
     }
 
     /** Package names as the lists keep them: trimmed, non-empty, once each. */

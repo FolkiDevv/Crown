@@ -230,4 +230,26 @@ class TrafficModePlanTest {
         val bypass = PerAppScope(true, true, listOf(bank))
         assertEquals(ModeCard.SMART, TrafficModePlan.card(TrafficMode.SMART, 10L, managed, bypass, whitelistRules = false))
     }
+
+    // ------------------------------------------------------------------------------------------------ home card coverage
+
+    @Test
+    fun coverageCountsTheChosenAppsWithoutTheAppItself() {
+        val scope = TrafficModePlan.scope(TrafficMode.APPS, listOf(browser, messenger), listOf(bank), own)
+        assertEquals(AppCoverage(include = true, count = 2), TrafficModePlan.coverage(scope, own))
+    }
+
+    @Test
+    fun coverageCountsTheAppsWithoutVpn() {
+        val scope = TrafficModePlan.scope(TrafficMode.SMART, listOf(browser), listOf(bank, messenger), own)
+        assertEquals(AppCoverage(include = false, count = 2), TrafficModePlan.coverage(scope, own))
+    }
+
+    @Test
+    fun noCoverageWithoutPerAppRule() {
+        val scope = TrafficModePlan.scope(TrafficMode.AUTO, listOf(browser), emptyList(), own)
+        assertEquals(null, TrafficModePlan.coverage(scope, own))
+        // A bypass list left with nothing but the app itself names no app either (a classic edit may store one).
+        assertEquals(null, TrafficModePlan.coverage(PerAppScope(true, true, listOf(own, " ")), own))
+    }
 }

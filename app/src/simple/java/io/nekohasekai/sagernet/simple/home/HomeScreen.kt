@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,6 +75,7 @@ import io.nekohasekai.sagernet.simple.focusWhenShown
 import io.nekohasekai.sagernet.simple.unavailable
 import io.nekohasekai.sagernet.simple.add.AddActions
 import io.nekohasekai.sagernet.simple.add.Welcome
+import io.nekohasekai.sagernet.simple.modes.AppCoverage
 import io.nekohasekai.sagernet.simple.modes.ModeCard
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
 import io.nekohasekai.sagernet.simple.regime.WhitelistZone
@@ -122,6 +124,8 @@ fun HomeScreen(
     notice: (@Composable (Modifier) -> Unit)? = null,
     /** A new version of the app, given the width of the cards: under the other messages. */
     update: (@Composable (Modifier) -> Unit)? = null,
+    /** The apps the per-app scope in effect names, for the mode card; null when it names none. */
+    modeCoverage: AppCoverage? = null,
 ) {
     val banner: @Composable (Modifier, Dp) -> Unit = { bannerModifier, gap ->
         state.problem?.let { problem ->
@@ -185,7 +189,7 @@ fun HomeScreen(
                     banner(cardWidth, if (low) 8.dp else 16.dp)
                     ServerCardView(state, modeCard?.whitelists == true, actions.openServers, cardWidth)
                     Spacer(Modifier.height(if (low) 8.dp else 12.dp))
-                    ModeCardView(modeCard, actions.openMode, cardWidth)
+                    ModeCardView(modeCard, modeCoverage, actions.openMode, cardWidth)
                 }
             }
         } else {
@@ -212,7 +216,7 @@ fun HomeScreen(
                         Spacer(Modifier.height(28.dp))
                         ServerCardView(state, modeCard?.whitelists == true, actions.openServers, cardWidth)
                         Spacer(Modifier.height(12.dp))
-                        ModeCardView(modeCard, actions.openMode, cardWidth)
+                        ModeCardView(modeCard, modeCoverage, actions.openMode, cardWidth)
                         Spacer(Modifier.height(16.dp))
                     }
                 }
@@ -433,18 +437,29 @@ internal fun modeHeadline(card: ModeCard?): String = when (card) {
     }
 
 @Composable
-private fun ModeCardView(card: ModeCard?, onClick: () -> Unit, modifier: Modifier) {
+private fun ModeCardView(card: ModeCard?, coverage: AppCoverage?, onClick: () -> Unit, modifier: Modifier) {
     val headline = modeHeadline(card)
-
-    val supporting = when (card) {
-        ModeCard.AUTO_WHITELIST, ModeCard.WHITELIST -> stringResource(R.string.simple_mode_card_whitelist_hint)
-        ModeCard.CUSTOM -> stringResource(R.string.simple_mode_card_custom_hint)
-        else -> null
+    // What goes where in the mode in effect (#162); custom routing is the classic interface's, so nothing is assumed.
+    val apps = coverage?.let {
+        pluralStringResource(
+            if (it.include) R.plurals.simple_mode_card_apps_only else R.plurals.simple_mode_card_apps_bypass,
+            it.count,
+            it.count,
+        )
     }
+    val supporting = when (card) {
+        null -> null
+        ModeCard.AUTO_SMART, ModeCard.SMART -> stringResource(R.string.simple_mode_card_smart_hint)
+        ModeCard.AUTO_WHITELIST, ModeCard.WHITELIST -> stringResource(R.string.simple_mode_card_whitelist_hint)
+        ModeCard.APPS -> apps ?: stringResource(R.string.simple_mode_apps_summary)
+        ModeCard.CUSTOM -> stringResource(R.string.simple_mode_card_custom_hint)
+    }
+    val note = apps.takeIf { card != null && card != ModeCard.APPS && card != ModeCard.CUSTOM }
     HomeCard(
         overline = stringResource(R.string.simple_routing),
         headline = headline,
         supporting = supporting,
+        note = note,
         trailing = null,
         onClick = onClick,
         modifier = modifier,

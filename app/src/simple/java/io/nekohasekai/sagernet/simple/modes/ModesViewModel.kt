@@ -42,6 +42,8 @@ data class ModesUiState(
     val mode: TrafficMode = TrafficMode.AUTO,
     /** null until read. */
     val card: ModeCard? = null,
+    /** The apps the per-app scope in effect names (read with [card]); null when it names none. */
+    val coverage: AppCoverage? = null,
     /** «Только выбранные приложения» lost its last app and «Авто» took over. */
     val fallback: Boolean = false,
     /** A mode is being applied. */
@@ -214,6 +216,7 @@ class ModesViewModel(application: Application) : AndroidViewModel(application),
                 ModesUiState(
                     mode = mode,
                     card = TrafficModePlan.card(mode, DataStore.currentRouteId, TrafficModes.managedIds(), scope, whitelistRules),
+                    coverage = TrafficModePlan.coverage(scope, getApplication<Application>().packageName),
                     adBlock = DataStore.adblockEnable,
                     services = ServicePreset.read(),
                     revision = TrafficModes.modeRevision(),
