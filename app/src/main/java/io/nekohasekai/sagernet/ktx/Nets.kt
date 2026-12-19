@@ -146,10 +146,21 @@ class HttpGetOptions(
     @JvmField val http2: Boolean = true,
     /** Crown: headers added to each hop for that hop's URL, redirects included (an own subscription's x-hwid). */
     @JvmField val hopHeaders: ((HttpUrl) -> List<Pair<String, String>>)? = null,
+    /**
+     * Crown: a request the running service carried (the mixed inbound or the VPN) that never reached the server is
+     * sent once more directly, past the VPN ([directFallbackNetwork]). Never with net_use_proxy or [useProxy].
+     */
+    @JvmField val directFallback: Boolean = false,
 )
 
 /** HTTPResponse: [error] is empty on success; [data] also holds the body of an HTTP error status. */
-class HttpGetResponse(@JvmField val data: ByteArray, private val headers: Headers?, @JvmField val error: String) {
+class HttpGetResponse(
+    @JvmField val data: ByteArray,
+    private val headers: Headers?,
+    @JvmField val error: String,
+    /** The request never got an answer: the connection, TLS or the transfer failed. */
+    @JvmField val transportFailed: Boolean = false,
+) {
     val ok: Boolean get() = error.isEmpty()
 
     /** GetHeader: case-insensitive, "" when absent. */
@@ -165,9 +176,59 @@ private const val MAX_REDIRECTS = 20
  * With net_use_proxy, the proxy service mode or [HttpGetOptions.useProxy] the request goes through the mixed inbound
  * as an HTTP proxy; a VPN without the mixed inbound carries the request itself ([viaTunnel]). While no profile runs it fails
  * with net_use_proxy or useProxy, and goes direct in the proxy service mode ([appRequestsNeedProxy]).
+ * With [HttpGetOptions.directFallback] a request the service carried that failed in transit goes once more directly.
  * Blocking: call it off the main thread.
  */
 fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetResponse {
+    val first = httpGetVia(url, options, direct = null)
+    if (!first.transportFailed || !options.directFallback) return first
+    val direct = directFallbackNetwork(options.useProxy) ?: return first
+    Logs.w("httpGet: the request through the running service failed (${first.error}), retrying directly")
+    val second = httpGetVia(url, options, direct)
+    if (second.transportFailed) {
+        return HttpGetResponse(
+            second.data, null, app.getString(R.string.request_direct_fallback_failed, first.error, second.error), true,
+        )
+    }
+    if (second.ok) Logs.i("httpGet: fetched directly")
+    return second
+}
+
+/** The way past the running service for a direct retry; null = none, or the request may not go direct. */
+private sealed class DirectRoute {
+    /** The proxy service mode: the app is not inside a VPN of its own, the system's default network is direct. */
+    object Default : DirectRoute()
+
+    /** The VPN: the physical network it runs over (the app's uid owns the VPN and may bind sockets to it). */
+    class Bound(val network: Network) : DirectRoute()
+}
+
+/**
+ * Only while a profile runs and app requests may go direct at all ([appRequestsNeedProxy]): with net_use_proxy the
+ * user wants them through the proxy only.
+ */
+private fun directFallbackNetwork(useProxy: Boolean): DirectRoute? {
+    if (!serviceConnected() || appRequestsNeedProxy(useProxy)) return null
+    if (DataStore.serviceMode != Key.MODE_VPN) return DirectRoute.Default
+    val network = SagerNet.underlyingNetwork ?: return null
+    val capabilities = SagerNet.connectivity.getNetworkCapabilities(network) ?: return null
+    if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return null
+    return DirectRoute.Bound(network)
+}
+
+private fun OkHttpClient.Builder.direct(route: DirectRoute): OkHttpClient.Builder {
+    proxy(Proxy.NO_PROXY)
+    if (route is DirectRoute.Bound) {
+        socketFactory(route.network.socketFactory)
+        dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> = route.network.getAllByName(hostname).toList()
+        })
+    }
+    return this
+}
+
+/** One attempt of [httpGet]: through the service as the settings say, or [direct]ly past it. */
+private fun httpGetVia(url: String, options: HttpGetOptions, direct: DirectRoute?): HttpGetResponse {
     val tlsVersion = if (options.tlsVersion == SubTlsVersion.AUTO && options.restrictTls13) SubTlsVersion.TLS13
     else options.tlsVersion
     if (tlsVersion == SubTlsVersion.TLS13 && !tls13Supported) {
@@ -183,7 +244,9 @@ fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetRes
     if (!connected && appRequestsNeedProxy(options.useProxy)) {
         return HttpGetResponse(ByteArray(0), null, app.getString(R.string.subs_request_proxy_no_profile))
     }
-    if (connected && (options.useProxy || appRequestsViaProxy())) {
+    if (direct != null) {
+        builder.direct(direct)
+    } else if (connected && (options.useProxy || appRequestsViaProxy())) {
         if (DataStore.mixedInboundDisabled) {
             builder.viaTunnel()
         } else {
@@ -278,6 +341,8 @@ fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetRes
                 return HttpGetResponse(body, it.headers, error)
             }
         }
+    } catch (e: IOException) {
+        return HttpGetResponse(ByteArray(0), null, e.readableMessage, transportFailed = true)
     } catch (e: Exception) {
         return HttpGetResponse(ByteArray(0), null, e.readableMessage)
     }
