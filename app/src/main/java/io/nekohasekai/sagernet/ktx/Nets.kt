@@ -10,6 +10,7 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.SubTlsVersion
+import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import moe.matsuri.nb4a.utils.NGUtil
 import okhttp3.ConnectionSpec
 import okhttp3.Credentials
@@ -180,8 +181,11 @@ private const val MAX_REDIRECTS = 20
  * Blocking: call it off the main thread.
  */
 fun httpGet(url: String, options: HttpGetOptions = HttpGetOptions()): HttpGetResponse {
+    // Only a request the running service carries can go around it: one that already went direct is not sent again.
+    val carried = options.directFallback && DataStore.serviceState.connected &&
+        (options.useProxy || appRequestsViaProxy() || tunnelNetwork() != null)
     val first = httpGetVia(url, options, direct = null)
-    if (!first.transportFailed || !options.directFallback) return first
+    if (!first.transportFailed || !carried) return first
     val direct = directFallbackNetwork(options.useProxy) ?: return first
     Logs.w("httpGet: the request through the running service failed (${first.error}), retrying directly")
     val second = httpGetVia(url, options, direct)
@@ -205,10 +209,12 @@ private sealed class DirectRoute {
 
 /**
  * Only while a profile runs and app requests may go direct at all ([appRequestsNeedProxy]): with net_use_proxy the
- * user wants them through the proxy only.
+ * user wants them through the proxy only, and with "Block connections without VPN" nothing should leave around it
+ * (Android lets the VPN's own app through anyway).
  */
 private fun directFallbackNetwork(useProxy: Boolean): DirectRoute? {
     if (!serviceConnected() || appRequestsNeedProxy(useProxy)) return null
+    if (AlwaysOnVpn.state() == AlwaysOnVpn.State.LOCKDOWN) return null
     if (DataStore.serviceMode != Key.MODE_VPN) return DirectRoute.Default
     val network = SagerNet.underlyingNetwork ?: return null
     val capabilities = SagerNet.connectivity.getNetworkCapabilities(network) ?: return null
