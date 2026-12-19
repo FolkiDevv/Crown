@@ -214,7 +214,8 @@ private sealed class DirectRoute {
  */
 private fun directFallbackNetwork(useProxy: Boolean): DirectRoute? {
     if (!serviceConnected() || appRequestsNeedProxy(useProxy)) return null
-    if (AlwaysOnVpn.state() == AlwaysOnVpn.State.LOCKDOWN) return null
+    // Android 9 and older cannot tell whether that block is on: no direct retry there.
+    if (AlwaysOnVpn.state().let { it == AlwaysOnVpn.State.LOCKDOWN || it == AlwaysOnVpn.State.UNKNOWN }) return null
     if (DataStore.serviceMode != Key.MODE_VPN) return DirectRoute.Default
     val network = SagerNet.underlyingNetwork ?: return null
     val capabilities = SagerNet.connectivity.getNetworkCapabilities(network) ?: return null
