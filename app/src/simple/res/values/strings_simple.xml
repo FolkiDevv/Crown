@@ -47,7 +47,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_server_auto_choosing">Auto: choosing the best server</string>
     <!-- %1$d: delay in milliseconds -->
     <string name="simple_latency_ms">%1$d ms</string>
-    <string name="simple_mode_smart">Smart</string>
+    <string name="simple_mode_smart">Standard</string>
 
     <!-- Home: problem banner -->
     <string name="simple_problem_lost_title">Connection lost</string>
@@ -65,8 +65,8 @@ The choice is not remembered: the next launch opens the new interface.</string>
 
     <!-- Traffic modes: settings -->
     <string name="simple_settings_mode">Traffic mode</string>
-    <string name="simple_mode_auto">Auto</string>
-    <string name="simple_mode_auto_summary">Smart in an ordinary network, Whitelists where whitelists are found. Switches by itself.</string>
+    <string name="simple_mode_auto">Intelligence</string>
+    <string name="simple_mode_auto_summary">Standard in an ordinary network, Whitelists where whitelists are found. Switches by itself.</string>
     <string name="simple_mode_smart_summary">Russian sites go directly, everything else through the VPN.</string>
     <string name="simple_mode_whitelist">Whitelists</string>
     <string name="simple_mode_whitelist_summary">Everything goes through the VPN except the local network and apps without VPN. For networks where only allowed sites open.</string>
@@ -79,14 +79,14 @@ The choice is not remembered: the next launch opens the new interface.</string>
     </plurals>
     <string name="simple_settings_apps_bypass">Apps without VPN</string>
     <string name="simple_settings_apps_bypass_none">All apps go through the VPN</string>
-    <string name="simple_mode_fallback_notice">No apps were left in «Selected apps only», so the traffic mode switched to Auto.</string>
-    <string name="simple_mode_fallback_auto">Switched to Auto: no apps are selected</string>
+    <string name="simple_mode_fallback_notice">No apps were left in «Selected apps only», so the traffic mode switched to Intelligence.</string>
+    <string name="simple_mode_fallback_auto">Switched to Intelligence: no apps are selected</string>
     <string name="simple_mode_apply_failed">Could not apply the traffic mode.</string>
     <string name="simple_settings_mode_custom">Choose a traffic mode to replace the current rules.</string>
 
     <!-- Traffic modes: the mode card on the home screen -->
-    <string name="simple_mode_card_auto_smart">Auto · smart mode</string>
-    <string name="simple_mode_card_auto_whitelist">Auto · whitelists</string>
+    <string name="simple_mode_card_auto_smart">Intelligence · Standard</string>
+    <string name="simple_mode_card_auto_whitelist">Intelligence · Whitelists</string>
     <string name="simple_mode_card_whitelist_hint">Through the VPN, except the local network and apps without VPN</string>
     <string name="simple_mode_card_smart_hint">Russian sites directly, the rest through the VPN</string>
     <plurals name="simple_mode_card_apps_only">
@@ -180,7 +180,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
         <item quantity="one">Subscription update every %d hour</item>
         <item quantity="other">Subscription update every %d hours</item>
     </plurals>
-    <string name="simple_summary_enabled_auto_mode">Traffic mode: Auto</string>
+    <string name="simple_summary_enabled_auto_mode">Traffic mode: Intelligence</string>
     <string name="simple_summary_done">Done</string>
 
     <!-- Offer to add what is in the clipboard when the app opens -->
@@ -317,10 +317,10 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_server_working">Working in this network: %1$d of %2$d servers</string>
     <!-- Whitelists mode or a server for whitelists in a network without whitelists: home card and notification -->
     <string name="simple_wl_zone_title">You are outside the whitelist zone</string>
-    <string name="simple_wl_zone_text_mode">This network opens any site, but the Whitelists mode is on. Auto turns the whitelists on by itself when they are needed.</string>
-    <string name="simple_wl_zone_text_server">This network opens any site, but a server for whitelists is chosen. Auto picks one by itself when whitelists are needed.</string>
-    <string name="simple_wl_zone_auto">Switch to Auto</string>
-    <string name="simple_wl_zone_smart">Switch to Smart</string>
+    <string name="simple_wl_zone_text_mode">This network opens any site, but the Whitelists mode is on. Intelligence turns the whitelists on by itself when they are needed.</string>
+    <string name="simple_wl_zone_text_server">This network opens any site, but a server for whitelists is chosen. Intelligence picks one by itself when whitelists are needed.</string>
+    <string name="simple_wl_zone_auto">Switch to Intelligence</string>
+    <string name="simple_wl_zone_smart">Switch to Standard</string>
     <string name="simple_wl_zone_channel">Whitelists</string>
     <string name="simple_wl_zone_channel_description">A whitelist setup is in use in a network without whitelists</string>
 
@@ -699,7 +699,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_route_direct">Direct</string>
     <string name="simple_route_vpn">Via VPN</string>
     <string name="simple_presets_hint">Choose how to route service domains. Apps excluded from VPN always connect directly.</string>
-    <string name="simple_presets_paused">Presets are paused. They apply in Smart mode, including when Auto selects it.</string>
+    <string name="simple_presets_paused">Presets are paused. They apply in Standard mode, including when Intelligence selects it.</string>
     <string name="simple_adblock">Ad blocking</string>
     <string name="simple_adblock_summary">Block requests to advertising domains.</string>
     <string name="simple_routing_reload">Changing routing may reconnect the VPN.</string>
