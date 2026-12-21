@@ -16,6 +16,7 @@ import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.readableMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -24,7 +25,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import okhttp3.Call
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
@@ -56,9 +56,6 @@ object UpdateManager {
 
     @Volatile
     private var job: Job? = null
-
-    @Volatile
-    private var call: Call? = null
 
     private val _dialogShown = MutableStateFlow(false)
 
@@ -182,15 +179,19 @@ object UpdateManager {
     }
 
     @Synchronized
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun download(offer: UpdateChecker.Offer) {
         if (_state.value.busy || !offer.installable) return
         UpdateNotifications.cancelAvailable(app)
         _state.value = State.Downloading(offer, 0, offer.expected!!.size)
-        job = scope.launch {
+        job = scope.launch(start = CoroutineStart.ATOMIC) {
             try {
+                ensureActive()
                 val file = fetch(offer)
+                ensureActive()
                 _state.value = State.Verifying(offer)
                 UpdateVerifier.verify(app, file, offer)
+                ensureActive()
                 _state.value = State.Installing(offer)
                 if (isServiceRunning()) DataStore.resumeAfterUpdate = DataStore.selectedProxy
                 UpdateNotifications.cancelProgress(app)
@@ -204,8 +205,6 @@ object UpdateManager {
                     Logs.w("Update failed", e)
                     fail(offer, if (e is UpdateVerifier.Rejected) e.message!! else e.readableMessage)
                 }
-            } finally {
-                call = null
             }
         }
     }
@@ -213,7 +212,6 @@ object UpdateManager {
     @Synchronized
     fun cancel() {
         job?.cancel()
-        call?.cancel()
         if (_state.value is State.Checking) _state.value = State.Idle
     }
 
@@ -238,33 +236,37 @@ object UpdateManager {
         val part = File(dir, expected.name + ".part")
         part.delete()
         val request = Request.Builder().url(offer.apk!!.url).header("User-Agent", USER_AGENT).build()
-        val httpCall = UpdateChecker.httpClient(timeoutSeconds = 60).newCall(request)
-        call = httpCall
-        httpCall.execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            val input = response.body?.byteStream() ?: throw IOException("empty response")
-            part.outputStream().use { out ->
-                val buffer = ByteArray(64 * 1024)
-                var done = 0L
-                var reported = 0L
-                while (true) {
-                    coroutineContext.ensureActive()
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    out.write(buffer, 0, n)
-                    done += n
-                    if (done > expected.size) throw IOException(app.getString(R.string.update_error_size))
-                    val now = System.currentTimeMillis()
-                    if (now - reported >= 500 || done == expected.size) {
-                        reported = now
-                        _state.value = State.Downloading(offer, done, expected.size)
-                        UpdateNotifications.progress(app, offer, done, expected.size)
+        val context = coroutineContext
+        try {
+            UpdateRoutes.transport(timeoutSeconds = 60).get(request) { _, input ->
+                // Open afresh for each route. No prefix from an interrupted transfer can reach verification.
+                part.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    var done = 0L
+                    var reported = 0L
+                    while (true) {
+                        context.ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        done += n
+                        if (done > expected.size) throw IOException(app.getString(R.string.update_error_size))
+                        out.write(buffer, 0, n)
+                        val now = System.currentTimeMillis()
+                        if (now - reported >= 500 || done == expected.size) {
+                            reported = now
+                            _state.value = State.Downloading(offer, done, expected.size)
+                            UpdateNotifications.progress(app, offer, done, expected.size)
+                        }
                     }
+                    if (done != expected.size) throw IOException(app.getString(R.string.update_error_size))
                 }
             }
+            context.ensureActive()
+            if (!part.renameTo(target)) throw IOException("cannot rename ${part.name}")
+            return target
+        } finally {
+            part.delete()
         }
-        if (!part.renameTo(target)) throw IOException("cannot rename ${part.name}")
-        return target
     }
 
     /** [UpdateReceiver]: the PackageInstaller session result. */

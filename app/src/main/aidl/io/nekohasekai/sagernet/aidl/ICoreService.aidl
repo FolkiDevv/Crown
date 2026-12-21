@@ -7,6 +7,9 @@ import io.nekohasekai.sagernet.aidl.ITestSessionCallback;
 import io.nekohasekai.sagernet.bg.test.TestSpec;
 
 interface ICoreService {
+  // Update policy runs beside the live profile and the Go core, including for an unbound UI.
+  String nextUpdateRoute(String previous, String failure, int status, boolean vpn, boolean physical);
+
   // Test sessions: returns the session id, -1 while another session runs; stopTests stops the running one.
   int startTest(in TestSpec spec, ITestSessionCallback cb);
   void stopTests();

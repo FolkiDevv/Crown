@@ -22,6 +22,9 @@ class CoreService : Service() {
 
     private val binder = object : ICoreService.Stub() {
 
+        override fun nextUpdateRoute(previous: String, failure: String, status: Int, vpn: Boolean, physical: Boolean) =
+            io.nekohasekai.sagernet.update.UpdateRoutes.choose(previous, failure, status, vpn, physical)
+
         override fun startTest(spec: TestSpec, cb: ITestSessionCallback): Int = TestEngine.start(spec, cb)
 
         override fun stopTests() = TestEngine.stop()

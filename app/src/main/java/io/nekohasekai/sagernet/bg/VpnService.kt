@@ -45,6 +45,9 @@ class VpnService : BaseVpnService(),
     /** What [conn] was built from ([tunSpec]). */
     private var connSpec: TunSpec? = null
 
+    /** A pending setting change does not grant bypass until the interface was built with it. */
+    internal val bypassEnabled: Boolean get() = connSpec?.bypass == true
+
     private class Retired(val fd: ParcelFileDescriptor, val spec: TunSpec?)
 
     /**
