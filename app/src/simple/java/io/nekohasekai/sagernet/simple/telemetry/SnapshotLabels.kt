@@ -298,7 +298,7 @@ object SnapshotLabels {
         Key.SUBSCRIPTION_LINK to skip("group editor cache"),
         Key.APP_TLS_VERSION to send(SnapshotType.STRING, ""),
         Key.UPDATE_CHECK_AUTO to send(SnapshotType.BOOL, true),
-        SettingsRegistry.UPDATE_WIFI to send(SnapshotType.BOOL, true),
+        Key.UPDATE_WIFI to send(SnapshotType.BOOL, true),
         Key.UPDATE_SKIPPED_VERSION_CODE to skip(STATE),
         Key.RESUME_AFTER_UPDATE to skip(STATE),
         Key.BATTERY_PROMPT_SHOWN to skip(STATE),

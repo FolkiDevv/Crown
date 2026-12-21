@@ -46,7 +46,7 @@ object UpdateScheduler : OnPreferenceDataStoreChangeListener {
     // Both interfaces write the same store. Only act after the write is visible to :bg.
     override fun onPreferenceDataStoreChanged(store: PreferenceDataStore, key: String) {
         if (key == Key.UPDATE_CHECK_AUTO) schedule(keepExisting = false)
-        if (key == Key.UPDATE_CHECK_AUTO || key == SettingsRegistry.UPDATE_WIFI || key == Key.UPDATE_SKIPPED_VERSION_CODE ||
+        if (key == Key.UPDATE_CHECK_AUTO || key == Key.UPDATE_WIFI || key == Key.UPDATE_SKIPPED_VERSION_CODE ||
             key == SettingsRegistry.ALLOW_BETA_UPDATE.key) {
             runOnDefaultDispatcher {
                 try {
