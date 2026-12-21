@@ -88,7 +88,7 @@ TOUCH_POINTS.update({
 TOUCH_POINTS["app/src/main/java/io/nekohasekai/sagernet/bg/VpnService.kt"] += "; Crown#174: expose the live bypass setting"
 
 for path in (
-    "update/UpdateManager", "update/UpdateActivity", "update/UpdateVerifier",
+    "Constants", "update/UpdateManager", "update/UpdateActivity", "update/UpdateVerifier",
     "update/UpdateNotifications", "update/UpdateScheduler", "ui/settings/GeneralSettingsScreens",
 ):
     source = f"app/src/main/java/io/nekohasekai/sagernet/{path}.kt"
