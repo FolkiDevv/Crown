@@ -43,6 +43,7 @@ class VpnService : BaseVpnService(),
     var conn: ParcelFileDescriptor? = null
 
     /** What [conn] was built from ([tunSpec]). */
+    @Volatile
     private var connSpec: TunSpec? = null
 
     /** A pending setting change does not grant bypass until the interface was built with it. */
@@ -85,7 +86,7 @@ class VpnService : BaseVpnService(),
         )
         try {
             if (keep) {
-                currentConnection?.let { retiredConn.getAndSet(Retired(it, connSpec))?.fd?.close() }
+                currentConnection?.let { retiredConn.getAndSet(Retired(it, spec))?.fd?.close() }
                 Logs.i("VpnLifecycleTrace stage=tun-close deferred")
             } else {
                 releaseRetiredTun()
@@ -99,6 +100,7 @@ class VpnService : BaseVpnService(),
             )
             cleanupError = error
         } finally {
+            connSpec = null
             conn = null
         }
         super.killProcesses(keepTun)?.let { error ->

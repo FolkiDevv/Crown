@@ -49,7 +49,7 @@ internal class UpdateTransport(
                     if (!response.isSuccessful && !(response.code == 304 && request.header("If-None-Match") != null)) {
                         throw Failure("http", response.code, IOException("HTTP ${response.code}"))
                     }
-                    val input = response.body?.byteStream() ?: throw IOException("empty response")
+                    val input = response.body.byteStream()
                     consume(response, object : FilterInputStream(input) {
                         override fun read(): Int = network { super.read() }
                         override fun read(b: ByteArray, off: Int, len: Int): Int = network { super.read(b, off, len) }
