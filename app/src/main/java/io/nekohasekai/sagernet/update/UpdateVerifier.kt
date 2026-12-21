@@ -27,11 +27,19 @@ object UpdateVerifier {
         val code = PackageInfoCompat.getLongVersionCode(archive)
         if (code != offer.versionCode || code <= BuildConfig.VERSION_CODE) reject(context, R.string.update_error_version)
 
+        if (archive.versionName != offer.versionName) reject(context, R.string.update_error_version)
+        val abi = offer.abi
+        if (abi == null || !hasNativeCode(file, abi)) reject(context, R.string.update_error_package)
+
         val archiveSigners = signers(archive) ?: reject(context, R.string.update_error_parse)
         val installedSigners = signers(installedInfo(pm, context.packageName))
         if (installedSigners == null || archiveSigners != installedSigners) reject(context, R.string.update_error_signature)
         val pin = BuildConfig.UPDATE_SIGNER_SHA256
         if (pin.isNotEmpty() && archiveSigners != setOf(pin)) reject(context, R.string.update_error_pin)
+    }
+
+    internal fun hasNativeCode(file: File, abi: String): Boolean = java.util.zip.ZipFile(file).use { zip ->
+        zip.entries().asSequence().any { it.name.startsWith("lib/$abi/") && it.name.endsWith(".so") }
     }
 
     fun sha256(file: File): String {

@@ -61,6 +61,14 @@ object UpdateChecker {
         val browserReason: String?,
         val notes: String,
     ) {
+        // Stable across refreshed download URLs and notes. No server-controlled path components.
+        internal val key by lazy {
+            val identity = JSONArray(listOf(release.tag, release.prerelease, versionName, versionCode, abi,
+                expected?.name, expected?.size, expected?.sha256)).toString()
+            java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }
+
         val installable get() = apk != null && expected != null && browserReason == null
     }
 

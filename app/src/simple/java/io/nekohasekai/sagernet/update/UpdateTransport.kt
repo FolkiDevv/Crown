@@ -22,17 +22,23 @@ internal class UpdateTransport(
 
     private class Failure(val kind: String, val status: Int, cause: IOException) : IOException(cause.message, cause)
 
-    suspend fun <T> get(request: Request, consume: (Response, InputStream) -> T): T {
+    suspend fun <T> get(
+        request: Request,
+        guard: () -> Unit = {},
+        consume: (Response, InputStream) -> T,
+    ): T {
         require(request.url.isHttps)
         coroutineContext.ensureActive()
         val first = select("", "", 0) ?: throw IOException(app.getString(R.string.request_tunnel_unavailable))
         try {
+            guard()
             return execute(first, request, consume)
         } catch (e: Failure) {
             coroutineContext.ensureActive()
             if (first.route != "tunnel") throw e
             val second = select(first.route, e.kind, e.status) ?: throw e
             if (second.route != "direct") throw e
+            guard()
             return execute(second, request, consume)
         }
     }

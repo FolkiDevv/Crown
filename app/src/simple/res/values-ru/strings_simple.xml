@@ -292,6 +292,9 @@
     <string name="simple_advanced_all_summary">Входящие подключения, маршрутизация, подписки и всё остальное</string>
     <string name="simple_updates_header">Обновления</string>
     <string name="simple_update_check">Проверять обновления ежедневно</string>
+    <string name="simple_update_wifi">Скачивать обновления по Wi-Fi</string>
+    <string name="simple_update_wifi_summary">Скачивать по безлимитному Wi-Fi. Установка начнётся только по нажатию.</string>
+    <string name="simple_update_install">Установить</string>
     <string name="simple_update_check_summary">Сообщать о новой версии в приложении и уведомлением</string>
     <string name="simple_update_beta">Предварительные версии</string>
     <string name="simple_update_beta_summary">Также предлагать тестовые версии при проверке обновлений</string>

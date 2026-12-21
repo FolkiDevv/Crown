@@ -45,7 +45,7 @@ TOUCH_POINTS: dict[str, str] = {
     "app/src/main/java/io/nekohasekai/sagernet/BootReceiver.kt": "12: PackageReplacedReceiver restores a connection the user wanted; 18: only the boot actions count as a boot",
     "app/src/main/java/io/nekohasekai/sagernet/bg/ServiceNotification.kt": "12: no notification post racing destroy() outlives it",
     "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "12: a new :bg reports a wanted connection no restart brought back; 14: CrashHandler.install keeps Android's handler, a new :bg reports a crash; crown: displayed version with the Throne base; 21: start-up stops when the database does not open; 25: UI and :bg reconcile the telemetry flag and move event files into the queue (TelemetryQueue.onProcessStart); 26: every process sets its state summary (TelemetryStability.onProcessCreate), UI and :bg read the exit records (TelemetryStability.onProcessStart)",
-    "app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt": "12: restore keys are device-local; crown: pre-releases looked for by default on a preview build; 18: the external control switch is device-local",
+    "app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt": "12: restore keys are device-local; crown: pre-releases looked for by default on a preview build; 18: the external control switch is device-local; Crown#175: preserve updateWifi on desktop restore",
     "app/src/main/java/io/nekohasekai/sagernet/outbound/json/JsonInput.kt": "13: nesting limit of the JSON read",
     "app/src/main/java/io/nekohasekai/sagernet/scan/IpListsRepo.kt": "23: replaceEntries takes the rows per write transaction (default unchanged); neverWritten",
     "app/src/main/java/io/nekohasekai/sagernet/scan/DefaultIpLists.kt": "23: default lists seeded and migrated in chunks of 100 rows after their header, one whose seeding was cut short seeded again",
@@ -87,11 +87,20 @@ TOUCH_POINTS.update({
 })
 TOUCH_POINTS["app/src/main/java/io/nekohasekai/sagernet/bg/VpnService.kt"] += "; Crown#174: expose the live bypass setting"
 
+for path in (
+    "Constants", "update/UpdateManager", "update/UpdateActivity", "update/UpdateVerifier",
+    "update/UpdateNotifications", "update/UpdateScheduler", "ui/settings/GeneralSettingsScreens",
+):
+    source = f"app/src/main/java/io/nekohasekai/sagernet/{path}.kt"
+    TOUCH_POINTS[source] = (TOUCH_POINTS.get(source, "") + "; Crown#175: verified Wi-Fi prefetch and install").lstrip("; ")
+for locale in ("values", "values-ru", "values-fa", "values-zh-rCN"):
+    TOUCH_POINTS[f"app/src/main/res/{locale}/strings.xml"] += "; Crown#175: Wi-Fi preference and Install action"
+
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.
 FORK_IDENTITY_POINTS: dict[str, str] = {
     "buildSrc/src/main/kotlin/Helpers.kt": "crown: package, version and BuildConfig fields from fork.properties, APK name; 24: telemetry build values (CROWN_TELEMETRY_URL/_DOMAINS/_KEYS) checked into BuildConfig TELEMETRY_*",
     "buildSrc/src/main/kotlin/telemetry/TelemetryBuildValues.kt": "24: new file, the telemetry build values check, also compiled into the app's unit tests",
-    "app/src/main/java/io/nekohasekai/sagernet/update/UpdateChecker.kt": "crown: update repository and changelog file; Crown#174: routed discovery and metadata, trusted release page",
+    "app/src/main/java/io/nekohasekai/sagernet/update/UpdateChecker.kt": "crown: update repository and changelog file; Crown#174: routed discovery and metadata, trusted release page; Crown#175: offer identity",
     "app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt": "crown: GitHub link to the update repository",
     "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "crown: displayed version with the Throne base",
     "app/src/main/java/io/nekohasekai/sagernet/ktx/Nets.kt": "crown: User-Agent Crown/Android/ with the Crown version; 24: per-hop headers of httpGet (HttpGetOptions.hopHeaders)",
@@ -103,8 +112,8 @@ FORK_IDENTITY_POINTS: dict[str, str] = {
     ".github/workflows/release.yml": "crown: every push to main publishes a preview or stable release (fork.properties RELEASE); 32: telemetry build secrets, the R8 mapping kept, mapping and symbols uploaded to the telemetry backend",
     ".github/workflows/ci.yml": "crown: pull requests, main and develop only, release plan check; 32: gosymindex tests",
     "README.md": "crown: the fork's README",
-    "app/src/main/java/io/nekohasekai/sagernet/database/DataStore.kt": "crown: daily update check on by default",
-    "app/src/main/res/xml/settings_general.xml": "crown: daily update check switch on by default",
+    "app/src/main/java/io/nekohasekai/sagernet/database/DataStore.kt": "crown: daily update check on by default; Crown#175: updateWifi",
+    "app/src/main/res/xml/settings_general.xml": "crown: daily update check switch on by default; Crown#175: updateWifi",
     "app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt": "crown: pre-releases looked for by default on a preview build",
     "app/src/main/java/io/nekohasekai/sagernet/ui/SubscribeFlows.kt": "crown: crown:// links pasted, scanned or shared; 15: text and files from other apps imported once confirmed",
 }

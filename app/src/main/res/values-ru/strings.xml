@@ -1389,6 +1389,9 @@
     <string name="update_action_later">Позже</string>
     <string name="update_action_retry">Повторить</string>
     <string name="update_action_skip">Пропустить эту версию</string>
+    <string name="update_action_install">Установить</string>
+    <string name="update_wifi">Скачивать обновления по Wi-Fi</string>
+    <string name="update_wifi_summary">Скачивать по безлимитному Wi-Fi. Установка начнётся только по нажатию.</string>
     <string name="update_action_update">Обновить</string>
     <string name="update_browser_only">Это обновление нельзя установить из приложения (%s). Скачайте его со страницы релиза.</string>
     <string name="update_channel_beta">Канал: стабильные и предварительные версии</string>

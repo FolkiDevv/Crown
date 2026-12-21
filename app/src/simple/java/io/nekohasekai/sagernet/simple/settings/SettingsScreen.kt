@@ -69,6 +69,7 @@ class SettingsActions(
     val setNightMode: (NightMode) -> Unit,
     val setAdvanced: (Boolean) -> Unit,
     /** The daily update check and pre-releases (advanced mode, in-app updater builds). */
+    val setUpdateWifi: (Boolean) -> Unit,
     val setUpdateCheck: (Boolean) -> Unit,
     val setBetaUpdates: (Boolean) -> Unit,
     /** «Разрешить управление VPN другим приложениям» (advanced mode; restrict-exported-vpn-controls). */
@@ -271,6 +272,15 @@ private fun LazyListScope.updateItems(check: () -> Unit, settings: SettingsUiSta
             summary = stringResource(R.string.simple_update_check_summary),
             checked = settings.updateCheck,
             onChange = actions.setUpdateCheck,
+        )
+    }
+    item {
+        SwitchItem(
+            title = stringResource(R.string.simple_update_wifi),
+            summary = stringResource(R.string.simple_update_wifi_summary),
+            checked = settings.updateWifi,
+            enabled = settings.updateCheck,
+            onChange = actions.setUpdateWifi,
         )
     }
     item {
