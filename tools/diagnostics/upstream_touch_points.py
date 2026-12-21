@@ -87,11 +87,20 @@ TOUCH_POINTS.update({
 })
 TOUCH_POINTS["app/src/main/java/io/nekohasekai/sagernet/bg/VpnService.kt"] += "; Crown#174: expose the live bypass setting"
 
+for path in (
+    "update/UpdateManager", "update/UpdateActivity", "update/UpdateVerifier",
+    "update/UpdateNotifications", "update/UpdateScheduler", "ui/settings/GeneralSettingsScreens",
+):
+    source = f"app/src/main/java/io/nekohasekai/sagernet/{path}.kt"
+    TOUCH_POINTS[source] = (TOUCH_POINTS.get(source, "") + "; Crown#175: verified Wi-Fi prefetch and install").lstrip("; ")
+for locale in ("values", "values-ru", "values-fa", "values-zh-rCN"):
+    TOUCH_POINTS[f"app/src/main/res/{locale}/strings.xml"] += "; Crown#175: Wi-Fi preference and Install action"
+
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.
 FORK_IDENTITY_POINTS: dict[str, str] = {
     "buildSrc/src/main/kotlin/Helpers.kt": "crown: package, version and BuildConfig fields from fork.properties, APK name; 24: telemetry build values (CROWN_TELEMETRY_URL/_DOMAINS/_KEYS) checked into BuildConfig TELEMETRY_*",
     "buildSrc/src/main/kotlin/telemetry/TelemetryBuildValues.kt": "24: new file, the telemetry build values check, also compiled into the app's unit tests",
-    "app/src/main/java/io/nekohasekai/sagernet/update/UpdateChecker.kt": "crown: update repository and changelog file; Crown#174: routed discovery and metadata, trusted release page",
+    "app/src/main/java/io/nekohasekai/sagernet/update/UpdateChecker.kt": "crown: update repository and changelog file; Crown#174: routed discovery and metadata, trusted release page; Crown#175: offer identity",
     "app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt": "crown: GitHub link to the update repository",
     "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "crown: displayed version with the Throne base",
     "app/src/main/java/io/nekohasekai/sagernet/ktx/Nets.kt": "crown: User-Agent Crown/Android/ with the Crown version; 24: per-hop headers of httpGet (HttpGetOptions.hopHeaders)",
@@ -103,8 +112,8 @@ FORK_IDENTITY_POINTS: dict[str, str] = {
     ".github/workflows/release.yml": "crown: every push to main publishes a preview or stable release (fork.properties RELEASE); 32: telemetry build secrets, the R8 mapping kept, mapping and symbols uploaded to the telemetry backend",
     ".github/workflows/ci.yml": "crown: pull requests, main and develop only, release plan check; 32: gosymindex tests",
     "README.md": "crown: the fork's README",
-    "app/src/main/java/io/nekohasekai/sagernet/database/DataStore.kt": "crown: daily update check on by default",
-    "app/src/main/res/xml/settings_general.xml": "crown: daily update check switch on by default",
+    "app/src/main/java/io/nekohasekai/sagernet/database/DataStore.kt": "crown: daily update check on by default; Crown#175: updateWifi",
+    "app/src/main/res/xml/settings_general.xml": "crown: daily update check switch on by default; Crown#175: updateWifi",
     "app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt": "crown: pre-releases looked for by default on a preview build",
     "app/src/main/java/io/nekohasekai/sagernet/ui/SubscribeFlows.kt": "crown: crown:// links pasted, scanned or shared; 15: text and files from other apps imported once confirmed",
 }
