@@ -46,7 +46,7 @@ object UpdateScheduler : OnPreferenceDataStoreChangeListener {
     // Both interfaces write the same store. Only act after the write is visible to :bg.
     override fun onPreferenceDataStoreChanged(store: PreferenceDataStore, key: String) {
         if (key == Key.UPDATE_CHECK_AUTO) schedule(keepExisting = false)
-        if (key == Key.UPDATE_CHECK_AUTO || key == "updateWifi" || key == Key.UPDATE_SKIPPED_VERSION_CODE ||
+        if (key == Key.UPDATE_CHECK_AUTO || key == SettingsRegistry.UPDATE_WIFI || key == Key.UPDATE_SKIPPED_VERSION_CODE ||
             key == SettingsRegistry.ALLOW_BETA_UPDATE.key) {
             runOnDefaultDispatcher {
                 try {
@@ -121,7 +121,7 @@ object UpdateScheduler : OnPreferenceDataStoreChangeListener {
     class CheckTask(appContext: Context, params: WorkerParameters) : RemoteCoroutineWorker(appContext, params) {
         override suspend fun doRemoteWork(): Result {
             if (!BuildConfig.IN_APP_UPDATER || !DataStore.updateCheckAuto) return Result.success()
-            withContext(Dispatchers.IO) { UpdateCache.check(notes = false, automatic = true) }
+            withContext(Dispatchers.IO) { UpdateCache.check(UpdateCache.Check.SCHEDULED) }
             return Result.success()
         }
     }

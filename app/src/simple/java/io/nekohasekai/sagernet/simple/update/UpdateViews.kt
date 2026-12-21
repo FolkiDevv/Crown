@@ -96,7 +96,7 @@ private fun updateLabel(offer: UpdateChecker.Offer): Int {
     val ready by UpdateManager.ready.collectAsStateWithLifecycle()
     return when {
         !offer.installable -> R.string.update_action_browser
-        ready == offer.key -> R.string.update_action_install
+        ready == offer.key -> R.string.simple_update_install
         else -> R.string.update_action_update
     }
 }

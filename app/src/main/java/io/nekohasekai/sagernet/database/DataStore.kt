@@ -55,7 +55,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var appTLSVersion by configurationStore.string(Key.APP_TLS_VERSION)
     /** Crown: on until the user turns it off. */
     var updateCheckAuto by configurationStore.boolean(Key.UPDATE_CHECK_AUTO) { true }
-    var updateWifi by configurationStore.boolean("updateWifi") { true }
+    var updateWifi by configurationStore.boolean(SettingsRegistry.UPDATE_WIFI) { true }
     var updateSkippedVersionCode by configurationStore.long(Key.UPDATE_SKIPPED_VERSION_CODE)
     /** The profile id to restart once after an in-app update, 0 = none. */
     var resumeAfterUpdate by configurationStore.long(Key.RESUME_AFTER_UPDATE)

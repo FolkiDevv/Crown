@@ -72,17 +72,11 @@ class UpdateActivity : ThemedActivity() {
         binding = LayoutUpdateBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setFinishOnTouchOutside(false)
-        val pending = savedInstanceState?.getString(STATE_OFFER)
-        val ready = if (savedInstanceState == null) intent.getStringExtra(EXTRA_READY) else null
-        if (ready != null || pending != null) {
-            cacheOnly = ready != null || savedInstanceState?.getBoolean(EXTRA_READY) == true
-        } else if (savedInstanceState == null) {
+        val launch = intent
+        val request = launch.installRequest(savedInstanceState)
+        if (savedInstanceState == null && !launch.fromHistory && request == null) {
             val state = UpdateManager.state.value
-            val install = intent.getStringExtra(EXTRA_INSTALL)
-            if (install != null) {
-                // Rendering starts below, after the download (or the permission question) has taken over.
-                if (state is State.Available && state.offer.key == install) startUpdate(state.offer)
-            } else if (state is State.Idle || state is State.UpToDate || state is State.Available ||
+            if (state is State.Idle || state is State.UpToDate || state is State.Available ||
                 // Also a quiet check on entry, which then shows its result here like this one.
                 state is State.Checking || state is State.Failed && state.offer == null
             ) {
@@ -90,7 +84,7 @@ class UpdateActivity : ThemedActivity() {
             }
         }
         lifecycleScope.launch {
-            if (ready != null || pending != null) openStored(ready ?: pending!!, cacheOnly)
+            if (request != null) openStored(launch, request)
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(UpdateManager.state, UpdateManager.ready) { state, _ -> state }.collect { render(it) }
             }
@@ -99,20 +93,30 @@ class UpdateActivity : ThemedActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val key = intent.getStringExtra(EXTRA_READY) ?: return
-        lifecycleScope.launch { openStored(key, true) }
+        if (intent.fromHistory) return
+        setIntent(intent)
+        val request = intent.installRequest(null) ?: return
+        awaitingPermission = null
+        lifecycleScope.launch { openStored(intent, request) }
     }
 
-    private suspend fun openStored(key: String, localOnly: Boolean) {
+    private val Intent.fromHistory get() = flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+
+    private fun Intent.installRequest(saved: Bundle?) = InstallRequest.resolve(
+        fromHistory, saved != null, saved?.getString(STATE_OFFER), saved?.getBoolean(EXTRA_READY) == true,
+        getStringExtra(EXTRA_READY), getStringExtra(EXTRA_INSTALL)
+    )
+
+    private suspend fun openStored(source: Intent, request: InstallRequest) {
         val offer = withContext(Dispatchers.IO) { UpdateCache.current() }
-        if (offer == null || offer.key != key ||
-            intent.getStringExtra(EXTRA_INSTALL) == null && UpdateManager.unwanted(offer)) {
+        if (source !== intent) return
+        if (offer == null || offer.key != request.key || request.notification && UpdateManager.unwanted(offer)) {
             Toast.makeText(this, R.string.update_error_version, Toast.LENGTH_LONG).show()
             return
         }
         if (UpdateManager.state.value is State.Checking) UpdateManager.cancel()
         UpdateManager.offer(offer)
-        if ((UpdateManager.state.value as? State.Available)?.offer === offer) startUpdate(offer, localOnly)
+        if ((UpdateManager.state.value as? State.Available)?.offer === offer) startUpdate(offer, request.cacheOnly)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

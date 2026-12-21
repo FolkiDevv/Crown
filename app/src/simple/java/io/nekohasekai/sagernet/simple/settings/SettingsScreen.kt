@@ -276,8 +276,8 @@ private fun LazyListScope.updateItems(check: () -> Unit, settings: SettingsUiSta
     }
     item {
         SwitchItem(
-            title = stringResource(R.string.update_wifi),
-            summary = stringResource(R.string.update_wifi_summary),
+            title = stringResource(R.string.simple_update_wifi),
+            summary = stringResource(R.string.simple_update_wifi_summary),
             checked = settings.updateWifi,
             enabled = settings.updateCheck,
             onChange = actions.setUpdateWifi,

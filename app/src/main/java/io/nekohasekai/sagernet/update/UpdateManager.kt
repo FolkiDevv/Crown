@@ -88,13 +88,18 @@ object UpdateManager {
     private val _ready = MutableStateFlow<String?>(null)
     val ready: StateFlow<String?> get() = _ready
 
-    private fun refreshCache() {
+    private var cacheRevision = 0L
+
+    @Synchronized
+    private fun refreshCache(cleanup: Boolean = false) {
+        val revision = ++cacheRevision
         scope.launch {
             try {
-                val cached = UpdateCache.restore(cleanup = true)
+                val cached = UpdateCache.restore(cleanup)
                 val current = UpdateCache.current()
                 synchronized(this@UpdateManager) {
-                    _ready.value = cached?.key
+                    if (revision != cacheRevision) return@launch
+                    _ready.value = cached?.key?.takeIf { it == current?.key }
                     if (_known.value?.installable == true && _known.value?.key != current?.key) _known.value = null
                     val shown = (_state.value as? State.Available)?.offer
                     if (shown?.installable == true && shown.key != current?.key) _state.value = State.Idle
@@ -110,7 +115,7 @@ object UpdateManager {
     fun onAppStart(context: Context) {
         ContextCompat.registerReceiver(context, broadcastReceiver { _, _ -> refreshCache() },
             IntentFilter(UpdateCache.CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
-        refreshCache()
+        refreshCache(cleanup = true)
         // A notification may still offer the release installed meanwhile (from the browser, or another way).
         UpdateNotifications.cancelInstalled(context)
         if (BuildConfig.IN_APP_UPDATER) UpdateScheduler.start()
@@ -129,7 +134,8 @@ object UpdateManager {
         quietCheck = quiet
         _state.value = State.Checking
         job = scope.launch {
-            val checked = UpdateCache.check(notes = true, automatic = quiet)
+            val checked = UpdateCache.check(if (quiet) UpdateCache.Check.ENTRY else UpdateCache.Check.MANUAL)
+            val revision = synchronized(this@UpdateManager) { cacheRevision }
             val cached = try {
                 UpdateCache.restore()
             } catch (_: Exception) {
@@ -140,7 +146,10 @@ object UpdateManager {
             synchronized(this@UpdateManager) {
                 // Inside the lock: cancel() takes it too, so a cancelled check never sets the state.
                 ensureActive()
-                _ready.value = cached?.key
+                if (revision == cacheRevision) {
+                    cacheRevision++
+                    _ready.value = cached?.key
+                }
                 when (result) {
                     is UpdateChecker.Result.UpToDate -> {
                         _known.value = null
@@ -225,9 +234,10 @@ object UpdateManager {
                 ) { file ->
                     synchronized(this@UpdateManager) {
                         ensureActive()
+                        cacheRevision++
+                        _ready.value = offer.key
                         _state.value = State.Installing(offer)
                     }
-                    _ready.value = offer.key
                     DataStore.resumeAfterUpdate = if (isServiceRunning()) DataStore.selectedProxy else 0
                     UpdateNotifications.cancelAvailable(app)
                     UpdateNotifications.cancelProgress(app)

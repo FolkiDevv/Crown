@@ -3,7 +3,6 @@ package io.nekohasekai.sagernet.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -13,12 +12,25 @@ import kotlin.coroutines.coroutineContext
 internal class UpdateLock(private val file: File) {
     private val mutex = Mutex()
 
-    suspend fun <T> hold(waiting: () -> Unit = {}, block: suspend () -> T): T = mutex.withLock {
+    suspend fun <T> hold(waiting: (() -> Unit)? = null, block: suspend () -> T): T {
+        // A startup cleanup may already own the local mutex while waiting for :bg.
+        if (waiting == null) mutex.lock() else while (!mutex.tryLock()) {
+            waiting()
+            delay(150)
+        }
+        try {
+            return locked(waiting, block)
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    private suspend fun <T> locked(waiting: (() -> Unit)?, block: suspend () -> T): T =
         RandomAccessFile(file, "rw").use { handle ->
             val channel = handle.channel
             var lock = channel.tryLock()
             while (lock == null) {
-                waiting()
+                waiting?.invoke()
                 delay(150)
                 lock = channel.tryLock()
             }
@@ -29,7 +41,6 @@ internal class UpdateLock(private val file: File) {
                 lock.release()
             }
         }
-    }
 }
 
 /** Only a verified rename publishes readiness. The lock covers verification and copying into PackageInstaller too. */
@@ -40,7 +51,7 @@ internal class UpdateFiles(private val directory: File) {
 
     private fun partial(key: String) = File(directory, "$key.part.apk")
 
-    suspend fun <T> exclusive(waiting: () -> Unit = {}, block: suspend () -> T): T {
+    suspend fun <T> exclusive(waiting: (() -> Unit)? = null, block: suspend () -> T): T {
         directory.mkdirs()
         return transfer.hold(waiting, block)
     }

@@ -75,9 +75,13 @@ internal object UpdateCache {
     }
 
     // Serialize discovery separately: a new manifest must be able to supersede an in-flight transfer.
-    suspend fun check(notes: Boolean, automatic: Boolean): UpdateChecker.Result = try {
+    enum class Check(val prefetch: Boolean, val notifyAvailable: Boolean) {
+        MANUAL(false, false), ENTRY(true, false), SCHEDULED(true, true)
+    }
+
+    suspend fun check(source: Check): UpdateChecker.Result = try {
         checks.hold {
-            val result = UpdateChecker.check(app, withNotes = notes)
+            val result = UpdateChecker.check(app, withNotes = source != Check.SCHEDULED)
             coroutineContext.ensureActive()
             if (result !is UpdateChecker.Result.Failed) {
                 val offer = (result as? UpdateChecker.Result.Available)?.offer
@@ -96,11 +100,11 @@ internal object UpdateCache {
                     signal()
                     files.exclusive { files.prune(current()?.key) }
                 }
-                if (automatic && offer != null && DataStore.updateCheckAuto && !UpdateManager.unwanted(offer)) {
+                if (source.prefetch && offer != null && DataStore.updateCheckAuto && !UpdateManager.unwanted(offer)) {
                     val ready = selected != null && restore()?.key == selected.key
                     catalog.hold {
                         if (DataStore.updateCheckAuto && !UpdateManager.unwanted(offer)) {
-                            UpdateNotifications.available(app, offer, ready)
+                            if (source.notifyAvailable) UpdateNotifications.available(app, offer, ready)
                             if (selected != null && !ready) UpdateScheduler.enqueue(selected)
                         }
                     }
@@ -116,7 +120,7 @@ internal object UpdateCache {
 
     suspend fun restore(cleanup: Boolean = false): UpdateChecker.Offer? {
         val offer = current()
-        if (!cleanup && offer != null && !files.apk(offer.key).isFile) return null
+        if (!cleanup && (offer == null || !files.apk(offer.key).isFile)) return null
         return files.exclusive {
             val latest = current()
             files.prune(latest?.key)

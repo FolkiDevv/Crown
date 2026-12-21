@@ -300,6 +300,9 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_advanced_all_summary">Inbound, routing, subscriptions and everything else</string>
     <string name="simple_updates_header">Updates</string>
     <string name="simple_update_check">Check for updates daily</string>
+    <string name="simple_update_wifi">Download updates over Wi-Fi</string>
+    <string name="simple_update_wifi_summary">Download on unmetered Wi-Fi and wait for you to start installation.</string>
+    <string name="simple_update_install">Install</string>
     <string name="simple_update_check_summary">Tell about a new version in the app and with a notification</string>
     <string name="simple_update_beta">Pre-release versions</string>
     <string name="simple_update_beta_summary">Also offer test versions when checking for updates</string>
