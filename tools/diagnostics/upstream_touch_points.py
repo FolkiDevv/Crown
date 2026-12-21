@@ -80,11 +80,18 @@ TOUCH_POINTS.update({p: f"{TOUCH_POINTS[p]}; {n}" if p in TOUCH_POINTS else n fo
 TOUCH_POINTS.update({p: f"{TOUCH_POINTS[p]}; {n}" if p in TOUCH_POINTS else n for p, n in {"app/src/main/java/io/nekohasekai/sagernet/bg/autoselector/AutoSelectorRuntime.kt": "38: the monitor reads the core every 2 s only while the app or the status screen is in front, the core probes, an exhausted pool is in its grace, or 30 s after a start or an action, else every 10 s (AutoSelectorPollRate); status() hands the status to readers in :bg without a JSON round trip", "app/src/main/java/io/nekohasekai/sagernet/bg/autoselector/AutoSelectorPollRate.kt": "38: new file, the monitor's poll interval", "app/src/main/java/io/nekohasekai/sagernet/bg/BaseService.kt": "38: registering the foreground, VPN sign-in or status screen callback makes the auto-selector monitor read the status at once"}.items()})  # 38: reduce-auto-status-polling
 TOUCH_POINTS.update({p: f"{TOUCH_POINTS[p]}; {n}" if p in TOUCH_POINTS else n for p, n in {"app/src/main/java/io/nekohasekai/sagernet/outbound/config/AutoSelectorPlan.kt": "39: SelectorStore.crownAuto (false by default)", "app/src/main/java/io/nekohasekai/sagernet/outbound/config/ConfigGenerator.kt": "39: a selector SelectorStore.crownAuto names, not balancing and not behind an upstream, is built as the core's crown-auto-selector (simple/autoselector/CrownAutoSelector)", "app/src/main/java/io/nekohasekai/sagernet/database/SettingsMapper.kt": "39: the selector store's crownAuto is SimpleHooks.crownAutoSelector", "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "39: the :bg start installs CoreNetworkSignal (the physical network and waking from sleep for the core's crown-auto-selector)", "app/src/main/java/moe/matsuri/nb4a/NativeInterface.kt": "39: after a box's updateDefaultInterface, CoreNetworkSignal.interfaceReady (the core's auto-select may check in that network)"}.items()})  # 39: Crown#153, crown-auto-selector
 
+TOUCH_POINTS.update({
+    "app/src/main/aidl/io/nekohasekai/sagernet/aidl/ICoreService.aidl": "Crown#174: route selection in the core process",
+    "app/src/main/java/io/nekohasekai/sagernet/bg/CoreService.kt": "Crown#174: update route selection",
+    "app/src/main/java/io/nekohasekai/sagernet/update/UpdateManager.kt": "Crown#174: cancellable APK transfer over the selected route",
+})
+TOUCH_POINTS["app/src/main/java/io/nekohasekai/sagernet/bg/VpnService.kt"] += "; Crown#174: expose the live bypass setting"
+
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.
 FORK_IDENTITY_POINTS: dict[str, str] = {
     "buildSrc/src/main/kotlin/Helpers.kt": "crown: package, version and BuildConfig fields from fork.properties, APK name; 24: telemetry build values (CROWN_TELEMETRY_URL/_DOMAINS/_KEYS) checked into BuildConfig TELEMETRY_*",
     "buildSrc/src/main/kotlin/telemetry/TelemetryBuildValues.kt": "24: new file, the telemetry build values check, also compiled into the app's unit tests",
-    "app/src/main/java/io/nekohasekai/sagernet/update/UpdateChecker.kt": "crown: update repository and changelog file",
+    "app/src/main/java/io/nekohasekai/sagernet/update/UpdateChecker.kt": "crown: update repository and changelog file; Crown#174: routed discovery and metadata, trusted release page",
     "app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt": "crown: GitHub link to the update repository",
     "app/src/main/java/io/nekohasekai/sagernet/SagerNet.kt": "crown: displayed version with the Throne base",
     "app/src/main/java/io/nekohasekai/sagernet/ktx/Nets.kt": "crown: User-Agent Crown/Android/ with the Crown version; 24: per-hop headers of httpGet (HttpGetOptions.hopHeaders)",
