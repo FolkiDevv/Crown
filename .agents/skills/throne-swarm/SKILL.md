@@ -167,13 +167,9 @@ implement ─────────┴→ [probe] → review → build → aft
    the implementer's thread. `PARTIAL`, where the fix works and a number
    from the proposal is missed: decide yourself. If the rest needs the core
    or the platform, ship the measured gain and say so in the PR.
-6. **A third failed round on one change** means the design is wrong, not
-   the code. Stop the rounds. Have the implementer list in `assumptions.md`
-   what the fix assumes about the platform and check each item in the AOSP
-   sources. Then allow one more round. If that fails too, stop the change:
-   ship it as `PARTIAL` if the main problem is fixed, or leave it unpushed
-   and put it in the report as the user's decision. Free the lane for the
-   next change.
+6. **After the focused recheck**, stop automatic edits. Preserve the shared
+   review ledger. If a blocker remains, give the coordinator the failing
+   case and the smallest decision needed. Release the lane.
 
 ### What a task contains
 
@@ -272,10 +268,12 @@ You push and file. Agents never do.
    and keep the items not done and what was not verified),
    `link_pull_request`, `watch_pull_request`. After a later recheck, put
    the new proof lines into the PR description (`gh pr edit --body-file`).
-5. **Bot findings.** Check each against the code. Collect all fixes into
-   one push: every push dismisses the approval, and some bots allow few
-   reviews per hour. A fix that changes runtime behaviour gets a `recheck`
-   first.
+5. **Bot findings.** Read the current head's Scored review status, report
+   and approval. Apply the review skill's shared impact and confidence
+   rubric. Verify blockers, batch fixes once and recheck affected runtime
+   behavior. Never push for advisory comments or reset the two-pass
+   budget when CI reports a finding.
+
 6. **Before the merge**, check whether `develop` moved since the PR's last
    CI run. If it moved at all, do steps 1 to 3 again, push, and wait for CI
    and the approval again: two PRs that each pass CI can break `develop`
@@ -290,12 +288,10 @@ You push and file. Agents never do.
 
 Know the gate's dead ends and act at once:
 
-- A bot says it "would approve" but does not: its account limit is spent.
-  Only the user can fix it. Ask with your question tool (Claude Code:
-  `AskUserQuestion`), not in a message,
-  and keep working on what needs no approval.
-- CodeRabbit left `CHANGES_REQUESTED`: it stays until its threads are
-  resolved and it is called again with `@coderabbitai review`.
+- A missing or failed Scored review requires the named evidence or a
+  trusted rerun on this head. Protected paths need an explicit owner
+  decision. Never infer approval from a comment or skipped check.
+
 - A needed Android version has no emulator image (the host has API 37
   only): say in the PR that the path was checked by code and test, not on a
   device.
