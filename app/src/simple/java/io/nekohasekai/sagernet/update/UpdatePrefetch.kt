@@ -36,6 +36,23 @@ internal object UpdatePolicy {
     fun allows(offer: UpdateChecker.Offer) = BuildConfig.IN_APP_UPDATER &&
         enabled(DataStore.updateCheckAuto, DataStore.updateWifi, UpdateManager.unwanted(offer))
 
+    // WorkManager observes the default (possibly VPN) network. Cancel even a blocked OkHttp read
+    // when the physical network or a shared setting changes without a constraint event.
+    suspend fun monitor(guard: () -> Unit, transfer: suspend () -> Unit) = coroutineScope {
+        guard()
+        val watcher = launch {
+            while (true) {
+                delay(500)
+                guard()
+            }
+        }
+        try {
+            transfer()
+        } finally {
+            watcher.cancel()
+        }
+    }
+
     fun network() = SagerNet.connectivity.let { cm ->
         val active = cm.activeNetwork ?: return@let null
         val caps = cm.getNetworkCapabilities(active) ?: return@let null
@@ -59,21 +76,9 @@ class UpdatePrefetch(context: Context, params: WorkerParameters) : RemoteCorouti
                 if (!UpdatePolicy.allows(offer) || UpdateCache.current()?.key != key ||
                     UpdatePolicy.network() != network) throw Deferred()
             }
-            coroutineScope {
-                // WorkManager observes the default (possibly VPN) network. Also cancel a blocked OkHttp
-                // read when the physical network or a shared setting changes without a constraint event.
-                val watcher = launch {
-                    while (true) {
-                        delay(500)
-                        guard()
-                    }
-                }
-                try {
-                    UpdateCache.prepare(offer, progress = {}, guard = ::guard) {
-                        UpdateNotifications.available(app, offer, ready = true)
-                    }
-                } finally {
-                    watcher.cancel()
+            UpdatePolicy.monitor(::guard) {
+                UpdateCache.prepare(offer, progress = {}, guard = ::guard) {
+                    UpdateNotifications.available(app, offer, ready = true)
                 }
             }
             Result.success()

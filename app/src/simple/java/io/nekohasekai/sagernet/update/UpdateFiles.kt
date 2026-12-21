@@ -53,6 +53,7 @@ internal class UpdateFiles(private val directory: File) {
         key: String,
         size: Long,
         fetch: (suspend (File, Long) -> Unit)?,
+        beforePublish: () -> Unit = {},
         verify: (File) -> Unit,
     ): File {
         prune(key)
@@ -72,6 +73,7 @@ internal class UpdateFiles(private val directory: File) {
         coroutineContext.ensureActive()
         validate(part, verify)
         coroutineContext.ensureActive()
+        beforePublish()
         if (!part.renameTo(target)) throw IOException("Cannot publish verified APK")
         return target
     }

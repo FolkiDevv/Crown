@@ -26,6 +26,8 @@ import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -34,6 +36,7 @@ import kotlin.coroutines.resumeWithException
 object UpdateScheduler : OnPreferenceDataStoreChangeListener {
 
     private const val WORK_NAME = "UpdateCheck"
+    private val scheduling = Mutex()
 
     fun start() {
         DataStore.configurationStore.registerChangeListener(this)
@@ -57,28 +60,32 @@ object UpdateScheduler : OnPreferenceDataStoreChangeListener {
 
     private fun schedule(keepExisting: Boolean) {
         runOnDefaultDispatcher {
-            val workManager = RemoteWorkManager.getInstance(app)
             try {
-                if (!BuildConfig.IN_APP_UPDATER || !DataStore.updateCheckAuto) {
-                    workManager.cancelUniqueWork(WORK_NAME).await()
-                    return@runOnDefaultDispatcher
-                }
-                val request = PeriodicWorkRequest.Builder(CheckTask::class.java, 1, TimeUnit.DAYS)
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .setInputData(
-                        // Runs in the :bg process like the other workers.
-                        Data.Builder()
-                            .putString(RemoteListenableWorker.ARGUMENT_PACKAGE_NAME, app.packageName)
-                            .putString(RemoteListenableWorker.ARGUMENT_CLASS_NAME, RemoteWorkerService::class.java.name)
-                            .build()
-                    )
-                    .build()
-                val policy = if (keepExisting) ExistingPeriodicWorkPolicy.KEEP else ExistingPeriodicWorkPolicy.UPDATE
-                workManager.enqueueUniquePeriodicWork(WORK_NAME, policy, request).await()
-            } catch (e: Throwable) {
+                scheduling.withLock { scheduleDaily(keepExisting) }
+            } catch (e: Exception) {
                 Logs.w("UpdateScheduler: scheduling failed", e)
             }
         }
+    }
+
+    private suspend fun scheduleDaily(keepExisting: Boolean) {
+        val workManager = RemoteWorkManager.getInstance(app)
+        if (!BuildConfig.IN_APP_UPDATER || !DataStore.updateCheckAuto) {
+            workManager.cancelUniqueWork(WORK_NAME).await()
+            return
+        }
+        val request = PeriodicWorkRequest.Builder(CheckTask::class.java, 1, TimeUnit.DAYS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setInputData(
+                // Runs in the :bg process like the other workers.
+                Data.Builder()
+                    .putString(RemoteListenableWorker.ARGUMENT_PACKAGE_NAME, app.packageName)
+                    .putString(RemoteListenableWorker.ARGUMENT_CLASS_NAME, RemoteWorkerService::class.java.name)
+                    .build()
+            )
+            .build()
+        val policy = if (keepExisting) ExistingPeriodicWorkPolicy.KEEP else ExistingPeriodicWorkPolicy.UPDATE
+        workManager.enqueueUniquePeriodicWork(WORK_NAME, policy, request).await()
     }
 
     internal suspend fun cancelPrefetch(key: String) {

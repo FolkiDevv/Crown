@@ -158,6 +158,8 @@ object UpdateNotifications {
     fun cancelInstalled(context: Context) {
         val shown = runCatching { context.getSystemService(NotificationManager::class.java).activeNotifications }
             .getOrNull() ?: return
+        // A killed manual transfer leaves only its resumable prefix. Keep installer prompts and failures.
+        if (shown.any { it.id == ID_PROGRESS && it.isOngoing }) cancelProgress(context)
         val available = shown.firstOrNull { it.id == ID_AVAILABLE } ?: return
         val offered = available.notification.extras.getString(EXTRA_VERSION_NAME)
         if (offered == null || (Semver.compare(offered, BuildConfig.VERSION_NAME) ?: 1) <= 0) cancelAvailable(context)

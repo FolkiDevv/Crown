@@ -90,15 +90,20 @@ internal object UpdateCache {
                         UpdateNotifications.cancelAvailable(app)
                         if (previous != null) UpdateScheduler.cancelPrefetch(previous.key)
                     }
-                    if (automatic && DataStore.updateCheckAuto && offer != null && !UpdateManager.unwanted(offer)) {
-                        if (selected == null || !files.apk(selected.key).exists()) UpdateNotifications.available(app, offer)
-                        if (selected != null) UpdateScheduler.enqueue(selected)
-                    }
                     changed
                 }
                 if (changed) {
                     signal()
                     files.exclusive { files.prune(current()?.key) }
+                }
+                if (automatic && offer != null && DataStore.updateCheckAuto && !UpdateManager.unwanted(offer)) {
+                    val ready = selected != null && restore()?.key == selected.key
+                    catalog.hold {
+                        if (DataStore.updateCheckAuto && !UpdateManager.unwanted(offer)) {
+                            UpdateNotifications.available(app, offer, ready)
+                            if (selected != null && !ready) UpdateScheduler.enqueue(selected)
+                        }
+                    }
                 }
             }
             result
@@ -109,9 +114,9 @@ internal object UpdateCache {
         UpdateChecker.Result.Failed(e.readableMessage)
     }
 
-    suspend fun restore(): UpdateChecker.Offer? {
+    suspend fun restore(cleanup: Boolean = false): UpdateChecker.Offer? {
         val offer = current()
-        if (offer != null && !files.apk(offer.key).isFile) return null
+        if (!cleanup && offer != null && !files.apk(offer.key).isFile) return null
         return files.exclusive {
             val latest = current()
             files.prune(latest?.key)
@@ -145,7 +150,8 @@ internal object UpdateCache {
         try {
             val file = files.prepare(
                 offer.key, offer.expected!!.size,
-                progress?.let { { part, offset -> fetch(offer, part, offset, it, guard) } },
+                progress?.let { { part, offset -> fetch(offer, part, offset, it, ::checkCurrent) } },
+                beforePublish = ::checkCurrent,
             ) {
                 verifying()
                 UpdateVerifier.verify(app, it, offer)
@@ -168,7 +174,7 @@ internal object UpdateCache {
             .header("Accept-Encoding", "identity")
             .apply { if (offset > 0) header("Range", "bytes=$offset-") }.build()
         val context = coroutineContext
-        UpdateRoutes.transport(timeoutSeconds = 60, guard = guard).get(request) { response, input ->
+        UpdateRoutes.transport(timeoutSeconds = 60).get(request, guard) { response, input ->
             var done = UpdateFiles.resumeAt(response.code, response.header("Content-Range"), offset, expected.size)
             RandomAccessFile(part, "rw").use { out ->
                 out.setLength(done)
@@ -185,6 +191,7 @@ internal object UpdateCache {
                     val now = System.currentTimeMillis()
                     if (now - reported >= 500 || done == expected.size) {
                         reported = now
+                        guard()
                         progress(done)
                     }
                 }

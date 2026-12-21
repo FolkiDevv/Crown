@@ -6,6 +6,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.*
 import org.junit.Rule
@@ -29,6 +30,38 @@ class UpdatePrefetchTest {
         assertFalse(UpdatePolicy.enabled(true, false, false))
         assertFalse(UpdatePolicy.enabled(true, true, true))
         assertTrue(UpdatePolicy.enabled(true, true, false))
+    }
+
+    @Test fun losingEligibilityCancelsEvenAStalledRead() = runBlocking {
+        var wifi = true
+        var cancelled = false
+        val error = runCatching {
+            withTimeout(5000) {
+                UpdatePolicy.monitor({ if (!wifi) throw IOException() }) {
+                    try {
+                        wifi = false
+                        awaitCancellation()
+                    } finally {
+                        cancelled = true
+                    }
+                }
+            }
+        }.exceptionOrNull()
+        assertTrue(error is IOException)
+        assertTrue(cancelled)
+    }
+
+    @Test fun lostEligibilityBeforePublicationKeepsOnlyAPartial() = runBlocking {
+        val files = UpdateFiles(temp.root)
+        files.exclusive {
+            val result = runCatching {
+                files.prepare("one", 4, { part, _ -> part.writeText("test") }, { throw IOException() }) {}
+            }
+            assertTrue(result.isFailure)
+            assertFalse(files.apk("one").exists())
+            val file = files.prepare("one", 4, { _, _ -> fail() }) { assertEquals("test", it.readText()) }
+            assertTrue(file.exists())
+        }
     }
 
     @Test fun diskBudgetAndRange() {

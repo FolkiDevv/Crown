@@ -105,7 +105,8 @@ class UpdateActivity : ThemedActivity() {
 
     private suspend fun openStored(key: String, localOnly: Boolean) {
         val offer = withContext(Dispatchers.IO) { UpdateCache.current() }
-        if (offer == null || offer.key != key || UpdateManager.unwanted(offer)) {
+        if (offer == null || offer.key != key ||
+            intent.getStringExtra(EXTRA_INSTALL) == null && UpdateManager.unwanted(offer)) {
             Toast.makeText(this, R.string.update_error_version, Toast.LENGTH_LONG).show()
             return
         }
@@ -268,6 +269,7 @@ class UpdateActivity : ThemedActivity() {
     private fun startUpdate(offer: UpdateChecker.Offer, localOnly: Boolean = UpdateManager.ready.value == offer.key) {
         cacheOnly = localOnly
         if (canInstall()) {
+            awaitingPermission = null
             UpdateManager.download(offer, cacheOnly)
         } else {
             awaitingPermission = offer

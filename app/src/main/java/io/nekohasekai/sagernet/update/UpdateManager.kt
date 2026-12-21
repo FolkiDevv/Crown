@@ -91,7 +91,7 @@ object UpdateManager {
     private fun refreshCache() {
         scope.launch {
             try {
-                val cached = UpdateCache.restore()
+                val cached = UpdateCache.restore(cleanup = true)
                 val current = UpdateCache.current()
                 synchronized(this@UpdateManager) {
                     _ready.value = cached?.key
@@ -239,6 +239,10 @@ object UpdateManager {
                     UpdateNotifications.cancelProgress(app)
                     _state.value = State.Available(offer)
                 } else {
+                    if (cacheOnly && _state.value !is State.Installing) {
+                        _ready.value = null
+                        refreshCache()
+                    }
                     Logs.w("Update failed", e)
                     fail(offer, if (e is UpdateVerifier.Rejected) e.message!! else e.readableMessage)
                 }
