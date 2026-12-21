@@ -22,7 +22,10 @@ import io.nekohasekai.sagernet.databinding.LayoutUpdateBinding
 import io.nekohasekai.sagernet.ktx.launchCustomTab
 import io.nekohasekai.sagernet.ui.ThemedActivity
 import io.nekohasekai.sagernet.update.UpdateManager.State
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The updater UI (a dialog): check result, download progress, verification and install, driven by [UpdateManager]. */
 class UpdateActivity : ThemedActivity() {
@@ -30,18 +33,20 @@ class UpdateActivity : ThemedActivity() {
     companion object {
         private const val EXTRA_HANDOFF = "handoff"
         private const val EXTRA_INSTALL = "install"
-        private const val STATE_AWAITING_PERMISSION = "awaitingPermission"
+        internal const val EXTRA_READY = "ready"
+        private const val STATE_OFFER = "permissionOffer"
 
         /**
          * [handoff]: the simple interface underneath shows a found release in its own sheet, so this dialog closes
          * instead of offering it. [install]: starts the update of the offered release ([UpdateManager.State.Available])
          * at once (the sheet's «Обновить»), asking for the install permission first when needed.
          */
-        fun start(context: Context, handoff: Boolean = false, install: Boolean = false) {
+        fun start(context: Context, handoff: Boolean = false, install: UpdateChecker.Offer? = null) {
             context.startActivity(
                 Intent(context, UpdateActivity::class.java)
                     .putExtra(EXTRA_HANDOFF, handoff)
-                    .putExtra(EXTRA_INSTALL, install)
+                    .putExtra(EXTRA_INSTALL, install?.key)
+                    .putExtra(EXTRA_READY, install?.key?.takeIf { it == UpdateManager.ready.value })
             )
         }
     }
@@ -50,13 +55,14 @@ class UpdateActivity : ThemedActivity() {
 
     private lateinit var binding: LayoutUpdateBinding
     private var awaitingPermission: UpdateChecker.Offer? = null
+    private var cacheOnly = false
     private val handoff get() = intent.getBooleanExtra(EXTRA_HANDOFF, false)
 
     private val unknownSources = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val offer = awaitingPermission ?: return@registerForActivityResult
         if (canInstall()) {
             awaitingPermission = null
-            UpdateManager.download(offer)
+            UpdateManager.download(offer, cacheOnly)
         }
     }
 
@@ -66,31 +72,52 @@ class UpdateActivity : ThemedActivity() {
         binding = LayoutUpdateBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setFinishOnTouchOutside(false)
-        if (savedInstanceState == null) {
+        val pending = savedInstanceState?.getString(STATE_OFFER)
+        val ready = if (savedInstanceState == null) intent.getStringExtra(EXTRA_READY) else null
+        if (ready != null || pending != null) {
+            cacheOnly = ready != null || savedInstanceState?.getBoolean(EXTRA_READY) == true
+        } else if (savedInstanceState == null) {
             val state = UpdateManager.state.value
-            if (intent.getBooleanExtra(EXTRA_INSTALL, false)) {
+            val install = intent.getStringExtra(EXTRA_INSTALL)
+            if (install != null) {
                 // Rendering starts below, after the download (or the permission question) has taken over.
-                if (state is State.Available) startUpdate(state.offer)
+                if (state is State.Available && state.offer.key == install) startUpdate(state.offer)
             } else if (state is State.Idle || state is State.UpToDate || state is State.Available ||
                 // Also a quiet check on entry, which then shows its result here like this one.
                 state is State.Checking || state is State.Failed && state.offer == null
             ) {
                 UpdateManager.check()
             }
-        } else if (savedInstanceState.getBoolean(STATE_AWAITING_PERMISSION)) {
-            // Recreated while asking for the install permission (a rotation, or while in the system settings).
-            awaitingPermission = (UpdateManager.state.value as? State.Available)?.offer
         }
         lifecycleScope.launch {
+            if (ready != null || pending != null) openStored(ready ?: pending!!, cacheOnly)
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                UpdateManager.state.collect { render(it) }
+                combine(UpdateManager.state, UpdateManager.ready) { state, _ -> state }.collect { render(it) }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val key = intent.getStringExtra(EXTRA_READY) ?: return
+        lifecycleScope.launch { openStored(key, true) }
+    }
+
+    private suspend fun openStored(key: String, localOnly: Boolean) {
+        val offer = withContext(Dispatchers.IO) { UpdateCache.current() }
+        if (offer == null || offer.key != key || UpdateManager.unwanted(offer)) {
+            Toast.makeText(this, R.string.update_error_version, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (UpdateManager.state.value is State.Checking) UpdateManager.cancel()
+        UpdateManager.offer(offer)
+        if ((UpdateManager.state.value as? State.Available)?.offer === offer) startUpdate(offer, localOnly)
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_AWAITING_PERMISSION, awaitingPermission != null)
+        outState.putString(STATE_OFFER, awaitingPermission?.key)
+        outState.putBoolean(EXTRA_READY, cacheOnly)
     }
 
     override fun onStart() {
@@ -107,7 +134,7 @@ class UpdateActivity : ThemedActivity() {
 
     private fun render(state: State) {
         awaitingPermission?.let {
-            if (state is State.Available) return renderPermission(it)
+            if (state is State.Available && state.offer.key == it.key) return renderPermission(it)
             awaitingPermission = null
         }
         binding.progressText.visibility = View.GONE
@@ -207,10 +234,13 @@ class UpdateActivity : ThemedActivity() {
             finish()
         }
         if (offer.installable) {
+            val ready = UpdateManager.ready.value == offer.key
             buttons(
                 neutral = getString(R.string.update_action_browser) to { openReleasePage(offer) },
                 negative = later,
-                positive = getString(R.string.update_action_update) to { startUpdate(offer) },
+                positive = getString(if (ready) R.string.update_action_install else R.string.update_action_update) to {
+                    startUpdate(offer, ready)
+                },
             )
         } else {
             buttons(
@@ -235,9 +265,10 @@ class UpdateActivity : ThemedActivity() {
         )
     }
 
-    private fun startUpdate(offer: UpdateChecker.Offer) {
+    private fun startUpdate(offer: UpdateChecker.Offer, localOnly: Boolean = UpdateManager.ready.value == offer.key) {
+        cacheOnly = localOnly
         if (canInstall()) {
-            UpdateManager.download(offer)
+            UpdateManager.download(offer, cacheOnly)
         } else {
             awaitingPermission = offer
             renderPermission(offer)

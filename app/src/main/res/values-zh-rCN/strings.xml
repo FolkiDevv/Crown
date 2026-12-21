@@ -1406,6 +1406,9 @@
     <string name="update_action_later">稍后</string>
     <string name="update_action_retry">重试</string>
     <string name="update_action_skip">跳过此版本</string>
+    <string name="update_action_install">安装</string>
+    <string name="update_wifi">通过 Wi-Fi 下载更新</string>
+    <string name="update_wifi_summary">仅通过不限流量的 Wi-Fi 下载，点按后才会安装。</string>
     <string name="update_action_update">更新</string>
     <string name="update_browser_only">此更新无法在应用内安装（%s）。请从发布页下载。</string>
     <string name="update_channel_beta">更新通道：正式版与预发布版</string>

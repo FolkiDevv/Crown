@@ -86,5 +86,11 @@
             app:key="updateCheckAuto"
             app:summary="@string/update_check_auto_sum"
             app:title="@string/update_check_auto" />
+        <SwitchPreference
+            app:defaultValue="true"
+            app:dependency="updateCheckAuto"
+            app:key="updateWifi"
+            app:summary="@string/update_wifi_summary"
+            app:title="@string/update_wifi" />
     </PreferenceCategory>
 </PreferenceScreen>

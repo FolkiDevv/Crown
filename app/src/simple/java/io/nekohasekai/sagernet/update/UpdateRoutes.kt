@@ -28,7 +28,8 @@ import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 internal object UpdateRoutes {
-    fun transport(timeoutSeconds: Long = 30) = UpdateTransport { previous, failure, status ->
+    fun transport(timeoutSeconds: Long = 30, guard: () -> Unit = {}) = UpdateTransport { previous, failure, status ->
+        guard()
         val cm = SagerNet.connectivity
         val active = cm.activeNetwork
         val vpn = active?.takeIf { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
@@ -65,6 +66,7 @@ internal object UpdateRoutes {
             "direct" -> builder.bind(physical ?: return@UpdateTransport null)
             else -> return@UpdateTransport null
         }
+        guard()
         UpdateTransport.Attempt(if (path == "direct" || path == "system") "direct" else "tunnel", builder.build())
     }
 

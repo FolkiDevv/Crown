@@ -1830,6 +1830,9 @@
     <string name="update_browser_only">This update cannot be installed from the app (%s). Download it from the release page.</string>
     <string name="update_reason_no_manifest">the release has no update manifest</string>
     <string name="update_reason_no_abi">no APK for %s</string>
+    <string name="update_action_install">Install</string>
+    <string name="update_wifi">Download updates over Wi-Fi</string>
+    <string name="update_wifi_summary">Download on unmetered Wi-Fi and wait for you to start installation.</string>
     <string name="update_action_update">Update</string>
     <string name="update_action_browser">Open in browser</string>
     <string name="update_action_later">Later</string>

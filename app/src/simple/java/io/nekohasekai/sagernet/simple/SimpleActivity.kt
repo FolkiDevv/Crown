@@ -1395,6 +1395,7 @@ private fun SettingsSection(
                 setNightMode = settings::setNightMode,
                 setAdvanced = settings::setAdvanced,
                 setUpdateCheck = settings::setUpdateCheck,
+                setUpdateWifi = settings::setUpdateWifi,
                 setBetaUpdates = settings::setBetaUpdates,
                 setExternalControl = settings::setExternalControl,
                 openClassicScreen = openClassicScreen,

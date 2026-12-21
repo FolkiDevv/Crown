@@ -1,9 +1,12 @@
 package io.nekohasekai.sagernet.update
 
 import android.content.Context
+import androidx.preference.PreferenceDataStore
 import androidx.work.Constraints
 import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequest
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkerParameters
@@ -13,7 +16,10 @@ import androidx.work.multiprocess.RemoteWorkManager
 import androidx.work.multiprocess.RemoteWorkerService
 import com.google.common.util.concurrent.ListenableFuture
 import io.nekohasekai.sagernet.BuildConfig
+import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.SettingsRegistry
+import io.nekohasekai.sagernet.database.preference.OnPreferenceDataStoreChangeListener
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
@@ -25,19 +31,35 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** The Android-only daily update check (updateCheckAuto): a notification when a newer release exists. */
-object UpdateScheduler {
+object UpdateScheduler : OnPreferenceDataStoreChangeListener {
 
     private const val WORK_NAME = "UpdateCheck"
 
-    /**
-     * (Re)schedules or cancels the daily check; [keepExisting] (app start) leaves a scheduled check alone. [enabled]
-     * overrides updateCheckAuto from a change listener, which runs before the new value is stored.
-     */
-    fun schedule(keepExisting: Boolean = false, enabled: Boolean? = null) {
+    fun start() {
+        DataStore.configurationStore.registerChangeListener(this)
+        schedule(keepExisting = true)
+    }
+
+    // Both interfaces write the same store. Only act after the write is visible to :bg.
+    override fun onPreferenceDataStoreChanged(store: PreferenceDataStore, key: String) {
+        if (key == Key.UPDATE_CHECK_AUTO) schedule(keepExisting = false)
+        if (key == Key.UPDATE_CHECK_AUTO || key == "updateWifi" || key == Key.UPDATE_SKIPPED_VERSION_CODE ||
+            key == SettingsRegistry.ALLOW_BETA_UPDATE.key) {
+            runOnDefaultDispatcher {
+                try {
+                    UpdateCache.settingsChanged()
+                } catch (e: Exception) {
+                    Logs.w("UpdateScheduler: cannot refresh prefetch", e)
+                }
+            }
+        }
+    }
+
+    private fun schedule(keepExisting: Boolean) {
         runOnDefaultDispatcher {
             val workManager = RemoteWorkManager.getInstance(app)
             try {
-                if (!BuildConfig.IN_APP_UPDATER || !(enabled ?: DataStore.updateCheckAuto)) {
+                if (!BuildConfig.IN_APP_UPDATER || !DataStore.updateCheckAuto) {
                     workManager.cancelUniqueWork(WORK_NAME).await()
                     return@runOnDefaultDispatcher
                 }
@@ -59,6 +81,26 @@ object UpdateScheduler {
         }
     }
 
+    internal suspend fun cancelPrefetch(key: String) {
+        RemoteWorkManager.getInstance(app).cancelUniqueWork("UpdatePrefetch-$key").await()
+    }
+
+    internal suspend fun enqueue(offer: UpdateChecker.Offer) {
+        if (!UpdatePolicy.allows(offer)) return
+        val request = OneTimeWorkRequest.Builder(UpdatePrefetch::class.java)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED)
+                .setRequiresStorageNotLow(true).build())
+            .setInputData(Data.Builder()
+                .putString(RemoteListenableWorker.ARGUMENT_PACKAGE_NAME, app.packageName)
+                .putString(RemoteListenableWorker.ARGUMENT_CLASS_NAME, RemoteWorkerService::class.java.name)
+                .putString("offer", offer.key)
+                .build())
+            .build()
+        RemoteWorkManager.getInstance(app).enqueueUniqueWork(
+            "UpdatePrefetch-${offer.key}", ExistingWorkPolicy.KEEP, request
+        ).await()
+    }
+
     private suspend fun <T> ListenableFuture<T>.await(): T = suspendCancellableCoroutine { cont ->
         addListener({
             try {
@@ -72,13 +114,7 @@ object UpdateScheduler {
     class CheckTask(appContext: Context, params: WorkerParameters) : RemoteCoroutineWorker(appContext, params) {
         override suspend fun doRemoteWork(): Result {
             if (!BuildConfig.IN_APP_UPDATER || !DataStore.updateCheckAuto) return Result.success()
-            val result = withContext(Dispatchers.IO) { UpdateChecker.check(applicationContext) }
-            if (result is UpdateChecker.Result.Available) {
-                val offer = result.offer
-                if (offer.versionCode == 0L || offer.versionCode != DataStore.updateSkippedVersionCode) {
-                    UpdateNotifications.available(applicationContext, offer)
-                }
-            }
+            withContext(Dispatchers.IO) { UpdateCache.check(notes = false, automatic = true) }
             return Result.success()
         }
     }

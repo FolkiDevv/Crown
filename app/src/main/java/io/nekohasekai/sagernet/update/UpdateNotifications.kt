@@ -72,7 +72,7 @@ object UpdateNotifications {
         )
     }
 
-    fun available(context: Context, offer: UpdateChecker.Offer) {
+    fun available(context: Context, offer: UpdateChecker.Offer, ready: Boolean = false) {
         val builder = builder(context)
             .setSmallIcon(R.drawable.ic_baseline_update_24)
             .setContentTitle(context.getString(R.string.update_notification_available, offer.versionName))
@@ -81,6 +81,17 @@ object UpdateNotifications {
             .setAutoCancel(true)
             // Read back by cancelInstalled once this version (or a newer one) is installed.
             .addExtras(Bundle().apply { putString(EXTRA_VERSION_NAME, offer.versionName) })
+        if (ready) {
+            // Non-exported activity, immutable, distinct per manifest. Never trust launcher extras to install.
+            val install = PendingIntent.getActivity(
+                context, 3, Intent(context, UpdateActivity::class.java)
+                    .setAction(offer.key).putExtra(UpdateActivity.EXTRA_READY, offer.key)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setContentText(context.getString(R.string.update_notification_tap_install))
+                .setContentIntent(install)
+                .addAction(0, context.getString(R.string.update_action_install), install)
+        }
         if (offer.versionCode > 0) {
             builder.addAction(
                 0, context.getString(R.string.update_action_skip),

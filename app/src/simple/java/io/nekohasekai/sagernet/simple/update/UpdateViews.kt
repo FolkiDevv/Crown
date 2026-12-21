@@ -70,7 +70,7 @@ object UpdateActions {
     fun update(context: Context, offer: UpdateChecker.Offer) {
         if (offer.installable) {
             UpdateManager.offer(offer)
-            UpdateActivity.start(context, handoff = true, install = true)
+            UpdateActivity.start(context, handoff = true, install = offer)
         } else {
             releasePage(context, offer)
             UpdateManager.dismiss()
@@ -89,6 +89,16 @@ object UpdateActions {
 
     /** «Позже», or the sheet swiped away: the home card stays until the update is installed. */
     fun later() = UpdateManager.dismiss()
+}
+
+@Composable
+private fun updateLabel(offer: UpdateChecker.Offer): Int {
+    val ready by UpdateManager.ready.collectAsStateWithLifecycle()
+    return when {
+        !offer.installable -> R.string.update_action_browser
+        ready == offer.key -> R.string.update_action_install
+        else -> R.string.update_action_update
+    }
 }
 
 /**
@@ -192,7 +202,7 @@ fun UpdateSheet(offer: UpdateChecker.Offer, onUpdate: () -> Unit, onReleasePage:
                     Button(onClick = onUpdate, modifier = buttonModifier) {
                         Text(
                             stringResource(
-                                if (offer.installable) R.string.update_action_update else R.string.update_action_browser
+                                updateLabel(offer)
                             )
                         )
                     }
@@ -312,7 +322,7 @@ fun UpdateCard(offer: UpdateChecker.Offer, modifier: Modifier = Modifier) {
                 modifier = buttonModifier,
             ) { Text(stringResource(R.string.simple_update_whats_new)) }
             Button(onClick = { UpdateActions.update(context, offer) }, modifier = buttonModifier) {
-                Text(stringResource(if (offer.installable) R.string.update_action_update else R.string.update_action_browser))
+                Text(stringResource(updateLabel(offer)))
             }
         }
     }
