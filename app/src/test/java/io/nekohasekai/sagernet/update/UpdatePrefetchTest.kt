@@ -20,6 +20,22 @@ import java.util.zip.ZipOutputStream
 class UpdatePrefetchTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun manualWaitObservesOnlyChangesToTheOfferedPartial() {
+        val seen = mutableListOf<Long>()
+        val observe = UpdateFiles(temp.root).observeProgress("current", 10) { seen.add(it) }
+        temp.newFile("old.part.apk").writeText("old")
+        observe()
+        val part = temp.newFile("current.part.apk")
+        part.writeText("one")
+        observe()
+        observe()
+        part.appendText("two")
+        observe()
+        part.delete()
+        observe()
+        assertEquals(listOf(3L, 6L), seen)
+    }
+
     @Test fun wifiArrivalAndLossRequireEveryCapability() {
         assertFalse(UpdatePolicy.eligible(null))
         assertTrue(UpdatePolicy.wifi(true, true, true, true, true))

@@ -13,11 +13,12 @@ import kotlin.coroutines.coroutineContext
 internal class UpdateLock(private val file: File) {
     private val mutex = Mutex()
 
-    suspend fun <T> hold(block: suspend () -> T): T = mutex.withLock {
+    suspend fun <T> hold(waiting: () -> Unit = {}, block: suspend () -> T): T = mutex.withLock {
         RandomAccessFile(file, "rw").use { handle ->
             val channel = handle.channel
             var lock = channel.tryLock()
             while (lock == null) {
+                waiting()
                 delay(150)
                 lock = channel.tryLock()
             }
@@ -37,9 +38,24 @@ internal class UpdateFiles(private val directory: File) {
 
     fun apk(key: String) = File(directory, "$key.apk")
 
-    suspend fun <T> exclusive(block: suspend () -> T): T {
+    private fun partial(key: String) = File(directory, "$key.part.apk")
+
+    suspend fun <T> exclusive(waiting: () -> Unit = {}, block: suspend () -> T): T {
         directory.mkdirs()
-        return transfer.hold { block() }
+        return transfer.hold(waiting, block)
+    }
+
+    // The worker in :bg owns the file. Observe only its length until we acquire the lock.
+    fun observeProgress(key: String, size: Long, progress: ((Long) -> Unit)?): () -> Unit {
+        val part = partial(key)
+        var last = 0L
+        return {
+            val done = part.length()
+            if (done in 1..size && done != last) {
+                last = done
+                progress?.invoke(done)
+            }
+        }
     }
 
     /** Caller holds the transfer lock. Clean interrupted writes and files left by the old updater. */
@@ -58,7 +74,7 @@ internal class UpdateFiles(private val directory: File) {
     ): File {
         prune(key)
         val target = apk(key)
-        val part = File(directory, "$key.part.apk")
+        val part = partial(key)
         if (target.isFile) {
             part.delete()
             validate(target, verify)

@@ -140,7 +140,7 @@ internal object UpdateCache {
         verifying: () -> Unit = {},
         guard: () -> Unit = {},
         use: (File) -> Unit,
-    ) = files.exclusive {
+    ) = files.exclusive(waiting = files.observeProgress(offer.key, offer.expected!!.size, progress)) {
         fun checkCurrent() {
             if (current()?.key != offer.key) throw IOException(app.getString(R.string.update_error_version))
             guard()
