@@ -16,11 +16,19 @@ import io.nekohasekai.sagernet.bg.test.TestEngine
 import io.nekohasekai.sagernet.bg.test.TestSpec
 import io.nekohasekai.sagernet.group.SubscriptionQueue
 import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
+import io.nekohasekai.sagernet.update.UpdateRoutes
 
 // Always-bindable :bg host for the probe boxes, so the main process never loads the core.
 class CoreService : Service() {
 
     private val binder = object : ICoreService.Stub() {
+
+        override fun nextUpdateRoute(
+            previous: String, failure: String, status: Int, vpn: Boolean, physical: Boolean,
+            address: String, port: Int, username: String?, password: String?,
+        ) = UpdateRoutes.choose(
+            previous, failure, status, vpn, physical, UpdateRoutes.Mixed(address, port, username, password),
+        )
 
         override fun startTest(spec: TestSpec, cb: ITestSessionCallback): Int = TestEngine.start(spec, cb)
 
