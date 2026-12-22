@@ -10,12 +10,18 @@
 #   <dist-dir>    release_assets.py output: throne-update.json and the APKs it names
 #   environment   CROWN_TELEMETRY_URL (https://host[:port]) and TELEMETRY_UPLOAD_TOKEN
 #
-# It never fails the release: every problem is a ::warning:: line and the exit code is 0. It never prints the backend
+# Every problem is an ::error:: line and a line of the job summary, the rest still uploads, and the exit code is then 1:
+# the job turns red, but the release is already published, and "Re-run failed jobs" repeats only the upload. It never prints the backend
 # address or the token (curl runs silent, the token goes in a header file), only paths, codes and build-ids.
 
 set -uo pipefail
 
-warn() { echo "::warning::Telemetry upload: $*"; }
+FAILED=0
+fail() {
+  FAILED=1
+  echo "::error::Telemetry upload: $*"
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "- Telemetry upload: $*" >> "$GITHUB_STEP_SUMMARY"
+}
 
 DIST=${1:-}
 MAPPING=${2:-}
@@ -55,7 +61,7 @@ error_code() {
 
 ok() { [[ "$1" == 2[0-9][0-9] ]]; }
 
-# gosymindex <abi> <stdout file> <arguments...>: runs the tool; on failure warns. Its stderr may quote text of the
+# gosymindex <abi> <stdout file> <arguments...>: runs the tool; on failure reports it. Its stderr may quote text of the
 # library (section or function names), so it is printed only behind a prefix: no line of it reaches the runner as a
 # workflow command.
 gosymindex() {
@@ -64,7 +70,7 @@ gosymindex() {
   if [ -n "$GOSYMINDEX" ] && "$GOSYMINDEX" "$@" > "$out" 2> "$TMP/err"; then
     return 0
   fi
-  warn "$abi: gosymindex failed, no symbols for it"
+  fail "$abi: gosymindex failed, no symbols for it"
   [ -f "$TMP/err" ] && tr -d '\r' < "$TMP/err" | head -n 5 | sed 's/^/  gosymindex: /'
   rm -f "$TMP/err"
   return 1
@@ -72,19 +78,19 @@ gosymindex() {
 
 main() {
   if [ -z "$BASE" ]; then
-    warn "no CROWN_TELEMETRY_URL, nothing uploaded"
+    fail "no CROWN_TELEMETRY_URL, nothing uploaded"
     return
   fi
   if [ -z "$TOKEN" ]; then
-    warn "no TELEMETRY_UPLOAD_TOKEN, nothing uploaded"
+    fail "no TELEMETRY_UPLOAD_TOKEN, nothing uploaded"
     return
   fi
   if [[ "$BASE" != https://* ]]; then
-    warn "CROWN_TELEMETRY_URL is not https://, nothing uploaded"
+    fail "CROWN_TELEMETRY_URL is not https://, nothing uploaded"
     return
   fi
   if [[ "$TOKEN" =~ [[:space:][:cntrl:]] ]]; then
-    warn "TELEMETRY_UPLOAD_TOKEN contains whitespace, nothing uploaded"
+    fail "TELEMETRY_UPLOAD_TOKEN contains whitespace, nothing uploaded"
     return
   fi
   (umask 077 && printf 'Authorization: Bearer %s\n' "$TOKEN" > "$AUTH")
@@ -93,7 +99,7 @@ main() {
   vc=$(jq -r '.versionCode' "$manifest" 2> /dev/null) || vc=
   abis=$(jq -r '.assets | keys[]' "$manifest" 2> /dev/null) || abis=
   if ! [[ "$vc" =~ ^[1-9][0-9]*$ ]] || [ -z "$abis" ]; then
-    warn "cannot read versionCode and assets of $manifest, nothing uploaded"
+    fail "cannot read versionCode and assets of $manifest, nothing uploaded"
     return
   fi
 
@@ -102,19 +108,19 @@ main() {
   declare -A idof
   for abi in $abis; do
     if ! [[ "$abi" =~ ^[a-z0-9_-]+$ ]]; then
-      warn "unexpected ABI name in $manifest, skipped"
+      fail "unexpected ABI name in $manifest, skipped"
       continue
     fi
     apk=$DIST/$(jq -r --arg abi "$abi" '.assets[$abi].name' "$manifest")
     so=$TMP/$abi.so
     if ! unzip -p "$apk" "lib/$abi/libthrone.so" > "$so" 2> /dev/null || [ ! -s "$so" ]; then
-      warn "$abi: no lib/$abi/libthrone.so in $(basename "$apk"), no symbols for it"
+      fail "$abi: no lib/$abi/libthrone.so in $(basename "$apk"), no symbols for it"
       continue
     fi
     gosymindex "$abi" "$TMP/$abi.id" -build-id -abi "$abi" "$so" || continue
     id=$(head -n 1 "$TMP/$abi.id")
     if ! [[ "$id" =~ ^[0-9a-f]{16,64}$ ]]; then
-      warn "$abi: no build-id, no symbols for it"
+      fail "$abi: no build-id, no symbols for it"
       continue
     fi
     idof[$abi]=$id
@@ -124,9 +130,9 @@ main() {
 
   # 2. The R8 mapping first: Java frames are most of the crashes, and it must not wait for the symbol indexes.
   if [ ${#ids[@]} -eq 0 ]; then
-    warn "no libthrone.so build-id, the mapping of versionCode $vc is not uploaded (Crown-Build-Ids is required)"
+    fail "no libthrone.so build-id, the mapping of versionCode $vc is not uploaded (Crown-Build-Ids is required)"
   elif [ ! -s "$MAPPING" ]; then
-    warn "no mapping file, the mapping of versionCode $vc is not uploaded"
+    fail "no mapping file, the mapping of versionCode $vc is not uploaded"
   else
     local header
     header=$(IFS=,; echo "${ids[*]}")
@@ -135,7 +141,7 @@ main() {
     if ok "$code"; then
       echo "mapping $vc ($header): $code"
     else
-      warn "mapping $vc: PUT answered $code$(error_code)"
+      fail "mapping $vc: PUT answered $code$(error_code)"
     fi
   fi
 
@@ -151,14 +157,14 @@ main() {
         ;;
       404) ;;
       *)
-        warn "symbols $abi $id: HEAD answered $code, not uploaded"
+        fail "symbols $abi $id: HEAD answered $code, not uploaded"
         continue
         ;;
     esac
     index=$TMP/$abi.idx
     gosymindex "$abi" /dev/null -abi "$abi" -o "$index" "$TMP/$abi.so" || continue
     if [ "$(head -n 1 "$index" | sed -n 's/^gosymindex 1 build-id=\([0-9a-f]*\) .*/\1/p')" != "$id" ]; then
-      warn "$abi: the index does not carry build-id $id, not uploaded"
+      fail "$abi: the index does not carry build-id $id, not uploaded"
       continue
     fi
     gzip -9n < "$index" > "$index.gz"
@@ -167,10 +173,10 @@ main() {
     if ok "$code"; then
       echo "symbols $abi $id: $code"
     else
-      warn "symbols $abi $id: PUT answered $code$(error_code)"
+      fail "symbols $abi $id: PUT answered $code$(error_code)"
     fi
   done
 }
 
 main
-exit 0
+exit "$FAILED"

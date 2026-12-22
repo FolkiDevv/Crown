@@ -153,6 +153,15 @@ class TelemetryContractTest {
     }
 
     @Test
+    fun a403OfTheProxyIsRefusedAndOneOfTheBackendIsKept() {
+        for (body in listOf(null, "", "<html>403 Forbidden</html>")) {
+            assertEquals(TelemetryProtocol.EventsReaction.Refused(403), TelemetryProtocol.eventsReaction(TelemetryProtocol.Answer(403, body, null)))
+        }
+        assertEquals(TelemetryProtocol.EventsReaction.Keep(403, "blocked"),
+            TelemetryProtocol.eventsReaction(TelemetryProtocol.Answer(403, """{"error":"blocked"}""", null)))
+    }
+
+    @Test
     fun a200WithoutAParsedBodyKeepsTheEvents() {
         for (body in listOf(null, "", "<html><body>proxy</body></html>", "{}", """{"accepted":"2","duplicates":0,"dropped":0}""",
             """{"accepted":-1,"duplicates":0,"dropped":0}""", """{"accepted":1.5,"duplicates":0,"dropped":0}""", "[]")) {
@@ -242,6 +251,79 @@ class TelemetryContractTest {
             store.insert(QueuedEvent(id, 1, now.t, now.mono, 1, JSONObject().put("id", id).put("type", "t").toString()), now)
         }
         return store.oldest(n).map { it.seq }
+    }
+
+    /** An event of version [vc] with [values] JSON values of its own. */
+    private fun queueEvent(i: Int, vc: Long, values: Int) {
+        val id = "%032x".format(i)
+        val body = JSONObject().put("id", id).put("type", "t").put("v", org.json.JSONArray(List(values) { it }))
+        store.insert(QueuedEvent(id, vc, now.t, now.mono, 1, body.toString()), now)
+    }
+
+    /** The packets loop of the sender against a proxy that answers 403 by [refuses]; the delivered `vc`, in order. */
+    private fun drain(maxPackets: Int = 20, refuses: (TelemetryProtocol.Packet) -> Boolean): Pair<List<Long>, Int> {
+        val split = TelemetryProtocol.PacketSplit()
+        val delivered = ArrayList<Long>()
+        var packets = 0
+        while (packets < maxPackets) {
+            val vc = store.oldestVersion(split.aside) ?: break
+            val packet = TelemetryProtocol.packet(header(), store.oldestOf(vc, split.maxEvents, split.aside), maxEvents = split.maxEvents)!!
+            packets++
+            val answer = if (refuses(packet)) TelemetryProtocol.Answer(403, "<html/>", null) else TelemetryProtocol.Answer(200, fixture("events.200.json"), null)
+            val reaction = TelemetryProtocol.eventsReaction(answer)
+            SenderState.applyEvents(store, packet.seqs, reaction)
+            if (reaction is TelemetryProtocol.EventsReaction.Delivered) {
+                repeat(packet.seqs.size) { delivered += vc }
+                split.delivered()
+            } else if (!split.refused(packet.seqs)) {
+                break
+            }
+        }
+        return delivered to packets
+    }
+
+    private fun valuesOf(packet: TelemetryProtocol.Packet) = TelemetryProtocol.values(JSONObject(String(packet.bytes, Charsets.UTF_8)))
+
+    @Test
+    fun aPacketStaysUnderTheValuesTheProxyAllows() {
+        repeat(200) { queueEvent(it, 1, 15) }
+        val packet = TelemetryProtocol.packet(header(), store.oldest(200))!!
+        assertTrue("values ${valuesOf(packet)}", valuesOf(packet) in 850..TelemetryProtocol.MAX_VALUES)
+        // One event over the limit still goes, alone.
+        store.clearQueue()
+        repeat(2) { queueEvent(it, 1, 2000) }
+        assertEquals(1, TelemetryProtocol.packet(header(), store.oldest(2))!!.seqs.size)
+    }
+
+    @Test
+    fun aRefusedPacketIsSplitAndTheQueueReachesTheNewVersion() {
+        // Issue #183: events of an old version in front, the proxy refuses their packet.
+        repeat(60) { queueEvent(it, 1, 10) }
+        repeat(5) { queueEvent(100 + it, 2, 10) }
+        val (delivered, _) = drain { valuesOf(it) > 300 }
+        assertEquals(List(60) { 1L } + List(5) { 2L }, delivered)
+        assertEquals(0L, store.size().first)
+        assertEquals(0L, store.dropped().rejected)
+    }
+
+    @Test
+    fun anEventRefusedAloneDoesNotHoldUpTheRest() {
+        queueEvent(1, 1, 5000)
+        repeat(30) { queueEvent(10 + it, 2, 10) }
+        val (delivered, _) = drain { valuesOf(it) > 1000 }
+        assertEquals(List(30) { 2L }, delivered)
+        // It stays for the next attempt.
+        assertEquals(listOf("%032x".format(1)), store.oldest(10).map { it.id })
+    }
+
+    @Test
+    fun aProxyThatRefusesEverythingEndsTheAttemptAndKeepsTheQueue() {
+        repeat(500) { queueEvent(it, 1, 10) }
+        val (delivered, packets) = drain { true }
+        assertEquals(emptyList<Long>(), delivered)
+        assertTrue("packets $packets", packets <= 10)
+        assertEquals(500L, store.size().first)
+        assertEquals(0L, store.dropped().rejected)
     }
 
     @Test
