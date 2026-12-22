@@ -32,6 +32,7 @@ CROWN_CORE_REF=<полный хэш коммита>
 | `main` | то, что выпущено | pull request из `develop` (выпуск) или из `hotfix/…` |
 
 - **Фича**: ветка от `develop` → pull request в `develop`. Прогоняется CI (тесты и debug-сборка), ничего не публикуется.
+- **Что CI пропускает** (`buildScript/ci_plan.sh`): сборку pull request'а, который не меняет ничего, что читают приложение и тесты (документация, скиллы, настройки ревью), и повторную сборку после merge, если точно такой же код уже прошёл CI в pull request'е. Проверка при этом зелёная, причина — в шаге Plan.
 - **Выпуск**: pull request `develop` → `main`. После merge workflow **Release** собирает и публикует сборку. Проверка **Release plan** в этом pull request заранее пишет, что именно выйдет.
 - **Hotfix**: ветка `hotfix/…` от `main` → pull request в `main` (тоже публикует сборку), затем `main` сливается обратно в `develop`.
 
