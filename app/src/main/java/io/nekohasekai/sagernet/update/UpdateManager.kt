@@ -3,19 +3,22 @@ package io.nekohasekai.sagernet.update
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.os.Build
+import androidx.core.content.ContextCompat
 import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.bg.ProxyService
 import io.nekohasekai.sagernet.bg.VpnService
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
-import io.nekohasekai.sagernet.ktx.USER_AGENT
+import io.nekohasekai.sagernet.ktx.broadcastReceiver
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.readableMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -24,11 +27,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import okhttp3.Call
-import okhttp3.Request
-import java.io.File
-import java.io.IOException
-import kotlin.coroutines.coroutineContext
 
 /**
  * Main-process updater state shared by [UpdateActivity] and the notifications: one check or download at a time
@@ -56,9 +54,6 @@ object UpdateManager {
 
     @Volatile
     private var job: Job? = null
-
-    @Volatile
-    private var call: Call? = null
 
     private val _dialogShown = MutableStateFlow(false)
 
@@ -90,14 +85,40 @@ object UpdateManager {
     /** How often entering the app asks GitHub again; in between, the release found last is offered again. */
     private const val ENTRY_INTERVAL = 6 * 60 * 60 * 1000L
 
-    private fun updateDir(context: Context) = File(context.noBackupFilesDir, "update")
+    private val _ready = MutableStateFlow<String?>(null)
+    val ready: StateFlow<String?> get() = _ready
 
-    /** Main-process start: leftovers of a finished or interrupted update. */
+    private var cacheRevision = 0L
+
+    @Synchronized
+    private fun refreshCache(cleanup: Boolean = false) {
+        val revision = ++cacheRevision
+        scope.launch {
+            try {
+                val cached = UpdateCache.restore(cleanup)
+                val current = UpdateCache.current()
+                synchronized(this@UpdateManager) {
+                    if (revision != cacheRevision) return@launch
+                    _ready.value = cached?.key?.takeIf { it == current?.key }
+                    if (_known.value?.installable == true && _known.value?.key != current?.key) _known.value = null
+                    val shown = (_state.value as? State.Available)?.offer
+                    if (shown?.installable == true && shown.key != current?.key) _state.value = State.Idle
+                    if (cached != null && cached.key == current?.key && !unwanted(cached) &&
+                        DataStore.updateCheckAuto && _known.value?.key != cached.key) _known.value = cached
+                }
+            } catch (e: Exception) {
+                Logs.w("Cannot restore update cache", e)
+            }
+        }
+    }
+
     fun onAppStart(context: Context) {
-        scope.launch { updateDir(context).deleteRecursively() }
+        ContextCompat.registerReceiver(context, broadcastReceiver { _, _ -> refreshCache() },
+            IntentFilter(UpdateCache.CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        refreshCache(cleanup = true)
         // A notification may still offer the release installed meanwhile (from the browser, or another way).
         UpdateNotifications.cancelInstalled(context)
-        if (BuildConfig.IN_APP_UPDATER) UpdateScheduler.schedule(keepExisting = true)
+        if (BuildConfig.IN_APP_UPDATER) UpdateScheduler.start()
     }
 
     /**
@@ -113,10 +134,22 @@ object UpdateManager {
         quietCheck = quiet
         _state.value = State.Checking
         job = scope.launch {
-            val result = UpdateChecker.check(app, withNotes = true)
+            val checked = UpdateCache.check(if (quiet) UpdateCache.Check.ENTRY else UpdateCache.Check.MANUAL)
+            val revision = synchronized(this@UpdateManager) { cacheRevision }
+            val cached = try {
+                UpdateCache.restore()
+            } catch (_: Exception) {
+                null
+            }
+            val result = if (checked is UpdateChecker.Result.Failed && cached != null)
+                UpdateChecker.Result.Available(cached) else checked
             synchronized(this@UpdateManager) {
                 // Inside the lock: cancel() takes it too, so a cancelled check never sets the state.
                 ensureActive()
+                if (revision == cacheRevision) {
+                    cacheRevision++
+                    _ready.value = cached?.key
+                }
                 when (result) {
                     is UpdateChecker.Result.UpToDate -> {
                         _known.value = null
@@ -182,38 +215,55 @@ object UpdateManager {
     }
 
     @Synchronized
-    fun download(offer: UpdateChecker.Offer) {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun download(offer: UpdateChecker.Offer, cacheOnly: Boolean) {
         if (_state.value.busy || !offer.installable) return
         UpdateNotifications.cancelAvailable(app)
-        _state.value = State.Downloading(offer, 0, offer.expected!!.size)
-        job = scope.launch {
+        val size = offer.expected!!.size
+        _state.value = if (cacheOnly) State.Verifying(offer) else State.Downloading(offer, 0, size)
+        job = scope.launch(start = CoroutineStart.ATOMIC) {
             try {
-                val file = fetch(offer)
-                _state.value = State.Verifying(offer)
-                UpdateVerifier.verify(app, file, offer)
-                _state.value = State.Installing(offer)
-                if (isServiceRunning()) DataStore.resumeAfterUpdate = DataStore.selectedProxy
-                UpdateNotifications.cancelProgress(app)
-                UpdateInstaller.install(app, file)
+                ensureActive()
+                UpdateCache.prepare(
+                    offer,
+                    progress = if (cacheOnly) null else { done ->
+                        _state.value = State.Downloading(offer, done, size)
+                        UpdateNotifications.progress(app, offer, done, size)
+                    },
+                    verifying = { _state.value = State.Verifying(offer) },
+                ) { file ->
+                    synchronized(this@UpdateManager) {
+                        ensureActive()
+                        cacheRevision++
+                        _ready.value = offer.key
+                        _state.value = State.Installing(offer)
+                    }
+                    DataStore.resumeAfterUpdate = if (isServiceRunning()) DataStore.selectedProxy else 0
+                    UpdateNotifications.cancelAvailable(app)
+                    UpdateNotifications.cancelProgress(app)
+                    UpdateInstaller.install(app, file)
+                }
             } catch (e: Exception) {
                 // cancel() aborts the HTTP call too, which surfaces as an IOException
                 if (e is CancellationException || !isActive) {
                     UpdateNotifications.cancelProgress(app)
                     _state.value = State.Available(offer)
                 } else {
+                    if (cacheOnly && _state.value !is State.Installing) {
+                        _ready.value = null
+                        refreshCache()
+                    }
                     Logs.w("Update failed", e)
                     fail(offer, if (e is UpdateVerifier.Rejected) e.message!! else e.readableMessage)
                 }
-            } finally {
-                call = null
             }
         }
     }
 
     @Synchronized
     fun cancel() {
+        if (!_state.value.busy) return
         job?.cancel()
-        call?.cancel()
         if (_state.value is State.Checking) _state.value = State.Idle
     }
 
@@ -227,44 +277,6 @@ object UpdateManager {
         DataStore.resumeAfterUpdate = 0
         _state.value = State.Failed(offer, message)
         if (uiVisible) UpdateNotifications.cancelProgress(app) else UpdateNotifications.failed(app, message)
-    }
-
-    private suspend fun fetch(offer: UpdateChecker.Offer): File {
-        val expected = offer.expected!!
-        val dir = updateDir(app).apply { mkdirs() }
-        val target = File(dir, expected.name)
-        // A verified download is reused when the user retries after cancelling the system dialog.
-        if (target.length() == expected.size && UpdateVerifier.sha256(target) == expected.sha256) return target
-        val part = File(dir, expected.name + ".part")
-        part.delete()
-        val request = Request.Builder().url(offer.apk!!.url).header("User-Agent", USER_AGENT).build()
-        val httpCall = UpdateChecker.httpClient(timeoutSeconds = 60).newCall(request)
-        call = httpCall
-        httpCall.execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            val input = response.body?.byteStream() ?: throw IOException("empty response")
-            part.outputStream().use { out ->
-                val buffer = ByteArray(64 * 1024)
-                var done = 0L
-                var reported = 0L
-                while (true) {
-                    coroutineContext.ensureActive()
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    out.write(buffer, 0, n)
-                    done += n
-                    if (done > expected.size) throw IOException(app.getString(R.string.update_error_size))
-                    val now = System.currentTimeMillis()
-                    if (now - reported >= 500 || done == expected.size) {
-                        reported = now
-                        _state.value = State.Downloading(offer, done, expected.size)
-                        UpdateNotifications.progress(app, offer, done, expected.size)
-                    }
-                }
-            }
-        }
-        if (!part.renameTo(target)) throw IOException("cannot rename ${part.name}")
-        return target
     }
 
     /** [UpdateReceiver]: the PackageInstaller session result. */

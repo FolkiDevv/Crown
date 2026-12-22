@@ -38,8 +38,7 @@
     <string name="simple_server_auto">Авто</string>
     <string name="simple_server_auto_choosing">Авто: выбираем лучший сервер</string>
     <string name="simple_latency_ms">%1$d мс</string>
-    <string name="simple_card_mode">Режим трафика</string>
-    <string name="simple_mode_smart">Умный</string>
+    <string name="simple_mode_smart">Стандартный</string>
 
     <string name="simple_problem_lost_title">Соединение потеряно</string>
     <string name="simple_problem_lost_text">VPN неожиданно отключился. «Починка» поможет найти причину.</string>
@@ -55,8 +54,8 @@
 
     <!-- Режимы трафика: настройки -->
     <string name="simple_settings_mode">Режим трафика</string>
-    <string name="simple_mode_auto">Авто</string>
-    <string name="simple_mode_auto_summary">«Умный» в обычной сети, «Белые списки» там, где они обнаружены. Переключается сам.</string>
+    <string name="simple_mode_auto">Интеллектуальный</string>
+    <string name="simple_mode_auto_summary">В обычной сети действует «Стандартный». При ограниченном доступе автоматически включаются «Белые списки».</string>
     <string name="simple_mode_smart_summary">Российские сайты — напрямую, остальные — через VPN.</string>
     <string name="simple_mode_whitelist">Белые списки</string>
     <string name="simple_mode_whitelist_summary">Всё через VPN, кроме локальной сети и приложений без VPN. Для сетей, где открываются только разрешённые сайты.</string>
@@ -71,18 +70,30 @@
     </plurals>
     <string name="simple_settings_apps_bypass">Приложения без VPN</string>
     <string name="simple_settings_apps_bypass_none">Все приложения идут через VPN</string>
-    <string name="simple_mode_fallback_notice">В режиме «Только выбранные приложения» не осталось приложений, поэтому включён режим «Авто».</string>
-    <string name="simple_mode_fallback_auto">Включён режим «Авто»: не выбрано ни одного приложения</string>
-    <string name="simple_mode_apps_none_chosen">Выберите хотя бы одно приложение, чтобы включить этот режим.</string>
+    <string name="simple_mode_fallback_notice">В режиме «Только выбранные приложения» не осталось приложений, поэтому включён режим «Интеллектуальный».</string>
+    <string name="simple_mode_fallback_auto">Включён режим «Интеллектуальный»: не выбрано ни одного приложения</string>
     <string name="simple_mode_apply_failed">Не удалось применить режим трафика.</string>
-    <string name="simple_settings_mode_custom">Сейчас действуют свои правила из классического интерфейса. Выберите режим, чтобы вернуться к нему.</string>
+    <string name="simple_settings_mode_custom">Выберите режим трафика, чтобы заменить текущие правила.</string>
 
     <!-- Режимы трафика: карточка режима на главной -->
-    <string name="simple_mode_card_auto_smart">Авто · умный режим</string>
-    <string name="simple_mode_card_auto_whitelist">Авто · белые списки</string>
+    <string name="simple_mode_card_auto_smart">Интеллектуальный · Стандартный</string>
+    <string name="simple_mode_card_auto_whitelist">Интеллектуальный · Белые списки</string>
     <string name="simple_mode_card_whitelist_hint">Через VPN, кроме локальной сети и приложений без VPN</string>
+    <string name="simple_mode_card_smart_hint">Российские сайты — напрямую, остальное — через VPN</string>
+    <plurals name="simple_mode_card_apps_only">
+        <item quantity="one">%d приложение через VPN</item>
+        <item quantity="few">%d приложения через VPN</item>
+        <item quantity="many">%d приложений через VPN</item>
+        <item quantity="other">%d приложения через VPN</item>
+    </plurals>
+    <plurals name="simple_mode_card_apps_bypass">
+        <item quantity="one">%d приложение без VPN</item>
+        <item quantity="few">%d приложения без VPN</item>
+        <item quantity="many">%d приложений без VPN</item>
+        <item quantity="other">%d приложения без VPN</item>
+    </plurals>
     <string name="simple_mode_card_custom">Свои правила</string>
-    <string name="simple_mode_card_custom_hint">Заданы в классическом интерфейсе</string>
+    <string name="simple_mode_card_custom_hint">Выберите режим трафика</string>
 
     <!-- Названия сущностей, которые создают режимы трафика; они видны и в классическом интерфейсе -->
     <string name="simple_route_whitelist_name">Белые списки (простой интерфейс)</string>
@@ -161,7 +172,7 @@
         <item quantity="many">Обновление подписки каждые %d часов</item>
         <item quantity="other">Обновление подписки каждые %d часа</item>
     </plurals>
-    <string name="simple_summary_enabled_auto_mode">Режим трафика «Авто»</string>
+    <string name="simple_summary_enabled_auto_mode">Режим трафика «Интеллектуальный»</string>
     <string name="simple_summary_done">Готово</string>
 
     <string name="simple_offer_title">Добавить из буфера обмена?</string>
@@ -281,6 +292,9 @@
     <string name="simple_advanced_all_summary">Входящие подключения, маршрутизация, подписки и всё остальное</string>
     <string name="simple_updates_header">Обновления</string>
     <string name="simple_update_check">Проверять обновления ежедневно</string>
+    <string name="simple_update_wifi">Скачивать обновления по Wi-Fi</string>
+    <string name="simple_update_wifi_summary">Скачивать по безлимитному Wi-Fi. Установка начнётся только по нажатию.</string>
+    <string name="simple_update_install">Установить</string>
     <string name="simple_update_check_summary">Сообщать о новой версии в приложении и уведомлением</string>
     <string name="simple_update_beta">Предварительные версии</string>
     <string name="simple_update_beta_summary">Также предлагать тестовые версии при проверке обновлений</string>
@@ -295,10 +309,10 @@
     <string name="simple_server_whitelist">Сервер для белых списков</string>
     <string name="simple_server_working">Работают в этой сети: %1$d из %2$d</string>
     <string name="simple_wl_zone_title">Вы вне зоны белых списков</string>
-    <string name="simple_wl_zone_text_mode">Эта сеть открывает любые сайты, а включён режим «Белые списки». «Авто» сам включит белые списки, когда они понадобятся.</string>
-    <string name="simple_wl_zone_text_server">Эта сеть открывает любые сайты, а выбран сервер для белых списков. «Авто» сам выберет такой, когда белые списки понадобятся.</string>
-    <string name="simple_wl_zone_auto">Включить «Авто»</string>
-    <string name="simple_wl_zone_smart">Включить «Умный»</string>
+    <string name="simple_wl_zone_text_mode">Эта сеть открывает любые сайты, а включён режим «Белые списки». «Интеллектуальный» сам включит белые списки, когда они понадобятся.</string>
+    <string name="simple_wl_zone_text_server">Эта сеть открывает любые сайты, а выбран сервер для белых списков. «Интеллектуальный» сам выберет такой, когда белые списки понадобятся.</string>
+    <string name="simple_wl_zone_auto">Включить «Интеллектуальный»</string>
+    <string name="simple_wl_zone_smart">Включить «Стандартный»</string>
     <string name="simple_wl_zone_channel">Белые списки</string>
     <string name="simple_wl_zone_channel_description">Настройки для белых списков включены в сети без белых списков</string>
 
@@ -682,4 +696,14 @@
     </plurals>
     <string name="simple_remote_split_no_apps">Список приложений не изменён: для «Только выбранные приложения» не осталось ни одного установленного приложения</string>
     <string name="simple_remote_no_apps">Режим «Только выбранные приложения» не включён: не выбрано ни одного приложения</string>
+    <string name="simple_routing">Маршрутизация</string>
+    <string name="simple_presets">Готовые пресеты</string>
+    <string name="simple_route_default">По режиму</string>
+    <string name="simple_route_direct">Напрямую</string>
+    <string name="simple_route_vpn">Через VPN</string>
+    <string name="simple_presets_hint">Правила для доменов сервисов. Приложения без VPN всегда подключаются напрямую.</string>
+    <string name="simple_presets_paused">Пресеты приостановлены. Они действуют в режиме «Стандартный», в том числе когда его выбирает «Интеллектуальный».</string>
+    <string name="simple_adblock">Блокировка рекламы</string>
+    <string name="simple_adblock_summary">Блокировать запросы к рекламным доменам.</string>
+    <string name="simple_routing_reload">При изменении маршрутизации VPN может переподключиться.</string>
 </resources>

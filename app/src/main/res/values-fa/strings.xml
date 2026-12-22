@@ -1273,6 +1273,7 @@
     <string name="subs_request_finished">درخواست اشتراک پایان یافت: %1$s</string>
     <string name="subs_request_proxy_no_profile">درخواست با پراکسی اما بدون پروفایل شروع شد.</string>
     <string name="request_tunnel_unavailable">VPN هنوز ترافیک خود برنامه را عبور نمی‌دهد، بنابراین درخواست ارسال نشد.</string>
+    <string name="request_direct_fallback_failed">%1$s. مستقیم: %2$s</string>
     <string name="subs_requesting">در حال درخواست اشتراک: %1$s</string>
     <string name="subs_resolved">%1$d از %2$d آدرس سرور دامنه حل شد.</string>
     <string name="resolve_domain_failed">حل کردن %1$s ناموفق بود: %2$s</string>
@@ -1408,6 +1409,9 @@
     <string name="update_action_later">بعداً</string>
     <string name="update_action_retry">تلاش مجدد</string>
     <string name="update_action_skip">رد کردن این نسخه</string>
+    <string name="update_action_install">نصب</string>
+    <string name="update_wifi">دانلود به‌روزرسانی‌ها از طریق وای‌فای</string>
+    <string name="update_wifi_summary">دانلود با وای‌فای نامحدود انجام می‌شود. نصب را خودتان شروع می‌کنید.</string>
     <string name="update_action_update">به‌روزرسانی</string>
     <string name="update_browser_only">این به‌روزرسانی را نمی‌توان از برنامه نصب کرد (%s). آن را از صفحه انتشار دانلود کنید.</string>
     <string name="update_channel_beta">کانال: نسخه‌های پایدار و پیش‌انتشار</string>

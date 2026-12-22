@@ -44,6 +44,7 @@ object Key {
     const val PROFILE_GROUP = "profileGroup"
     const val PROFILE_CURRENT = "profileCurrent"
     const val RUNNING_PROFILES = "runningProfiles"
+    const val RUNNING_SERVICES = "simple_running_services"
     const val RUNNING_ROUTE = "runningRoute"
 
     const val SERVER_CONFIG = "serverConfig"
@@ -58,6 +59,7 @@ object Key {
     const val APP_TLS_VERSION = "appTLSVersion"
 
     const val UPDATE_CHECK_AUTO = "updateCheckAuto"
+    const val UPDATE_WIFI = "updateWifi"
     const val UPDATE_SKIPPED_VERSION_CODE = "updateSkippedVersionCode"
     const val RESUME_AFTER_UPDATE = "resumeAfterUpdate"
     const val BATTERY_PROMPT_SHOWN = "batteryPromptShown"

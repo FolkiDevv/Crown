@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.ListItemDefaults
+import io.nekohasekai.sagernet.simple.home.modeHeadline
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -38,11 +40,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -53,8 +55,6 @@ import io.nekohasekai.sagernet.simple.focusRing
 import io.nekohasekai.sagernet.simple.focusWhenShown
 import io.nekohasekai.sagernet.simple.rememberFocusWhenShown
 import io.nekohasekai.sagernet.simple.unavailable
-import io.nekohasekai.sagernet.simple.modes.AppList
-import io.nekohasekai.sagernet.simple.modes.ModeCard
 import io.nekohasekai.sagernet.simple.modes.ModesUiState
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
 import io.nekohasekai.sagernet.simple.telemetry.SenderStatus
@@ -62,14 +62,14 @@ import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 
 /** What the settings section opens and changes. */
 class SettingsActions(
-    val selectMode: (TrafficMode) -> Unit,
-    val editApps: (AppList) -> Unit,
+    val openRouting: () -> Unit,
     val dismissFallback: () -> Unit,
     val setAutostart: (Boolean) -> Unit,
     val setAutoUpdate: (Boolean) -> Unit,
     val setNightMode: (NightMode) -> Unit,
     val setAdvanced: (Boolean) -> Unit,
     /** The daily update check and pre-releases (advanced mode, in-app updater builds). */
+    val setUpdateWifi: (Boolean) -> Unit,
     val setUpdateCheck: (Boolean) -> Unit,
     val setBetaUpdates: (Boolean) -> Unit,
     /** «Разрешить управление VPN другим приложениям» (advanced mode; restrict-exported-vpn-controls). */
@@ -113,7 +113,10 @@ fun SettingsScreen(
     val repairFocus = rememberFocusWhenShown(bringIntoComposition = { list.scrollToItem(0) })
     LazyColumn(modifier.fillMaxSize(), state = list) {
         item { RepairEntry(actions.openRepair, Modifier.focusRequester(repairFocus)) }
-        modeItems(state, actions)
+        if (state.fallback) item { FallbackNotice(actions.dismissFallback, Modifier.padding(horizontal = 16.dp)) }
+        item {
+            NavigationItem(stringResource(R.string.simple_routing), modeHeadline(state.card), onClick = actions.openRouting)
+        }
 
         item { SectionDivider() }
         item { Header(R.string.simple_settings_connection) }
@@ -246,54 +249,6 @@ private fun RepairEntry(onClick: () -> Unit, modifier: Modifier) {
     }
 }
 
-/** The traffic mode, its app list and «Приложения без VPN» (batch 3). */
-private fun LazyListScope.modeItems(state: ModesUiState, actions: SettingsActions) {
-    item { Header(R.string.simple_settings_mode) }
-    if (state.fallback) {
-        item { FallbackNotice(actions.dismissFallback) }
-    }
-    val custom = state.card == ModeCard.CUSTOM
-    if (custom) {
-        // A routing profile picked in the classic interface is in effect, so no mode shows as chosen.
-        item {
-            Text(
-                stringResource(R.string.simple_settings_mode_custom),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-            )
-        }
-    }
-    item {
-        Column(Modifier.selectableGroup()) {
-            TrafficMode.entries.forEach { mode ->
-                ModeOption(mode, selected = !custom && state.mode == mode, enabled = !state.busy) { actions.selectMode(mode) }
-            }
-        }
-    }
-    if (state.mode == TrafficMode.APPS) {
-        item {
-            NavigationItem(
-                title = stringResource(R.string.simple_settings_apps_selected),
-                summary = pluralStringResource(R.plurals.simple_apps_count, state.selectedApps, state.selectedApps),
-                enabled = !state.busy,
-            ) { actions.editApps(AppList.SELECTED) }
-        }
-    }
-    item { SectionDivider() }
-    item {
-        NavigationItem(
-            title = stringResource(R.string.simple_settings_apps_bypass),
-            summary = if (state.bypassApps == 0) {
-                stringResource(R.string.simple_settings_apps_bypass_none)
-            } else {
-                pluralStringResource(R.plurals.simple_apps_count, state.bypassApps, state.bypassApps)
-            },
-            enabled = !state.busy,
-        ) { actions.editApps(AppList.BYPASS) }
-    }
-}
-
 /**
  * «Обновления», only where the in-app updater exists: «Проверить обновления» ([check]) always, and in the advanced
  * mode the switches of the classic Settings › General › Updates on the same keys — the daily check and pre-releases
@@ -317,6 +272,15 @@ private fun LazyListScope.updateItems(check: () -> Unit, settings: SettingsUiSta
             summary = stringResource(R.string.simple_update_check_summary),
             checked = settings.updateCheck,
             onChange = actions.setUpdateCheck,
+        )
+    }
+    item {
+        SwitchItem(
+            title = stringResource(R.string.simple_update_wifi),
+            summary = stringResource(R.string.simple_update_wifi_summary),
+            checked = settings.updateWifi,
+            enabled = settings.updateCheck,
+            onChange = actions.setUpdateWifi,
         )
     }
     item {
@@ -351,7 +315,7 @@ private fun Header(@StringRes text: Int) {
 }
 
 @Composable
-private fun ModeOption(mode: TrafficMode, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun ModeOption(mode: TrafficMode, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val (title, summary) = when (mode) {
         TrafficMode.AUTO -> R.string.simple_mode_auto to R.string.simple_mode_auto_summary
         TrafficMode.SMART -> R.string.simple_mode_smart to R.string.simple_mode_smart_summary
@@ -359,6 +323,9 @@ private fun ModeOption(mode: TrafficMode, selected: Boolean, enabled: Boolean, o
         TrafficMode.APPS -> R.string.simple_mode_apps to R.string.simple_mode_apps_summary
     }
     ListItem(
+        colors = ListItemDefaults.colors(
+            containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        ),
         headlineContent = { Text(stringResource(title)) },
         supportingContent = { Text(stringResource(summary)) },
         leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
@@ -370,14 +337,17 @@ private fun ModeOption(mode: TrafficMode, selected: Boolean, enabled: Boolean, o
 }
 
 @Composable
-private fun NavigationItem(
+internal fun NavigationItem(
     title: String,
     summary: String,
     enabled: Boolean = true,
     arrow: Boolean = true,
+    asCard: Boolean = false,
     onClick: () -> Unit,
 ) {
     ListItem(
+        colors = if (asCard) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            else ListItemDefaults.colors(),
         headlineContent = { Text(title) },
         supportingContent = { Text(summary) },
         trailingContent = if (arrow) {
@@ -385,7 +355,7 @@ private fun NavigationItem(
         } else {
             null
         },
-        modifier = Modifier
+        modifier = (if (asCard) Modifier.clip(MaterialTheme.shapes.large) else Modifier)
             .unavailable(!enabled)
             .clickable { if (enabled) onClick() },
     )
@@ -397,12 +367,23 @@ private fun ClassicScreenItem(screen: ClassicScreen, open: (ClassicScreen) -> Un
 }
 
 @Composable
-private fun SwitchItem(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchItem(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    asCard: Boolean = false,
+    onChange: (Boolean) -> Unit,
+) {
     ListItem(
+        colors = if (asCard) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            else ListItemDefaults.colors(),
         headlineContent = { Text(title) },
         supportingContent = { Text(summary) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
+        modifier = (if (asCard) Modifier.clip(MaterialTheme.shapes.large) else Modifier)
+            .unavailable(!enabled)
+            .toggleable(value = checked, role = Role.Switch) { if (enabled) onChange(it) },
     )
 }
 
@@ -470,11 +451,9 @@ private fun ClassicWarningDialog(onOpen: () -> Unit, onDismiss: () -> Unit) {
 
 /** «Только выбранные приложения» lost its last app, so «Авто» is on (traffic-modes "Пустой список выбранных приложений"). */
 @Composable
-private fun FallbackNotice(onDismiss: () -> Unit) {
+internal fun FallbackNotice(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,

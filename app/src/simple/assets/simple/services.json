@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "services": [
+    {"title": "Google", "tag": "geosite-google", "default": "VPN", "exclude": ["geosite-youtube", "geosite-google-gemini"]},
+    {"title": "YouTube", "tag": "geosite-youtube", "default": "VPN"},
+    {"title": "Telegram", "tag": "geosite-telegram"},
+    {"title": "WhatsApp", "tag": "geosite-whatsapp"},
+    {"title": "Discord", "tag": "geosite-discord"},
+    {"title": "Instagram", "tag": "geosite-instagram"},
+    {"title": "TikTok", "tag": "geosite-tiktok"},
+    {"title": "Spotify", "tag": "geosite-spotify"},
+    {"title": "Twitter (X)", "tag": "geosite-twitter"},
+    {"title": "ChatGPT", "tag": "geosite-openai"},
+    {"title": "Claude", "tag": "geosite-anthropic"},
+    {"title": "Grok", "tag": "geosite-xai"},
+    {"title": "Gemini", "tag": "geosite-google-gemini"}
+  ]
+}

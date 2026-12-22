@@ -291,12 +291,14 @@ object SnapshotLabels {
         Key.PROFILE_CURRENT to skip(STATE),
         Key.RUNNING_PROFILES to skip(STATE),
         Key.RUNNING_ROUTE to skip(STATE),
+        Key.RUNNING_SERVICES to skip(STATE),
         Key.SERVER_CONFIG to skip("profile editor cache"),
         Key.GROUP_NAME to skip("group editor cache"),
         Key.GROUP_TYPE to skip("group editor cache"),
         Key.SUBSCRIPTION_LINK to skip("group editor cache"),
         Key.APP_TLS_VERSION to send(SnapshotType.STRING, ""),
         Key.UPDATE_CHECK_AUTO to send(SnapshotType.BOOL, true),
+        Key.UPDATE_WIFI to send(SnapshotType.BOOL, true),
         Key.UPDATE_SKIPPED_VERSION_CODE to skip(STATE),
         Key.RESUME_AFTER_UPDATE to skip(STATE),
         Key.BATTERY_PROMPT_SHOWN to skip(STATE),
@@ -352,9 +354,10 @@ object SnapshotLabels {
         SubscriptionTelemetry.KEY_REPAIR_REFRESH to skip(TIME),
     )
 
-    /** Key families Crown code keeps per group (`SubscriptionState`). */
+    /** Per-service routing choices and per-group subscription state. */
     @JvmField
     val CROWN_PREFIXES: Map<String, SnapshotRule> = linkedMapOf(
+        "simple_service_geosite-" to skip(STATE),
         "simple_sub_mark_" to skip(STATE),
         "simple_sub_later_" to skip(STATE),
         "simple_sub_hidden_" to skip(STATE),

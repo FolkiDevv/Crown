@@ -10,7 +10,6 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.simple.SimpleUi
 import io.nekohasekai.sagernet.simple.add.SimpleImport
 import io.nekohasekai.sagernet.simple.control.ExternalControl
-import io.nekohasekai.sagernet.update.UpdateScheduler
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import io.nekohasekai.sagernet.utils.Theme
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +76,7 @@ data class SettingsUiState(
     val advanced: Boolean = false,
     /** Advanced mode, in-app updater builds: the classic daily update check (`updateCheckAuto`). */
     val updateCheck: Boolean = false,
+    val updateWifi: Boolean = true,
     /** Advanced mode, in-app updater builds: the classic «Allow updating to beta versions» (`allow_beta_update`). */
     val betaUpdates: Boolean = false,
     /** «Постоянный VPN»: Android's always-on VPN for Crown, with or without blocking connections without VPN. */
@@ -119,13 +119,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         val autoUpdate = SettingsValues.autoUpdateOn(DataStore.subAutoUpdate)
         val night = NightMode.of(DataStore.nightTheme)
         val updateCheck = DataStore.updateCheckAuto
+        val updateWifi = DataStore.updateWifi
         val betaUpdates = DataStore.allowBetaUpdate
         val alwaysOn = AlwaysOnVpn.state()
         val externalControl = ExternalControl.isAllowed()
         mutableState.update {
             it.copy(
                 autostart = autostart, autoUpdate = autoUpdate, nightMode = night,
-                updateCheck = updateCheck, betaUpdates = betaUpdates, alwaysOn = alwaysOn,
+                updateWifi = updateWifi, updateCheck = updateCheck, betaUpdates = betaUpdates, alwaysOn = alwaysOn,
                 externalControl = externalControl,
             )
         }
@@ -191,10 +192,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     /** The daily check is (re)scheduled or cancelled at once, as in the classic Settings › General. */
     fun setUpdateCheck(on: Boolean) {
         mutableState.update { it.copy(updateCheck = on) }
-        write {
-            DataStore.updateCheckAuto = on
-            UpdateScheduler.schedule(enabled = on)
-        }
+        write { DataStore.updateCheckAuto = on }
+    }
+
+    fun setUpdateWifi(on: Boolean) {
+        mutableState.update { it.copy(updateWifi = on) }
+        write { DataStore.updateWifi = on }
     }
 
     fun setBetaUpdates(on: Boolean) {

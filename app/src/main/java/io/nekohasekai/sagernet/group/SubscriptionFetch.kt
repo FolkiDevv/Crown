@@ -78,6 +78,8 @@ object SubscriptionFetch {
                 http2 = identity.httpVersion != SubHttpVersion.HTTP11,
                 // Crown: an own subscription always sends x-hwid to its own hosts (add-proactive-telemetry).
                 hopHeaders = io.nekohasekai.sagernet.simple.telemetry.Telemetry.subscriptionHopHeaders(url, identity),
+                // Crown: a server that is down must not hold the subscription back (Crown#171).
+                directFallback = true,
             ),
         )
         val deviceLimit = DEVICE_LIMIT_HEADERS.any { response.header(it).trim().equals("true", ignoreCase = true) }

@@ -10,45 +10,24 @@ the next phase needs is in `$RUN/fixes/<change-id>/`. Start by reading that fold
 
 ## Device
 
-- You get exactly one emulator, by **AVD name**. Find the serial yourself: `bash "$KIT/emu.sh" serial <AVD>`. If it
-  is not running: `bash "$KIT/emu.sh" start <AVD>` (each AVD has its own fixed port; Bash timeout 400000). After a reboot of the machine
-  the serial may have changed, so do not take a serial from old files.
-- **Lock.** The first action of a turn, and again after any pause of an hour or more:
-  `bash "$KIT/device-lock.sh" take <AVD> <owner id from the task>`. The lock belongs to the lane, and every verifier
-  of the lane uses the same owner id. If it answers `busy`, another session holds the emulator: do nothing on it,
-  end the turn, and tell the coordinator who holds it. Do not drop the lock: the coordinator does that when the
-  lane is done.
-- Load the tools: ToolSearch
-  `select:mcp__t3-code__device_list,mcp__t3-code__device_open,mcp__t3-code__device_screenshot,mcp__t3-code__device_close`.
-- `device_open` with `hostId` `local` and the device id (the serial, not the AVD name) returns an `agent-device`
-  command bound to it. **Every** app launch and relaunch, deep link, tap, text entry, system dialog, setting, and
-  screenshot goes through it. Screenshots and input need `open <app>` first. `help <command>` lists the options. If
-  you lose the command, call `device_open` again. On `DEVICE_IN_USE`, do not close the other session yourself: it
-  may belong to a session that does not use these locks. End the turn and give the coordinator the session id. Close
-  it (`agent-device close --session <it>`) only when the coordinator says it is a leftover of this swarm.
-- **At the end of every turn: `device_close`.** Do not shut the emulator down. An open session blocks the next verifier.
-- `adb -s <serial> ...` (`$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe`) is for what agent-device cannot do:
-  installing an APK, `logcat`, `dumpsys`, `am crash` / `am kill` / `am force-stop`, `kill` through `run-as`,
-  `am start` / `am broadcast` as "another app", `run-as` to read a debug build's files, `pm grant`. Always pass
-  `-s <serial>`.
-- Image: Android 17 (API 37), x86_64, no root. The host seen from the emulator is `10.0.2.2`.
-- **Clean start.** The emulator may hold someone else's build and data. Start each phase by checking that your build
-  is installed (`dumpsys package dev.folki.crown.debug | grep -E "versionName|lastUpdateTime"`), and start the
-  `before` phase with `pm clear dev.folki.crown.debug`. Turn private DNS off:
-  `settings put global private_dns_mode off`.
-- The debug package is `dev.folki.crown.debug`. Activities: simple is
-  `io.nekohasekai.sagernet.simple.SimpleActivity`, classic is `io.nekohasekai.sagernet.ui.MainActivity`. The app's
-  log (errors of `:bg` too) is not in logcat. It is in `files/core.log`:
-  `adb -s <serial> exec-out run-as dev.folki.crown.debug cat files/core.log`. At the info level it holds about three
-  minutes, so save it as you go. Crash reports are in `cache/log/`.
-- Use the stand's local servers, not the owner's test subscription, wherever the check allows it. If a log or a
-  screenshot shows a real subscription URL, server address, or UUID, cut it out before you save the file to
-  `evidence/` or quote it.
-- If the emulator answers adb in over 5 seconds, or the app hits an ANR at start with no cause in the code, the host
-  is overloaded. That is not a finding. Do not measure on such an emulator: `bash "$KIT/emu.sh" restart <AVD>` (Bash
-  timeout 600000). If that call times out, run `emu.sh start <AVD>`, which waits for a booting emulator: never
-  restart twice. If
-  that does not help, end the turn and tell the coordinator.
+Follow the `emulator-testing` skill: `{{SKILLS}}/emulator-testing/SKILL.md`. It covers starting the emulator, the
+lock, the device tools, adb, a clean state, the app log, and what to do when the emulator is slow or busy. In this
+swarm:
+
+- You get exactly one emulator, by **AVD name**, and the lane's lock owner id. Every verifier of the lane passes that
+  same id. Take the lock (`bash "$KIT/device-lock.sh" take <AVD> <owner id>`) as the first action of the turn and
+  again after any pause of an hour or more. On `busy`, do nothing on the emulator: end the turn and tell the
+  coordinator who holds it. **Never drop the lock**: the coordinator chose the owner id and drops it when the lane
+  is done.
+- On `DEVICE_IN_USE`, end the turn and give the coordinator the session id. Close that session only when the
+  coordinator says it is a leftover of this swarm.
+- **At the end of every turn: `device_close`.** Do not shut the emulator down.
+- Start each phase by checking that your build is installed, and start the `before` phase with
+  `pm clear dev.folki.crown.debug`.
+- Use the stand's local servers, not the owner's test subscription, wherever the check allows it. Cut real
+  subscription URLs, server addresses, and UUIDs out of what you save to `evidence/` or quote.
+- An overloaded emulator (adb over 5 s, an ANR at start with no cause in the code) is not a finding. Restart it as
+  the skill says; if that does not help, end the turn and tell the coordinator.
 
 ## Stand
 
@@ -60,10 +39,7 @@ the next phase needs is in `$RUN/fixes/<change-id>/`. Start by reading that fold
   connections, a watcher of the VPN network) are in `$TS/shared/stand/`. Look there first. Put new shared things
   there too, and add to `README.md` what the next verifier will need (the first-launch order, tool traps). Your
   private files go in `$RUN/fixes/<change-id>/stand/`.
-- A server that hangs without answering: put it behind `node "$KIT/blackhole.js"` and switch it with the control file.
-  Never use `docker pause` for this. While the emulator holds connections to a paused container, its whole link to the
-  host stalls, the internet included. The core then reports `local network is down` and the measurement is wrong
-  (issue #111). `docker stop` for a refused connection is fine.
+- A server that hangs without answering: `node "$KIT/blackhole.js"`, never `docker pause` (the skill says why).
 - The emulator's link to the host can stall for a few seconds even without `docker pause`. A `local network is down`
   line is a finding only if, in the same seconds, the core's dials to a working stand server did not fail with
   `i/o timeout` in `core.log`. If they did, the link really was down: note it and do not count that run.

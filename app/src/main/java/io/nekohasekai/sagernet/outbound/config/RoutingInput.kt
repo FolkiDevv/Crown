@@ -3,6 +3,8 @@ package io.nekohasekai.sagernet.outbound.config
 import io.nekohasekai.sagernet.outbound.BuildContext
 import io.nekohasekai.sagernet.outbound.BuildResult
 import io.nekohasekai.sagernet.outbound.Outbound
+import io.nekohasekai.sagernet.simple.modes.ServicePreset
+import io.nekohasekai.sagernet.simple.modes.Direction
 import io.nekohasekai.sagernet.route.RouteProfile
 import io.nekohasekai.sagernet.route.RuleSetCatalog
 
@@ -20,7 +22,13 @@ class RoutingInput @JvmOverloads constructor(
     @JvmField val memberCheck: MemberCheck? = null,
     /** Crown: rules of a second clash mode the config carries next to [profile]'s own ([ClashModeOverlay]). */
     @JvmField val overlay: ClashModeOverlay? = null,
+    val services: Map<ServicePreset, Direction> = emptyMap(),
 ) {
+    // Never broaden a rule if the catalog lacks one of its exclusions.
+    val serviceRules = if (overlay == null) emptyMap() else services.mapNotNull { (service, direction) ->
+        direction.outbound?.takeIf { service.available(catalog) }?.let { service to it }
+    }.toMap()
+
     companion object {
         /** The built-in Default profile (RouteProfile::GetDefaultChain) and no rule-set names. */
         @JvmField

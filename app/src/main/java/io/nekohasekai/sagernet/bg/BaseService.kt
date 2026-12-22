@@ -923,6 +923,7 @@ class BaseService {
                     if (prepared == null) withContext(coreDispatcher) { proxy.init() }
                     DataStore.currentProfile = profile.id
                     DataStore.runningProfiles = proxy.config.involvedProfileIds.map { it.toString() }
+                    DataStore.runningServices = proxy.serviceSnapshot
                     DataStore.runningRouteId = proxy.routeId
 
                     withContext(coreDispatcher) { startProcesses() }

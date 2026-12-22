@@ -38,6 +38,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
 
     /** The routing profile the config [currentProfile] last started with was built with, 0 for a custom full config; read it through RouteManager.runningRouteId. */
     var runningRouteId by configurationStore.long(Key.RUNNING_ROUTE)
+    var runningServices by configurationStore.string(Key.RUNNING_SERVICES)
 
     var selectedProxy by configurationStore.long(Key.PROFILE_ID)
 
@@ -54,6 +55,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var appTLSVersion by configurationStore.string(Key.APP_TLS_VERSION)
     /** Crown: on until the user turns it off. */
     var updateCheckAuto by configurationStore.boolean(Key.UPDATE_CHECK_AUTO) { true }
+    var updateWifi by configurationStore.boolean(Key.UPDATE_WIFI) { true }
     var updateSkippedVersionCode by configurationStore.long(Key.UPDATE_SKIPPED_VERSION_CODE)
     /** The profile id to restart once after an in-app update, 0 = none. */
     var resumeAfterUpdate by configurationStore.long(Key.RESUME_AFTER_UPDATE)

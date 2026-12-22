@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,6 +75,7 @@ import io.nekohasekai.sagernet.simple.focusWhenShown
 import io.nekohasekai.sagernet.simple.unavailable
 import io.nekohasekai.sagernet.simple.add.AddActions
 import io.nekohasekai.sagernet.simple.add.Welcome
+import io.nekohasekai.sagernet.simple.modes.AppCoverage
 import io.nekohasekai.sagernet.simple.modes.ModeCard
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
 import io.nekohasekai.sagernet.simple.regime.WhitelistZone
@@ -122,6 +124,8 @@ fun HomeScreen(
     notice: (@Composable (Modifier) -> Unit)? = null,
     /** A new version of the app, given the width of the cards: under the other messages. */
     update: (@Composable (Modifier) -> Unit)? = null,
+    /** The apps the per-app scope in effect names, for the mode card; null when it names none. */
+    modeCoverage: AppCoverage? = null,
 ) {
     val banner: @Composable (Modifier, Dp) -> Unit = { bannerModifier, gap ->
         state.problem?.let { problem ->
@@ -185,7 +189,7 @@ fun HomeScreen(
                     banner(cardWidth, if (low) 8.dp else 16.dp)
                     ServerCardView(state, modeCard?.whitelists == true, actions.openServers, cardWidth)
                     Spacer(Modifier.height(if (low) 8.dp else 12.dp))
-                    ModeCardView(modeCard, actions.openMode, cardWidth)
+                    ModeCardView(modeCard, modeCoverage, actions.openMode, cardWidth)
                 }
             }
         } else {
@@ -212,7 +216,7 @@ fun HomeScreen(
                         Spacer(Modifier.height(28.dp))
                         ServerCardView(state, modeCard?.whitelists == true, actions.openServers, cardWidth)
                         Spacer(Modifier.height(12.dp))
-                        ModeCardView(modeCard, actions.openMode, cardWidth)
+                        ModeCardView(modeCard, modeCoverage, actions.openMode, cardWidth)
                         Spacer(Modifier.height(16.dp))
                     }
                 }
@@ -422,8 +426,7 @@ private fun ServerCardView(state: HomeUiState, whitelists: Boolean, onClick: () 
 }
 
 @Composable
-private fun ModeCardView(card: ModeCard?, onClick: () -> Unit, modifier: Modifier) {
-    val headline = when (card) {
+internal fun modeHeadline(card: ModeCard?): String = when (card) {
         null -> ""
         ModeCard.AUTO_SMART -> stringResource(R.string.simple_mode_card_auto_smart)
         ModeCard.AUTO_WHITELIST -> stringResource(R.string.simple_mode_card_auto_whitelist)
@@ -432,19 +435,36 @@ private fun ModeCardView(card: ModeCard?, onClick: () -> Unit, modifier: Modifie
         ModeCard.APPS -> stringResource(R.string.simple_mode_apps)
         ModeCard.CUSTOM -> stringResource(R.string.simple_mode_card_custom)
     }
-    val supporting = when (card) {
-        ModeCard.AUTO_WHITELIST, ModeCard.WHITELIST -> stringResource(R.string.simple_mode_card_whitelist_hint)
-        ModeCard.CUSTOM -> stringResource(R.string.simple_mode_card_custom_hint)
-        else -> null
+
+@Composable
+private fun ModeCardView(card: ModeCard?, coverage: AppCoverage?, onClick: () -> Unit, modifier: Modifier) {
+    val headline = modeHeadline(card)
+    // What goes where in the mode in effect (#162); custom routing is the classic interface's, so nothing is assumed.
+    val apps = coverage?.let {
+        pluralStringResource(
+            if (it.include) R.plurals.simple_mode_card_apps_only else R.plurals.simple_mode_card_apps_bypass,
+            it.count,
+            it.count,
+        )
     }
+    val supporting = when (card) {
+        null -> null
+        ModeCard.AUTO_SMART, ModeCard.SMART -> stringResource(R.string.simple_mode_card_smart_hint)
+        ModeCard.AUTO_WHITELIST, ModeCard.WHITELIST -> stringResource(R.string.simple_mode_card_whitelist_hint)
+        ModeCard.APPS -> apps ?: stringResource(R.string.simple_mode_apps_summary)
+        ModeCard.CUSTOM -> stringResource(R.string.simple_mode_card_custom_hint)
+    }
+    val note = apps.takeIf { card != null && card != ModeCard.APPS && card != ModeCard.CUSTOM }
     HomeCard(
-        overline = stringResource(R.string.simple_card_mode),
+        overline = stringResource(R.string.simple_routing),
         headline = headline,
         supporting = supporting,
+        note = note,
         trailing = null,
         onClick = onClick,
         modifier = modifier,
         warning = card?.whitelists == true,
+        wrap = true,
     )
 }
 
@@ -460,6 +480,8 @@ private fun HomeCard(
     warning: Boolean = false,
     /** A short third line under [supporting]. */
     note: String? = null,
+    /** The texts wrap instead of being cut: short fixed texts that must stay whole at a large font (#162). */
+    wrap: Boolean = false,
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val container = when {
@@ -498,7 +520,7 @@ private fun HomeCard(
                 Text(
                     headline,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
+                    maxLines = if (wrap) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 supporting?.let {
@@ -506,7 +528,7 @@ private fun HomeCard(
                         it,
                         style = MaterialTheme.typography.bodyMedium,
                         color = secondary,
-                        maxLines = 2,
+                        maxLines = if (wrap) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -515,7 +537,7 @@ private fun HomeCard(
                         it,
                         style = MaterialTheme.typography.bodySmall,
                         color = secondary,
-                        maxLines = 2,
+                        maxLines = if (wrap) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

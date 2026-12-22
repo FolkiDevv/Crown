@@ -20,6 +20,15 @@ class RunningCoreTest {
     }
 
     @Test
+    fun presetChangesRequireARebuildOnlyForManagedConfigs() {
+        assertEquals(RunningCore.Mismatch.ROUTE, RunningCore.mismatch(8, 3, 8, 3, servicesChanged = true))
+        assertNull(RunningCore.mismatch(8, 0, 8, 3, servicesChanged = true))
+        val guard = RunningCore.ReloadGuard()
+        assertTrue(guard.admit(RunningCore.Target(8, 3, "direct")))
+        assertTrue(guard.admit(RunningCore.Target(8, 3, "proxy")))
+    }
+
+    @Test
     fun whatAReloadCouldNotChangeIsNoDifference() {
         // A custom full config runs no routing profile of the app.
         assertNull(RunningCore.mismatch(8, 0, 8, 4))

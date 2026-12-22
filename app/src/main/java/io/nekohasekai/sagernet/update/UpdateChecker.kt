@@ -7,11 +7,9 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.USER_AGENT
-import io.nekohasekai.sagernet.ktx.appRequestsViaProxy
-import io.nekohasekai.sagernet.ktx.newHttpClient
 import io.nekohasekai.sagernet.ktx.readableMessage
+import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -63,6 +61,14 @@ object UpdateChecker {
         val browserReason: String?,
         val notes: String,
     ) {
+        // Stable across refreshed download URLs and notes. No server-controlled path components.
+        internal val key by lazy {
+            val identity = JSONArray(listOf(release.tag, release.prerelease, versionName, versionCode, abi,
+                expected?.name, expected?.size, expected?.sha256)).toString()
+            java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }
+
         val installable get() = apk != null && expected != null && browserReason == null
     }
 
@@ -72,20 +78,18 @@ object UpdateChecker {
         class Failed(val message: String) : Result()
     }
 
-    // Always verified TLS, unlike net_insecure: the downloaded APK is trusted on this channel's word.
-    fun httpClient(timeoutSeconds: Long = 30): OkHttpClient =
-        newHttpClient(viaProxy = appRequestsViaProxy(), allowInsecure = false, timeoutSeconds = timeoutSeconds)
-
     /** [withNotes]: also fetch the release notes, which only the updater UI shows. */
-    fun check(context: Context, withNotes: Boolean = false): Result = try {
+    suspend fun check(context: Context, withNotes: Boolean = false): Result = try {
         find(context, withNotes)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         Logs.w("Update check failed", e)
         Result.Failed(e.readableMessage)
     }
 
-    private fun find(context: Context, withNotes: Boolean): Result {
-        val client = httpClient()
+    private suspend fun find(context: Context, withNotes: Boolean): Result {
+        val client = UpdateRoutes.transport()
         val allowBeta = DataStore.allowBetaUpdate
         val installed = Semver.parse(BuildConfig.VERSION_NAME)
         val candidates = fetchReleases(context, client)
@@ -95,7 +99,7 @@ object UpdateChecker {
             .sortedWith { a, b -> Semver.compare(b.second, a.second) }
             .map { it.first }
         if (candidates.isEmpty()) return Result.UpToDate
-        fun notes(release: Release) = if (withNotes) notesOf(client, release) else ""
+        suspend fun notes(release: Release) = if (withNotes) notesOf(client, release) else ""
 
         var best: Pair<Release, JSONObject>? = null
         // A newer release whose manifest is unreadable (its host can fail where the API answers) fails the check.
@@ -103,6 +107,8 @@ object UpdateChecker {
         for (release in candidates.filter { r -> r.assets.any { it.name == MANIFEST } }.take(MAX_MANIFESTS)) {
             val manifest = try {
                 fetchManifest(client, release.assets.first { it.name == MANIFEST })
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logs.w("Update manifest of ${release.tag}: ${e.readableMessage}")
                 if (manifestError == null) manifestError = "${release.tag}: ${e.readableMessage}"
@@ -145,15 +151,19 @@ object UpdateChecker {
         }
         val entry = assets.getJSONObject(abi)
         val expected = ManifestAsset(entry.getString("name"), entry.getLong("size"), entry.getString("sha256").lowercase())
+        require(expected.size > 0 && expected.sha256.matches(Regex("[0-9a-f]{64}")))
+        require(expected.name.endsWith(".apk") && '/' !in expected.name && '\\' !in expected.name)
         val apk = release.assets.firstOrNull { it.name == expected.name && it.size == expected.size }
             ?: return browserOnly(abi, context.getString(R.string.update_reason_no_abi, abi))
         return Offer(release, versionName, versionCode, abi, apk, expected, null, notes)
     }
 
     /** The CHANGELOG.md sections up to the release, read at its tag; tags that predate the file keep their body. */
-    private fun notesOf(client: OkHttpClient, release: Release): String {
+    private suspend fun notesOf(client: UpdateTransport, release: Release): String {
         val notes = try {
             ReleaseNotes.select(fetchChangelog(client, release.tag), BuildConfig.VERSION_NAME, release.tag)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logs.w("Changelog of ${release.tag}: ${e.readableMessage}")
             ""
@@ -161,16 +171,14 @@ object UpdateChecker {
         return notes.ifEmpty { release.body.trim() }
     }
 
-    private fun fetchChangelog(client: OkHttpClient, tag: String): String {
+    private suspend fun fetchChangelog(client: UpdateTransport, tag: String): String {
         val url = CHANGELOG_API.toHttpUrl().newBuilder().addQueryParameter("ref", tag).build()
         val request = Request.Builder().url(url)
             .header("Accept", "application/vnd.github.raw+json")
             .header("User-Agent", USER_AGENT)
             .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            val stream = response.body?.byteStream() ?: throw IOException("empty response")
-            return String(readLimited(stream, MAX_CHANGELOG_BYTES), Charsets.UTF_8)
+        return client.get(request) { _, stream ->
+            String(readLimited(stream, MAX_CHANGELOG_BYTES), Charsets.UTF_8)
         }
     }
 
@@ -185,7 +193,7 @@ object UpdateChecker {
         }
     }
 
-    private fun fetchReleases(context: Context, client: OkHttpClient): List<Release> {
+    private suspend fun fetchReleases(context: Context, client: UpdateTransport): List<Release> {
         val cache = File(context.cacheDir, "update/releases.json")
         val cached = runCatching { JSONObject(cache.readText()) }.getOrNull()
         val request = Request.Builder().url(RELEASES_API)
@@ -193,20 +201,16 @@ object UpdateChecker {
             .header("User-Agent", USER_AGENT)
             .apply { cached?.optString("etag")?.takeIf { it.isNotEmpty() }?.let { header("If-None-Match", it) } }
             .build()
-        val body = client.newCall(request).execute().use { response ->
-            when {
-                response.code == 304 && cached != null -> cached.getString("body")
-                response.isSuccessful -> response.body?.string().orEmpty().also { body ->
-                    response.header("ETag")?.let { etag -> saveCache(cache, etag, body) }
-                }
-                else -> {
-                    val message = runCatching { JSONObject(response.body?.string().orEmpty()).optString("message") }
-                        .getOrNull().orEmpty()
-                    throw IOException("GitHub: HTTP ${response.code} $message".trim())
-                }
+        return client.get(request) { response, input ->
+            if (response.code == 304) {
+                val body = cached?.getString("body") ?: throw IOException("HTTP 304")
+                return@get parseReleases(JSONArray(body))
             }
+            val body = String(input.readBytes(), Charsets.UTF_8)
+            val releases = parseReleases(JSONArray(body))
+            response.header("ETag")?.let { etag -> saveCache(cache, etag, body) }
+            releases
         }
-        return parseReleases(JSONArray(body))
     }
 
     private fun saveCache(cache: File, etag: String, body: String) {
@@ -217,6 +221,11 @@ object UpdateChecker {
             if (!temp.renameTo(cache)) temp.delete()
         }
     }
+
+    // Build the browser destination locally. Never launch an arbitrary html_url from the response.
+    internal fun releasePage(tag: String): String =
+        if (Semver.parse(tag) == null) RELEASES_PAGE
+        else RELEASES_PAGE.toHttpUrl().newBuilder().addPathSegment("tag").addPathSegment(tag).build().toString()
 
     private fun parseReleases(array: JSONArray): List<Release> {
         val releases = ArrayList<Release>()
@@ -230,7 +239,7 @@ object UpdateChecker {
             }
             releases += Release(
                 json.optString("tag_name"),
-                json.optString("html_url").ifEmpty { RELEASES_PAGE },
+                releasePage(json.optString("tag_name")),
                 json.optString("body"),
                 json.optBoolean("prerelease"),
                 assets,
@@ -239,12 +248,10 @@ object UpdateChecker {
         return releases
     }
 
-    private fun fetchManifest(client: OkHttpClient, asset: Asset): JSONObject {
+    private suspend fun fetchManifest(client: UpdateTransport, asset: Asset): JSONObject {
         val request = Request.Builder().url(asset.url).header("User-Agent", USER_AGENT).build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            val stream = response.body?.byteStream() ?: throw IOException("empty response")
-            return JSONObject(String(readLimited(stream, MAX_MANIFEST_BYTES)))
+        return client.get(request) { _, stream ->
+            JSONObject(String(readLimited(stream, MAX_MANIFEST_BYTES)))
         }
     }
 

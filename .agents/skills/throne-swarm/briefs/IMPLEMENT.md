@@ -74,14 +74,15 @@ conflicts, and the code must move without edits.
 
 ## 6. Build
 
-Commit, then from your worktree: `bash "$KIT/run-build.sh" "$RUN/out" <SHA> <change-id>-<n>` (foreground, timeout
-600000). Unit tests and the build must pass. Fix a failed build or test yourself.
+Commit, then from your worktree: `bash "$KIT/run-build.sh" "$RUN/out" <SHA> <change-id>-<n>` (foreground, shell
+timeout 600 s, as `COMMON.md` rule 8 says). Unit tests and the build must pass. Fix a failed build or test yourself.
 
 ## 7. Code review
 
-After a green build (and after a confirmed probe, if there was one), run the `review` skill (the Skill tool, name
-`review`) on your diff against the branch base. It starts two Gemini Neon reviewers (bugs and security) through
-`delegate_task`. This and `opus-review` below are the only delegation you may do. Follow the skill as written. Do not substitute the model.
+After a green build (and after a confirmed probe, if there was one), run the `review` skill (Claude Code: the Skill
+tool, name `review`) on your diff against the branch base. It starts two Gemini Neon reviewers (bugs and security) through
+`delegate_task`. This and `opus-review` below are the only delegation you may do. Follow the skill as written. Do not substitute the model, and never start a
+reviewer on Claude Sonnet.
 Put the "Review notes" from `AGENTS.md` into the reviewers' brief.
 
 - Check each finding against the code yourself. Fix the real ones and decline the rest with a reason. Keep the ledger
