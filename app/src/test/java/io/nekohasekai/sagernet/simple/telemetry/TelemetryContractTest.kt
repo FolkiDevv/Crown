@@ -98,10 +98,13 @@ class TelemetryContractTest {
     }
 
     @Test
-    fun packetsKeepTo500EventsAndTheirByteLimit() {
+    fun packetsKeepToTheirEventValueAndByteLimits() {
         val header = header()
         val small = (1L..501L).map { row(it, 100) }
-        assertEquals(500, TelemetryProtocol.packet(header, small)!!.seqs.size)
+        // The values run out before the 500 events of the contract (an event has at least two).
+        val full = TelemetryProtocol.packet(header, small)!!
+        assertTrue(full.seqs.size in 50..499 && valuesOf(full) <= TelemetryProtocol.MAX_VALUES)
+        assertEquals(10, TelemetryProtocol.packet(header, small, maxEvents = 10)!!.seqs.size)
         // 40 KiB events: about 25 fit 1 MiB.
         val big = (1L..40L).map { row(it, 40 * 1024) }
         val packet = TelemetryProtocol.packet(header, big)!!
