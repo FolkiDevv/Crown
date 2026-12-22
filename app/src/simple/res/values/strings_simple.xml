@@ -646,6 +646,7 @@ The choice is not remembered: the next launch opens the new interface.</string>
     <string name="simple_telemetry_last_attempt">Last attempt failed</string>
     <string name="simple_telemetry_failed_no_network">%1$s: no network</string>
     <string name="simple_telemetry_failed_unreachable">%1$s: server unavailable</string>
+    <string name="simple_telemetry_failed_refused">%1$s: server refused the request, the data will be sent again</string>
     <string name="simple_telemetry_failed_rejected">%1$s: server rejected the data</string>
     <string name="simple_telemetry_failed_waiting">%1$s: server asked to wait</string>
     <string name="simple_telemetry_farewell">Final delivery under way</string>

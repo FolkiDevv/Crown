@@ -164,6 +164,7 @@ fun TelemetryStatusScreen(
             val failure = when (status.lastOutcome) {
                 AttemptOutcome.NO_NETWORK -> R.string.simple_telemetry_failed_no_network
                 AttemptOutcome.UNREACHABLE -> R.string.simple_telemetry_failed_unreachable
+                AttemptOutcome.REFUSED -> R.string.simple_telemetry_failed_refused
                 AttemptOutcome.REJECTED -> R.string.simple_telemetry_failed_rejected
                 AttemptOutcome.WAITING -> R.string.simple_telemetry_failed_waiting
                 AttemptOutcome.DELIVERED, null -> null

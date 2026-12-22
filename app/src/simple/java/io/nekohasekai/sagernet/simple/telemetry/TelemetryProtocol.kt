@@ -27,6 +27,12 @@ object TelemetryProtocol {
     const val MAX_BYTES = 960 * 1024
     const val MAX_GZIP_BYTES = 64 * 1024
 
+    /**
+     * JSON values in a packet ([values]). The protection on the proxy before the backend refused a body of more than
+     * 1000 of them (403, issue #183: about 60 events), so a packet stays under that; a single event always goes.
+     */
+    const val MAX_VALUES = 900
+
     /** Identity pairs per request (contract `BatchHeader.identities`, `SyncRequest.identities`: `maxItems: 16`). */
     const val MAX_IDENTITIES = 16
 
@@ -141,20 +147,21 @@ object TelemetryProtocol {
 
     /**
      * The packet of the oldest events of one app version from [rows] (oldest first, all of the same `vc` as the
-     * header): as many as fit [MAX_EVENTS], [MAX_BYTES] of JSON and [MAX_GZIP_BYTES] gzipped. An event whose body does
-     * not parse is left out and its `seq` returned in [broken] (the caller drops it as rejected). Null when nothing fits
-     * (no rows, or a single event over [MAX_BYTES] with the header).
+     * header): as many as fit [maxEvents] ([PacketSplit]), [MAX_VALUES], [MAX_BYTES] of JSON and [MAX_GZIP_BYTES]
+     * gzipped. An event whose body does not parse is left out and its `seq` returned in [broken] (the caller drops it as
+     * rejected). Null when nothing fits (no rows, or a single event over [MAX_BYTES] with the header).
      */
     @JvmStatic
-    fun packet(header: Header, rows: List<QueueRow>, broken: MutableList<Long> = mutableListOf()): Packet? {
+    fun packet(header: Header, rows: List<QueueRow>, broken: MutableList<Long> = mutableListOf(), maxEvents: Int = MAX_EVENTS): Packet? {
         val base = header.json()
         // Size accounting without re-serializing for each event: `{"…header…","events":[` + events joined by `,` + `]}`.
         val headerBytes = base.toString().toByteArray(Charsets.UTF_8).size + ",\"events\":[]".length
         var total = headerBytes
+        var valueCount = values(base) + 1 // the `events` array itself
         val events = ArrayList<JSONObject>()
         val seqs = ArrayList<Long>()
         for (row in rows) {
-            if (seqs.size >= MAX_EVENTS) break
+            if (seqs.size >= maxEvents) break
             val event = try {
                 JSONObject(row.body).put("seq", row.seq)
             } catch (e: Exception) {
@@ -163,7 +170,10 @@ object TelemetryProtocol {
             }
             val size = event.toString().toByteArray(Charsets.UTF_8).size + if (seqs.isEmpty()) 0 else 1
             if (total + size > MAX_BYTES) break
+            val count = values(event)
+            if (seqs.isNotEmpty() && valueCount + count > MAX_VALUES) break
             total += size
+            valueCount += count
             events += event
             seqs += row.seq
         }
@@ -175,6 +185,14 @@ object TelemetryProtocol {
             count /= 2
         }
         return null
+    }
+
+    /** The JSON values in [json], objects and arrays counted too (so never fewer than the proxy counts). */
+    @JvmStatic
+    fun values(json: Any?): Int = 1 + when (json) {
+        is JSONObject -> json.keys().asSequence().sumOf { values(json.opt(it)) }
+        is JSONArray -> (0 until json.length()).sumOf { values(json.opt(it)) }
+        else -> 0
     }
 
     @JvmStatic
@@ -283,6 +301,12 @@ object TelemetryProtocol {
         /** 429, 503: keep the events and send nothing before [seconds] (null: the normal pause). */
         data class Wait(val code: Int, val error: String?, val seconds: Long?) : EventsReaction()
 
+        /**
+         * 403 without an error code of the contract: not the backend but the protection on the proxy before it, which may
+         * refuse a packet for its size. Keep the events and send fewer at once ([PacketSplit]).
+         */
+        data class Refused(val code: Int) : EventsReaction()
+
         /** Any other code, or a 200 without a parsed body: keep the events, try again with the normal pause. */
         data class Keep(val code: Int, val error: String?) : EventsReaction()
     }
@@ -298,7 +322,37 @@ object TelemetryProtocol {
         200 -> parseIngest(answer.body)?.let { EventsReaction.Delivered(it) } ?: EventsReaction.Keep(200, null)
         400, 413, 422 -> EventsReaction.Rejected(answer.code, errorCode(answer.body))
         429, 503 -> EventsReaction.Wait(answer.code, errorCode(answer.body), retryAfterSeconds(answer.retryAfter))
+        403 -> errorCode(answer.body)?.let { EventsReaction.Keep(403, it) } ?: EventsReaction.Refused(403)
         else -> EventsReaction.Keep(answer.code, errorCode(answer.body))
+    }
+
+    /**
+     * How one attempt gets past [EventsReaction.Refused]: a refused packet goes again with half its events; an event
+     * refused alone is set [aside] until the next attempt, so it does not hold up the ones after it. Two events refused
+     * alone in a row, nothing delivered between them: everything is refused, the attempt ends.
+     */
+    class PacketSplit {
+        var maxEvents = MAX_EVENTS
+            private set
+        val aside = LinkedHashSet<Long>()
+        private var refusedAlone = false
+
+        fun delivered() {
+            refusedAlone = false
+            maxEvents = minOf(MAX_EVENTS, maxEvents * 2)
+        }
+
+        /** The packet of [seqs] was refused; whether the attempt goes on. */
+        fun refused(seqs: List<Long>): Boolean {
+            if (seqs.size > 1) {
+                maxEvents = seqs.size / 2
+                return true
+            }
+            aside += seqs
+            val goOn = !refusedAlone
+            refusedAlone = true
+            return goOn
+        }
     }
 
     /** What the attempt does after the answer of `/v1/sync` (D10). */
