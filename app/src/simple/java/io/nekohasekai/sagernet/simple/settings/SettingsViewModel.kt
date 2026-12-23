@@ -3,22 +3,31 @@ package io.nekohasekai.sagernet.simple.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import io.nekohasekai.sagernet.BootReceiver
+import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorClient
+import io.nekohasekai.sagernet.bg.autoselector.AutoSelectorStatus
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.SettingsRegistry
 import io.nekohasekai.sagernet.group.SubscriptionScheduler
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.simple.SimpleUi
 import io.nekohasekai.sagernet.simple.add.SimpleImport
+import io.nekohasekai.sagernet.simple.autoselector.AutoMemory
 import io.nekohasekai.sagernet.simple.control.ExternalControl
+import io.nekohasekai.sagernet.simple.modes.TrafficModeApplier
+import io.nekohasekai.sagernet.simple.modes.TrafficModes
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import io.nekohasekai.sagernet.utils.Theme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -72,6 +81,8 @@ data class SettingsUiState(
     val autostart: Boolean = false,
     /** «Автообновление подписок»: the classic global switch (`sub_auto_update`). */
     val autoUpdate: Boolean = false,
+    /** «Авто» learns from experience ([AutoMemory], on by default). */
+    val autoLearning: Boolean = true,
     val nightMode: NightMode = NightMode.SYSTEM,
     val advanced: Boolean = false,
     /** Advanced mode, in-app updater builds: the classic daily update check (`updateCheckAuto`). */
@@ -117,6 +128,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private fun publishStored() {
         val autostart = DataStore.rememberEnable
         val autoUpdate = SettingsValues.autoUpdateOn(DataStore.subAutoUpdate)
+        val autoLearning = AutoMemory.isOn()
         val night = NightMode.of(DataStore.nightTheme)
         val updateCheck = DataStore.updateCheckAuto
         val updateWifi = DataStore.updateWifi
@@ -125,7 +137,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         val externalControl = ExternalControl.isAllowed()
         mutableState.update {
             it.copy(
-                autostart = autostart, autoUpdate = autoUpdate, nightMode = night,
+                autostart = autostart, autoUpdate = autoUpdate, autoLearning = autoLearning, nightMode = night,
                 updateWifi = updateWifi, updateCheck = updateCheck, betaUpdates = betaUpdates, alwaysOn = alwaysOn,
                 externalControl = externalControl,
             )
@@ -176,6 +188,28 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             SubscriptionScheduler.schedule()
         }
     }
+
+    private val mutableReconnectOffers = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** The switch just stored acts from the next connection on, and the one that runs has it the other way. */
+    val reconnectOffers: SharedFlow<Unit> = mutableReconnectOffers.asSharedFlow()
+
+    /** The core takes the switch as it starts, and a connection that runs is not dropped for it unasked. */
+    fun setAutoLearning(on: Boolean) {
+        mutableState.update { it.copy(autoLearning = on) }
+        write {
+            AutoMemory.setOn(on)
+            val running = AutoSelectorClient.status.value
+            if (running.phase == AutoSelectorStatus.PHASE_RUNNING && running.learning != on &&
+                TrafficModes.isManagedSelector(running.selectorId)
+            ) {
+                mutableReconnectOffers.tryEmit(Unit)
+            }
+        }
+    }
+
+    /** The user took the offer of [reconnectOffers]: after the write that caused it. */
+    fun reconnect() = write { TrafficModeApplier.settingsChanged() }
 
     /** Written first, then applied: AppCompat recreates the activity, and the new one reads the stored mode. */
     fun setNightMode(mode: NightMode) {

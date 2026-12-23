@@ -122,9 +122,10 @@ runs:
         unzip -p app/libs/ThroneCore.aar jni/arm64-v8a/libthrone.so > "$RUNNER_TEMP/libthrone.so"
         grep -aq 'crown-auto-selector' "$RUNNER_TEMP/libthrone.so" \
           || { echo "::error::ThroneCore.aar has no crown-auto-selector: CROWN_CORE_REF is older than Crown's Auto needs"; exit 1; }
-        # ...and hears Android's network through Mobile.setDefaultNetwork / deviceWoke (CoreNetworkSignal)
+        # ...hears Android's network through Mobile.setDefaultNetwork / deviceWoke (CoreNetworkSignal), and gives what it
+        # learned to keep through Mobile.queryAutoMemory (AutoMemory)
         unzip -p "$RUNNER_TEMP/throne-core-classes.jar" io/throneproj/mobile/Mobile.class > "$RUNNER_TEMP/Mobile.class"
-        for call in setDefaultNetwork deviceWoke; do
+        for call in setDefaultNetwork deviceWoke queryAutoMemory; do
           grep -aq "$call" "$RUNNER_TEMP/Mobile.class" \
             || { echo "::error::ThroneCore.aar has no Mobile.$call: CROWN_CORE_REF is older than Crown's Auto needs"; exit 1; }
         done

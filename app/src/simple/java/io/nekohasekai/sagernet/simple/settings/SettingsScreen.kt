@@ -66,6 +66,8 @@ class SettingsActions(
     val dismissFallback: () -> Unit,
     val setAutostart: (Boolean) -> Unit,
     val setAutoUpdate: (Boolean) -> Unit,
+    /** «Авто» learns from experience (AutoMemory). */
+    val setAutoLearning: (Boolean) -> Unit,
     val setNightMode: (NightMode) -> Unit,
     val setAdvanced: (Boolean) -> Unit,
     /** The daily update check and pre-releases (advanced mode, in-app updater builds). */
@@ -134,6 +136,14 @@ fun SettingsScreen(
                 summary = stringResource(R.string.simple_settings_auto_update_summary),
                 checked = settings.autoUpdate,
                 onChange = actions.setAutoUpdate,
+            )
+        }
+        item {
+            SwitchItem(
+                title = stringResource(R.string.simple_settings_auto_learning),
+                summary = stringResource(R.string.simple_settings_auto_learning_summary),
+                checked = settings.autoLearning,
+                onChange = actions.setAutoLearning,
             )
         }
         item {

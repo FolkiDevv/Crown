@@ -94,7 +94,10 @@ abstract class BoxInstance(
     }
 
     protected open suspend fun loadConfig() {
-        box = Mobile.newInstance(CoreRuntime.platform, core.toStartOptions(config.autoSelector))
+        val options = core.toStartOptions(config.autoSelector)
+        // Crown (touch point 40): «Авто» learns from experience and starts from what it remembers.
+        io.nekohasekai.sagernet.simple.SimpleHooks.prepareLearning(options, config.autoSelector)
+        box = Mobile.newInstance(CoreRuntime.platform, options)
     }
 
     open suspend fun init() {
@@ -161,6 +164,8 @@ abstract class BoxInstance(
         try {
             boxOrNull?.let(CoreRuntime::detachRunning)
             boxOrNull?.close()
+            // Crown (touch point 40): the core's last word on its servers came as it closed.
+            if (isInitialized()) io.nekohasekai.sagernet.simple.autoselector.AutoMemory.keep(config.autoSelector, closed = true)
         } finally {
             ports.close()
         }

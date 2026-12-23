@@ -12,10 +12,16 @@ package io.nekohasekai.sagernet.simple.autoselector
  *   "network changed" the core checks every server at once, and a check that starts before sing-box has the interface
  *   fails at once — the false failures this signal is there to prevent. A box that reports a network Android has
  *   already replaced or lost is not heard.
+ *   The first network of the process waits for nothing ([waitMs]): no selector listens yet, and one that starts before
+ *   the first report has no source, so no name of its network and no word of a loss, for as long as it runs. The start
+ *   of a box waits for that report, and with no network at all makes it itself ([none]).
  * - [asleep] / [awake]: the device slept. Go's clock stops in deep sleep, so after a long one the core's results look
  *   fresh while they are not: once the device has spent [wokeAfterSleepMs] or more in deep sleep since the last mark,
  *   the screen coming on or Doze ending tells the core that the device woke, and every server is checked again. A
  *   shorter nap keeps the results: a full recheck on each unlock would cost more than it tells.
+ * - The network's name ([NetworkPlace]) goes with it, for what «Авто» remembers (ADR 0014): Android keeps the handle of
+ *   a network only while it lasts. A network often gets the address it is told by a moment after it came, so the name
+ *   is looked at again ([NAME_AGAIN_MS]), and a better one goes to the core without a word of another network.
  *
  * Deep sleep is measured as `elapsedRealtime - uptimeMillis` (the first runs through deep sleep, the second does not).
  */
@@ -25,13 +31,14 @@ internal class NetworkSignal(
     sleptMs: Long,
 ) {
     interface Core {
-        fun setDefaultNetwork(handle: Long)
+        fun setDefaultNetwork(handle: Long, place: String)
         fun deviceWoke()
     }
 
     /** The default network as Android named it last (0: none, null: not named yet). */
     private var current: Long? = null
     private var reported: Long? = null
+    private var reportedPlace = ""
     private var sleepMark = sleptMs
 
     /** Grows each time Android names another network: a wait begun under an earlier one is over. */
@@ -46,8 +53,18 @@ internal class NetworkSignal(
         if (handle == current) return null
         current = handle
         generation++
-        if (handle == 0L) report(0L)
+        if (handle == 0L) report(0L, "")
         return generation
+    }
+
+    /** How long the network Android named now waits for a box to take it: see the first network above. */
+    @Synchronized
+    fun waitMs(): Long = if (reported == null) 0L else READY_WAIT_MS
+
+    /** A box is about to start and the device has no network: a report too, unless Android has named one meanwhile. */
+    @Synchronized
+    fun none() {
+        if (current == null) default(0L)
     }
 
     /** The generation to hand a later [interfaceReady] when [handle] is Android's network now, null otherwise. */
@@ -57,21 +74,26 @@ internal class NetworkSignal(
     /**
      * A box's sing-box now dials through the interface of network [handle]. [since]: the generation when it switched,
      * if Android had named the network by then; a network that went away and came back since waits for a new switch.
+     * [place]: the network's name as far as it is known now. True when the core had not heard of the network before.
      */
     @Synchronized
-    fun interfaceReady(handle: Long, since: Long? = null) {
-        if (since != null && since != generation) return
-        if (handle != 0L && handle == current) report(handle)
+    fun interfaceReady(handle: Long, since: Long? = null, place: String = ""): Boolean {
+        if (since != null && since != generation) return false
+        return handle != 0L && handle == current && report(handle, place)
     }
 
     /** [READY_WAIT_MS] passed since Android named network [handle] as [since]: it goes even if no box took it. */
     @Synchronized
-    fun readyWaitOver(handle: Long, since: Long) = interfaceReady(handle, since)
+    fun readyWaitOver(handle: Long, since: Long, place: String = "") = interfaceReady(handle, since, place)
 
-    private fun report(handle: Long) {
-        if (reported == handle) return
+    private fun report(handle: Long, place: String): Boolean {
+        val arrived = reported != handle
+        // A look that finds no name takes nothing away from the one before.
+        if (!arrived && (place.isEmpty() || place == reportedPlace)) return false
         reported = handle
-        core.setDefaultNetwork(handle)
+        reportedPlace = place
+        core.setDefaultNetwork(handle, place)
+        return arrived
     }
 
     /** The screen went off; [sleptMs] is the deep sleep since boot. */
@@ -106,5 +128,8 @@ internal class NetworkSignal(
 
         /** How long after a box took the network's interface the core hears of the network: sing-box settles in it. */
         const val SETTLE_MS = 1_000L
+
+        /** When the name of a network the core just heard of is looked at again: the core follows it for 10 s. */
+        val NAME_AGAIN_MS = listOf(2_000L, 5_000L, 8_000L)
     }
 }

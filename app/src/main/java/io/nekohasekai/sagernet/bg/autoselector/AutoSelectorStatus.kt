@@ -30,6 +30,8 @@ data class AutoSelectorStatus(
     val suspended: Boolean = false,
     /** Members dial through the chain hops in front of the selector. */
     val upstream: Boolean = false,
+    /** Crown (touch point 40): the running core learns from its servers ([lastSwitchReason] is then one to show). */
+    val learning: Boolean = false,
     val membersProbed: Int = 0,
     val membersAlive: Int = 0,
     val membersQualified: Int = 0,
@@ -199,6 +201,7 @@ data class AutoSelectorStatus(
             "members_total" to membersTotal,
             "suspended" to suspended,
             "upstream" to upstream,
+            "learning" to learning,
             "members_probed" to membersProbed,
             "members_alive" to membersAlive,
             "members_qualified" to membersQualified,
@@ -264,6 +267,7 @@ data class AutoSelectorStatus(
                 membersTotal = obj.int("members_total"),
                 suspended = obj.bool("suspended"),
                 upstream = obj.bool("upstream"),
+                learning = obj.bool("learning"),
                 membersProbed = obj.int("members_probed"),
                 membersAlive = obj.int("members_alive"),
                 membersQualified = obj.int("members_qualified"),

@@ -16,6 +16,7 @@ import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.outbound.config.AutoSelectorBuild
 import io.nekohasekai.sagernet.simple.SimpleHooks
+import io.nekohasekai.sagernet.simple.autoselector.AutoMemory
 import io.nekohasekai.sagernet.simple.autoselector.ExhaustedPool
 import io.nekohasekai.sagernet.simple.telemetry.AutoRebuildTrigger
 import io.nekohasekai.sagernet.simple.telemetry.ConnectionTelemetry
@@ -636,6 +637,7 @@ object AutoSelectorRuntime {
         // screen coming on polls and publishes at once.
         if (run.service.data.notification?.screenOn?.value != false) publish()
         if (persist) persistHealth(run)
+        AutoMemory.keep(run.build) // Crown (touch point 40)
         // Crown (touch point 27): the member it runs, its switches and the core's probes, for the telemetry
         ConnectionTelemetry.onAutoSample(run.build.selectorId, run.build.members, sample)
         if (exhausted) onExhausted(run, pauseS)
@@ -703,6 +705,7 @@ object AutoSelectorRuntime {
                 membersTotal = ids.size,
                 suspended = sample?.suspended == true,
                 upstream = run.build.upstream,
+                learning = run.build.learning,
                 membersProbed = sample?.membersProbed ?: 0,
                 membersAlive = sample?.membersAlive ?: 0,
                 membersQualified = sample?.membersQualified ?: 0,

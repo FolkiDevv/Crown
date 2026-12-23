@@ -405,9 +405,11 @@ private fun ServerCardView(state: HomeUiState, whitelists: Boolean, onClick: () 
         }
     }
     val latency = server?.latencyMs?.let { stringResource(R.string.simple_latency_ms, it) }
-    // With whitelists in effect: whether the server is one for whitelists, and how many of «Авто»'s servers work in
-    // this network (traffic-modes "Применение результата в режиме «Авто»").
+    // Why «Авто» is on this server, right after it switched. With whitelists in effect: whether the server is one for
+    // whitelists, and how many of «Авто»'s servers work in this network (traffic-modes "Применение результата в режиме
+    // «Авто»").
     val notes = buildList {
+        server?.switchReason?.let { add(stringResource(it)) }
         if (server?.whitelistServer == true) add(stringResource(R.string.simple_server_whitelist))
         val working = server?.working
         if (whitelists && working != null) {

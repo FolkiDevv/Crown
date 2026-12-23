@@ -257,6 +257,10 @@
     <string name="simple_settings_autostart_summary">VPN включится сам после перезагрузки устройства</string>
     <string name="simple_settings_auto_update">Автообновление подписок</string>
     <string name="simple_settings_auto_update_summary">Как просит провайдер, иначе раз в сутки</string>
+    <string name="simple_settings_auto_learning">«Авто» учится на опыте</string>
+    <string name="simple_settings_auto_learning_summary">Помнит, какой сервер работал в каждой сети, а какие зависали. Всё, что он запомнил, остаётся на этом устройстве</string>
+    <string name="simple_next_connection">Подействует со следующего подключения.</string>
+    <string name="simple_reconnect">Переподключиться</string>
     <string name="simple_settings_general">Общие</string>
     <string name="simple_settings_theme">Тема</string>
     <string name="simple_theme_system">Как в системе</string>
@@ -307,6 +311,13 @@
     <string name="simple_update_release_page">Страница выпуска</string>
     <string name="simple_update_card_body">Посмотрите, что нового, и обновите приложение за минуту.</string>
     <string name="simple_server_whitelist">Сервер для белых списков</string>
+    <string name="simple_switch_failover">Прежний сервер перестал отвечать</string>
+    <string name="simple_switch_stalls">Прежний сервер завис</string>
+    <string name="simple_switch_better">Прежний сервер работал с перебоями</string>
+    <string name="simple_switch_faster">Быстрее прежнего</string>
+    <string name="simple_switch_steadier">Прежний сервер уже зависал в этой сети</string>
+    <string name="simple_switch_known">Работал в этой сети в прошлый раз</string>
+    <string name="simple_switch_suits">Лучше подходит для этой сети</string>
     <string name="simple_server_working">Работают в этой сети: %1$d из %2$d</string>
     <string name="simple_wl_zone_title">Вы вне зоны белых списков</string>
     <string name="simple_wl_zone_text_mode">Эта сеть открывает любые сайты, а включён режим «Белые списки». «Интеллектуальный» сам включит белые списки, когда они понадобятся.</string>
