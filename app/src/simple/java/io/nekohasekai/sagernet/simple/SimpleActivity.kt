@@ -1373,6 +1373,15 @@ private fun SettingsSection(
             RemoteHistoryRequest.pending.value = false
         }
     }
+    LaunchedEffect(settings) {
+        settings.reconnectOffers.collect {
+            val result = snackbar.showSnackbar(
+                context.getString(R.string.simple_next_connection), actionLabel = context.getString(R.string.simple_reconnect),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) settings.reconnect()
+        }
+    }
     val telemetry by rememberTelemetryStatus(active = settingsState.advanced || telemetryOpen)
     if (historyOpen) {
         RemoteHistoryScreen(onBack = { historyOpen = false })
@@ -1392,6 +1401,7 @@ private fun SettingsSection(
                 dismissFallback = modes::dismissFallback,
                 setAutostart = settings::setAutostart,
                 setAutoUpdate = settings::setAutoUpdate,
+                setAutoLearning = settings::setAutoLearning,
                 setNightMode = settings::setNightMode,
                 setAdvanced = settings::setAdvanced,
                 setUpdateCheck = settings::setUpdateCheck,

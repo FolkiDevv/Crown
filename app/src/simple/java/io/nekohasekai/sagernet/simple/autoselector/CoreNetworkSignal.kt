@@ -5,12 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
@@ -31,7 +33,7 @@ object CoreNetworkSignal {
 
     private val signal = NetworkSignal(
         object : NetworkSignal.Core {
-            override fun setDefaultNetwork(handle: Long) = Mobile.setDefaultNetwork(handle)
+            override fun setDefaultNetwork(handle: Long, place: String) = Mobile.setDefaultNetwork(handle, place)
             override fun deviceWoke() = Mobile.deviceWoke()
         },
         NetworkSignal.WOKE_AFTER_SLEEP_MS,
@@ -73,9 +75,7 @@ object CoreNetworkSignal {
                 val handle = network?.networkHandle ?: 0L
                 // Android names the same network again on every capability change: only another one starts a wait.
                 val since = runCatching { signal.default(handle) }.onFailure { Logs.w(it) }.getOrNull()
-                if (handle != 0L && since != null) {
-                    timer.postDelayed({ runCatching { signal.readyWaitOver(handle, since) }.onFailure { Logs.w(it) } }, NetworkSignal.READY_WAIT_MS)
-                }
+                if (network != null && since != null) tell(network, since, NetworkSignal.READY_WAIT_MS)
             }
         }
     }
@@ -86,12 +86,39 @@ object CoreNetworkSignal {
      */
     @JvmStatic
     fun interfaceReady(network: Network) {
-        val handle = network.networkHandle
-        val since = signal.generationOf(handle)
+        val since = signal.generationOf(network.networkHandle)
         // sing-box applies the interface on its own goroutines after updateDefaultInterface returns: checks the core
         // started at once still failed on the emulator (1 of 2 airplane-mode returns).
-        timer.postDelayed({ runCatching { signal.interfaceReady(handle, since) }.onFailure { Logs.w(it) } }, NetworkSignal.SETTLE_MS)
+        tell(network, since, NetworkSignal.SETTLE_MS)
     }
+
+    /**
+     * Tells the core of [network] in [afterMs], and looks at its name [again] once the core heard of it. Off the main
+     * thread: the name is a binder call.
+     */
+    private fun tell(network: Network, since: Long?, afterMs: Long, again: List<Long> = NetworkSignal.NAME_AGAIN_MS) {
+        timer.postDelayed({
+            runOnDefaultDispatcher {
+                runCatching {
+                    val arrived = signal.interfaceReady(network.networkHandle, since, placeOf(network))
+                    if (arrived) again.forEach { tell(network, since, it, emptyList()) }
+                }.onFailure { Logs.w(it) }
+            }
+        }, afterMs)
+    }
+
+    /** [NetworkPlace] of [network] as Android describes it now, "" when it does not. */
+    private fun placeOf(network: Network): String = runCatching {
+        val link = SagerNet.connectivity.getLinkProperties(network) ?: return ""
+        val capabilities = SagerNet.connectivity.getNetworkCapabilities(network) ?: return ""
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return ""
+        NetworkPlace.of(
+            cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+            interfaceName = link.interfaceName.orEmpty(),
+            gateways = link.routes.filter { it.isDefaultRoute }.mapNotNull { it.gateway },
+            addresses = link.linkAddresses.map { it.address to it.prefixLength },
+        )
+    }.onFailure { Logs.w(it) }.getOrDefault("")
 
     private val timer by lazy { Handler(Looper.getMainLooper()) }
 

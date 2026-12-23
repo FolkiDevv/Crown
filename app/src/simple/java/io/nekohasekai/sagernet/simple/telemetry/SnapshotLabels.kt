@@ -6,6 +6,7 @@ import io.nekohasekai.sagernet.database.SettingsRegistry
 import io.nekohasekai.sagernet.database.SettingsRegistry.Setting
 import io.nekohasekai.sagernet.simple.ServiceRestore
 import io.nekohasekai.sagernet.simple.SimpleHooks
+import io.nekohasekai.sagernet.simple.autoselector.AutoMemory
 import io.nekohasekai.sagernet.simple.control.ExternalControl
 import io.nekohasekai.sagernet.simple.home.AutoRecheck
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
@@ -327,6 +328,8 @@ object SnapshotLabels {
         ServiceRestore.KEY_RESTORES to skip(STATE),
         ServiceRestore.KEY_UNCONNECTED to skip(STATE),
         ExternalControl.KEY_ALLOWED to send(SnapshotType.BOOL, false),
+        // Whether «Авто» learns. What it learned is in a file of its own and never sent.
+        AutoMemory.KEY_LEARNING to send(SnapshotType.BOOL, true),
         SimpleHooks.KEY_CONNECTED_SINCE to skip(TIME),
         SimpleHooks.KEY_SERVICE_STARTS to skip(STATE),
         TrafficModes.KEY_MODE to send(SnapshotType.STRING, null),

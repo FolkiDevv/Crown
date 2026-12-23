@@ -29,6 +29,7 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.simple.ConnectionClock
 import io.nekohasekai.sagernet.simple.ServiceRestore
 import io.nekohasekai.sagernet.simple.SimpleHooks
+import io.nekohasekai.sagernet.simple.autoselector.SwitchReason
 import io.nekohasekai.sagernet.simple.modes.Managed
 import io.nekohasekai.sagernet.simple.config.SimpleConfigRepo
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
@@ -80,6 +81,8 @@ data class ServerCard(
     val whitelistServer: Boolean = false,
     /** How many servers of the running auto-selector work in this network; null before its first round. */
     val working: Working? = null,
+    /** Why the auto-selector is on this server, for a while after it switched (SwitchReason); null for nothing to say. */
+    @StringRes val switchReason: Int? = null,
 ) {
     data class Working(val alive: Int, val total: Int)
 }
@@ -808,6 +811,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
                 whitelistServer = if (auto) currentPick?.whitelist == true else selectedWhitelist,
                 working = workingCount?.takeIf { running != null && !running.suspended && it.selectorId == running.selectorId }
                     ?.let { ServerCard.Working(it.alive, it.total) },
+                switchReason = running?.takeIf { connected }?.let(::switchReason),
             )
         }
         val exhausted = running != null && running.exhaustedSinceMs > 0L
@@ -820,6 +824,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application), S
                 whitelistZoneBusy = zoneBusy,
             )
         }
+    }
+
+    private var switchReasonJob: Job? = null
+
+    /** The reason of the last switch, taken off the card once it is old. */
+    @StringRes
+    private fun switchReason(status: AutoSelectorStatus): Int? {
+        val now = System.currentTimeMillis()
+        val left = SwitchReason.leftMs(status, now)
+        switchReasonJob?.cancel()
+        if (left <= 0L) return null
+        switchReasonJob = viewModelScope.launch {
+            delay(left)
+            publish()
+        }
+        return SwitchReason.of(status, now)
     }
 
     private fun clearServiceError() {

@@ -6,6 +6,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
+import io.nekohasekai.sagernet.simple.autoselector.AutoMemory
 import io.nekohasekai.sagernet.simple.autoselector.ExhaustedPool
 import io.nekohasekai.sagernet.simple.autoselector.WarmCutoff
 import io.nekohasekai.sagernet.simple.modes.AutoRegime
@@ -215,6 +216,16 @@ object SimpleHooks {
         // No app context (the generator in JVM unit tests): DataStore fails to initialize.
         Logs.w(e)
         false
+    }
+
+    /**
+     * Touch point 40 (BoxInstance.loadConfig): the core about to be made for [build] learns from its servers when the
+     * switch is on ([io.nekohasekai.sagernet.simple.autoselector.AutoMemory]). A failure never stops the start: «Авто»
+     * then runs without its memory.
+     */
+    @JvmStatic
+    fun prepareLearning(options: io.throneproj.mobile.StartOptions, build: io.nekohasekai.sagernet.outbound.config.AutoSelectorBuild?) {
+        runCatching { AutoMemory.prepare(options, build) }.onFailure { Logs.w(it) }
     }
 
     /** Whether [selectorId] is one of the managed «Авто» selectors. Reads the settings, so it may throw. */

@@ -1070,6 +1070,7 @@ class ConfigGenerator @JvmOverloads constructor(
                 landsOnProxy = request.landsOnProxy,
                 tierLabels = if (selector.prioritized) (0..selector.tiers.size).map(selector::tierLabel) else emptyList(),
                 upstream = false,
+                crown = true,
             )
             return
         }
