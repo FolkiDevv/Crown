@@ -17,6 +17,8 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
 import io.throneproj.mobile.Mobile
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Android's word on the physical network and on sleep for the core's own auto-select (Crown#153, ADR 0013 of
@@ -31,9 +33,16 @@ import io.throneproj.mobile.Mobile
  */
 object CoreNetworkSignal {
 
+    /** Done once the core heard of the network, or of none, for the first time in this process. */
+    private val told = CompletableDeferred<Unit>()
+
     private val signal = NetworkSignal(
         object : NetworkSignal.Core {
-            override fun setDefaultNetwork(handle: Long, place: String) = Mobile.setDefaultNetwork(handle, place)
+            override fun setDefaultNetwork(handle: Long, place: String) {
+                Mobile.setDefaultNetwork(handle, place)
+                told.complete(Unit)
+            }
+
             override fun deviceWoke() = Mobile.deviceWoke()
         },
         NetworkSignal.WOKE_AFTER_SLEEP_MS,
@@ -75,8 +84,22 @@ object CoreNetworkSignal {
                 val handle = network?.networkHandle ?: 0L
                 // Android names the same network again on every capability change: only another one starts a wait.
                 val since = runCatching { signal.default(handle) }.onFailure { Logs.w(it) }.getOrNull()
-                if (network != null && since != null) tell(network, since, NetworkSignal.READY_WAIT_MS)
+                if (network != null && since != null) tell(network, since, signal.waitMs())
             }
+        }
+    }
+
+    /**
+     * Before a box with the core's own auto-select is made: a new process (a boot, the tile, a restart after a kill)
+     * may start one before Android has named the network, and the selector would then run without this signal, and
+     * without what it remembers of the network, until the next connection. Waits [FIRST_WORD_MS] at most.
+     */
+    suspend fun awaitFirstWord() {
+        if (told.isCompleted) return
+        val offline = runCatching { SagerNet.connectivity.activeNetwork == null }.getOrDefault(false)
+        if (offline) runCatching { signal.none() }.onFailure { Logs.w(it) }
+        if (withTimeoutOrNull(FIRST_WORD_MS) { told.await() } == null) {
+            Logs.w("[Auto selector] Android has not named the network: the core starts without its signal")
         }
     }
 
@@ -97,14 +120,16 @@ object CoreNetworkSignal {
      * thread: the name is a binder call.
      */
     private fun tell(network: Network, since: Long?, afterMs: Long, again: List<Long> = NetworkSignal.NAME_AGAIN_MS) {
-        timer.postDelayed({
+        val look = Runnable {
             runOnDefaultDispatcher {
                 runCatching {
                     val arrived = signal.interfaceReady(network.networkHandle, since, placeOf(network))
                     if (arrived) again.forEach { tell(network, since, it, emptyList()) }
                 }.onFailure { Logs.w(it) }
             }
-        }, afterMs)
+        }
+        // The main thread is busy while the process starts: what goes at once does not queue there.
+        if (afterMs == 0L) look.run() else timer.postDelayed(look, afterMs)
     }
 
     /** [NetworkPlace] of [network] as Android describes it now, "" when it does not. */
@@ -119,6 +144,8 @@ object CoreNetworkSignal {
             addresses = link.linkAddresses.map { it.address to it.prefixLength },
         )
     }.onFailure { Logs.w(it) }.getOrDefault("")
+
+    private const val FIRST_WORD_MS = 3_000L
 
     private val timer by lazy { Handler(Looper.getMainLooper()) }
 

@@ -115,6 +115,39 @@ class NetworkSignalTest {
         assertEquals(listOf("network 0"), calls)
     }
 
+    /**
+     * A selector that starts before the first report runs without the signal: the first network goes at once, the next
+     * ones wait for a box.
+     */
+    @Test
+    fun onlyTheFirstNetworkGoesWithoutAWait() {
+        val first = signal.default(100L)!!
+        assertEquals(0L, signal.waitMs())
+        signal.readyWaitOver(100L, first, "home")
+        assertEquals(listOf("network 100 home"), calls)
+        signal.default(101L)
+        assertEquals(NetworkSignal.READY_WAIT_MS, signal.waitMs())
+    }
+
+    /** A start with no network at all (a boot before the Wi-Fi is up): the network that comes later is heard. */
+    @Test
+    fun aStartWithoutANetworkIsAReport() {
+        signal.none()
+        assertEquals(listOf("network 0"), calls)
+        connect(100L)
+        assertEquals(listOf("network 0", "network 100"), calls)
+    }
+
+    @Test
+    fun aNetworkAndroidHasNamedIsNotTakenForNone() {
+        signal.default(100L)
+        signal.none()
+        assertEquals(emptyList<String>(), calls)
+        signal.interfaceReady(100L)
+        signal.none()
+        assertEquals(listOf("network 100"), calls)
+    }
+
     @Test
     fun theSameNetworkBackIsReportedAgain() {
         connect(100L)

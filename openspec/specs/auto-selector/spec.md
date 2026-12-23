@@ -84,6 +84,11 @@ SHALL be on by default and act from the next connection on; while off, nothing i
 - **WHEN** the `:bg` process is killed and the user connects again in the same network
 - **THEN** «Авто» starts from the server it stayed on, not from the one that froze
 
+#### Scenario: The first start of a process
+- **GIVEN** a `:bg` process that has just started (a boot, the tile, a restart after a kill)
+- **WHEN** it starts a core with one of these selectors
+- **THEN** the core has heard of the physical network, or that there is none, before the selector starts
+
 #### Scenario: Back in a known network
 - **GIVEN** «Авто» that stayed on server A on Wi-Fi and on server B on mobile data
 - **WHEN** the device returns to that Wi-Fi and A answers its check

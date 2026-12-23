@@ -12,6 +12,9 @@ package io.nekohasekai.sagernet.simple.autoselector
  *   "network changed" the core checks every server at once, and a check that starts before sing-box has the interface
  *   fails at once — the false failures this signal is there to prevent. A box that reports a network Android has
  *   already replaced or lost is not heard.
+ *   The first network of the process waits for nothing ([waitMs]): no selector listens yet, and one that starts before
+ *   the first report has no source, so no name of its network and no word of a loss, for as long as it runs. The start
+ *   of a box waits for that report, and with no network at all makes it itself ([none]).
  * - [asleep] / [awake]: the device slept. Go's clock stops in deep sleep, so after a long one the core's results look
  *   fresh while they are not: once the device has spent [wokeAfterSleepMs] or more in deep sleep since the last mark,
  *   the screen coming on or Doze ending tells the core that the device woke, and every server is checked again. A
@@ -52,6 +55,16 @@ internal class NetworkSignal(
         generation++
         if (handle == 0L) report(0L, "")
         return generation
+    }
+
+    /** How long the network Android named now waits for a box to take it: see the first network above. */
+    @Synchronized
+    fun waitMs(): Long = if (reported == null) 0L else READY_WAIT_MS
+
+    /** A box is about to start and the device has no network: a report too, unless Android has named one meanwhile. */
+    @Synchronized
+    fun none() {
+        if (current == null) default(0L)
     }
 
     /** The generation to hand a later [interfaceReady] when [handle] is Android's network now, null otherwise. */

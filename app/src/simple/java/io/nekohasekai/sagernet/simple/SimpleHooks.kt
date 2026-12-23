@@ -221,10 +221,11 @@ object SimpleHooks {
     /**
      * Touch point 40 (BoxInstance.loadConfig): the core about to be made for [build] learns from its servers when the
      * switch is on ([io.nekohasekai.sagernet.simple.autoselector.AutoMemory]). A failure never stops the start: «Авто»
-     * then runs without its memory.
+     * then runs without its memory. The core remembers by network, so it hears of the network first.
      */
     @JvmStatic
-    fun prepareLearning(options: io.throneproj.mobile.StartOptions, build: io.nekohasekai.sagernet.outbound.config.AutoSelectorBuild?) {
+    suspend fun prepareLearning(options: io.throneproj.mobile.StartOptions, build: io.nekohasekai.sagernet.outbound.config.AutoSelectorBuild?) {
+        if (build?.crown == true) io.nekohasekai.sagernet.simple.autoselector.CoreNetworkSignal.awaitFirstWord()
         runCatching { AutoMemory.prepare(options, build) }.onFailure { Logs.w(it) }
     }
 
