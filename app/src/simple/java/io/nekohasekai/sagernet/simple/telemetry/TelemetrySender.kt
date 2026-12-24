@@ -58,7 +58,7 @@ object TelemetrySender {
             "next=$next outcome=${outcome?.key} route=${route?.key} sync=$sync packets=$packets events=$events $note".trim()
     }
 
-    /** Packets per attempt at most (the queue holds ≤ 5000 events, ≤ 10 packets; new events may arrive meanwhile). */
+    /** Packets per attempt at most: the backend's burst for one Device (`DEVICE_REQUESTS_BURST`); the next run goes on. */
     private const val MAX_PACKETS = 20
 
     private val lock = Any()
@@ -152,10 +152,11 @@ object TelemetrySender {
             var events = 0
             var delivered = false
             var rejected = false
+            val split = TelemetryProtocol.PacketSplit()
             while (packets < MAX_PACKETS) {
                 // Built for the attempt's route; a farewell still choosing it builds for its first path and rebuilds the
                 // packet for each other path it tries (Packet.on).
-                val next = nextPacket(identities, route?.path ?: plan.first()) ?: return Report(Next.RETRY, null, route?.path, syncNote, packets, events, "queue unavailable")
+                val next = nextPacket(identities, route?.path ?: plan.first(), split) ?: return Report(Next.RETRY, null, route?.path, syncNote, packets, events, "queue unavailable")
                 val packet = next.packet ?: break
                 var answer: TelemetryProtocol.Answer? = null
                 val current = route
@@ -194,6 +195,7 @@ object TelemetrySender {
                     is TelemetryProtocol.EventsReaction.Delivered -> {
                         delivered = true
                         events += packet.seqs.size
+                        split.delivered()
                     }
                     is TelemetryProtocol.EventsReaction.Rejected -> {
                         rejected = true
@@ -201,9 +203,16 @@ object TelemetrySender {
                     }
                     is TelemetryProtocol.EventsReaction.Wait ->
                         return wait(reaction.seconds, route?.path, syncNote, packets, events, delivered, "events ${reaction.code} ${reaction.error ?: ""}")
+                    is TelemetryProtocol.EventsReaction.Refused -> {
+                        Log.w(TelemetryQueue.TAG, "packet of ${packet.seqs.size} events refused on the way: ${reaction.code}")
+                        if (!split.refused(packet.seqs)) {
+                            return finish(AttemptOutcome.REFUSED, Next.RETRY, route?.path, syncNote, packets, events, delivered, "events ${reaction.code}")
+                        }
+                    }
                     is TelemetryProtocol.EventsReaction.Keep -> {
                         Log.w(TelemetryQueue.TAG, "packet kept: ${reaction.code} ${reaction.error ?: "(no parsed body)"}")
-                        return finish(AttemptOutcome.UNREACHABLE, Next.RETRY, route?.path, syncNote, packets, events, delivered, "events ${reaction.code}")
+                        val outcome = if (reaction.code in 400..499) AttemptOutcome.REFUSED else AttemptOutcome.UNREACHABLE
+                        return finish(outcome, Next.RETRY, route?.path, syncNote, packets, events, delivered, "events ${reaction.code}")
                     }
                 }
             }
@@ -220,6 +229,7 @@ object TelemetrySender {
             cleanVersions()
             val outcome = when {
                 rejected -> AttemptOutcome.REJECTED
+                split.aside.isNotEmpty() -> AttemptOutcome.REFUSED
                 // C8: nothing answered this attempt (a farewell with only a waiting log bundle): not "delivered".
                 route == null && log.waiting -> if (TelemetryHttp.noNetwork()) AttemptOutcome.NO_NETWORK else AttemptOutcome.UNREACHABLE
                 else -> AttemptOutcome.DELIVERED
@@ -291,18 +301,18 @@ object TelemetrySender {
     private class NextPacket(val packet: TelemetryProtocol.Packet?)
 
     /** The packet of the oldest version's oldest events; broken rows are dropped as rejected. Null: the queue failed. */
-    private fun nextPacket(identities: List<TelemetryIdentity>, path: TelemetryPath): NextPacket? = TelemetryQueue.withStore { store ->
+    private fun nextPacket(identities: List<TelemetryIdentity>, path: TelemetryPath, split: TelemetryProtocol.PacketSplit): NextPacket? = TelemetryQueue.withStore { store ->
         // A few rounds at most: each round without a packet drops what blocked it.
         repeat(8) {
-            val vc = store.oldestVersion() ?: return@withStore NextPacket(null)
-            val rows = store.oldestOf(vc, TelemetryProtocol.MAX_EVENTS)
+            val vc = store.oldestVersion(split.aside) ?: return@withStore NextPacket(null)
+            val rows = store.oldestOf(vc, split.maxEvents, split.aside)
             val (vn, core) = if (vc == BuildConfig.VERSION_CODE.toLong()) {
                 BuildConfig.VERSION_NAME to coreRef()
             } else {
                 SenderState.version(store, vc)
             }
             val broken = mutableListOf<Long>()
-            val packet = TelemetryProtocol.packet(header(identities, vc, vn, core, path), rows, broken)
+            val packet = TelemetryProtocol.packet(header(identities, vc, vn, core, path), rows, broken, split.maxEvents)
             if (broken.isNotEmpty()) store.remove(broken, rejected = true)
             if (packet != null) return@withStore NextPacket(packet)
             // Only broken rows (dropped now) or one event over a packet limit alone: drop the first and look again.

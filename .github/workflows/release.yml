@@ -6,7 +6,7 @@ name: Release
 # from main. Pushes to develop and feature branches publish nothing; ci.yml checks the plan on pull requests into main.
 # Every release keeps its R8 mapping (Crown-<ver>-mapping.txt.gz): a release asset and a 90-day artifact. After the
 # release the telemetry-upload job sends the mapping and the libthrone.so symbol indexes to the telemetry backend
-# (openspec add-proactive-telemetry, design.md D12); that upload never blocks the release.
+# (openspec add-proactive-telemetry, design.md D12); its failure turns the run red after the release is out.
 # Secrets live in two environments that only main may use (CROWN.md, "Секреты выпуска"): release (SIGNING_*, given to
 # the Gradle step only) and telemetry (TELEMETRY_UPLOAD_TOKEN, given to the upload step of its own job only). The
 # telemetry build values are public (they ship in the APK), so they are variables of the release environment.
@@ -184,8 +184,8 @@ jobs:
     if: needs.release.outputs.published == 'true'
     runs-on: ubuntu-latest
     environment: telemetry
-    # Never blocks the release: every problem is a warning.
-    continue-on-error: true
+    # The release is already published: a failure here only makes a missing mapping visible (issue #183). "Re-run failed
+    # jobs" repeats this job alone; what the backend already has is not an error.
     timeout-minutes: 20
     permissions:
       contents: read
@@ -239,5 +239,6 @@ jobs:
           if [ "$GO_OUTCOME" = success ] && go build -C tools/gosymindex -buildvcs=false -o "$RUNNER_TEMP/gosymindex" .; then
             bash buildScript/telemetry_upload.sh dist "$MAPPING" "$RUNNER_TEMP/gosymindex"
           else
-            echo "::warning::Telemetry upload: no Go or gosymindex did not build, no symbols and no mapping uploaded"
+            echo "::error::Telemetry upload: no Go or gosymindex did not build, no symbols and no mapping uploaded"
+            exit 1
           fi

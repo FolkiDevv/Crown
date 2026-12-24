@@ -88,7 +88,13 @@ class AutoSelectorBuild(
     @JvmField val tierLabels: List<String> = emptyList(),
     /** Members dial through the chain hops in front of the selector (the group's `upstream`). */
     @JvmField val upstream: Boolean = false,
+    /** Crown (touch point 39): the group is of the core's own type `crown-auto-selector`. */
+    @JvmField val crown: Boolean = false,
 ) {
+    /** Crown (touch point 40): the core this build was started with learns from its servers (AutoMemory). */
+    @Volatile
+    @JvmField var learning: Boolean = false
+
     val memberIds: List<Long> get() = members.values.toList()
 
     /** The member tag of a profile id, null when it is not built. */

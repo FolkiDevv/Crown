@@ -10,11 +10,14 @@ enum class AttemptOutcome(@JvmField val key: String) {
     /** No network at the end of a failed attempt. */
     NO_NETWORK("no_network"),
 
-    /** No HTTP answer on any route, or an answer that keeps the events (a 5xx, a proxy page, 401/404 on the way). */
+    /** No HTTP answer on any route, or an answer of a broken server or proxy (a 5xx, a 200 with a proxy's page). */
     UNREACHABLE("unreachable"),
 
     /** The backend asked to wait (429, 503 with or without `Retry-After`). */
     WAITING("waiting"),
+
+    /** The server answered with a refusal that keeps the events (403 of the proxy's protection, 401, 404). */
+    REFUSED("refused"),
 
     /** The backend refused events (400, 413, 422): they were dropped and counted. */
     REJECTED("rejected"),
@@ -108,7 +111,7 @@ object SenderState {
             for (counts in reported) store.addDropped(counts)
             removed
         }
-        is TelemetryProtocol.EventsReaction.Wait, is TelemetryProtocol.EventsReaction.Keep -> 0
+        is TelemetryProtocol.EventsReaction.Wait, is TelemetryProtocol.EventsReaction.Refused, is TelemetryProtocol.EventsReaction.Keep -> 0
     }
 
     /** The counts a queued `queue_dropped` event reports; null for any other event. */

@@ -32,6 +32,7 @@ CROWN_CORE_REF=<полный хэш коммита>
 | `main` | то, что выпущено | pull request из `develop` (выпуск) или из `hotfix/…` |
 
 - **Фича**: ветка от `develop` → pull request в `develop`. Прогоняется CI (тесты и debug-сборка), ничего не публикуется.
+- **Что CI пропускает** (`buildScript/ci_plan.sh`): сборку pull request'а, который не меняет ничего, что читают приложение и тесты (документация, скиллы, настройки ревью), и повторную сборку после merge, если точно такой же код уже прошёл CI в pull request'е. Проверка при этом зелёная, причина — в шаге Plan.
 - **Выпуск**: pull request `develop` → `main`. После merge workflow **Release** собирает и публикует сборку. Проверка **Release plan** в этом pull request заранее пишет, что именно выйдет.
 - **Hotfix**: ветка `hotfix/…` от `main` → pull request в `main` (тоже публикует сборку), затем `main` сливается обратно в `develop`.
 
@@ -112,7 +113,7 @@ printf 'crown-domain:%s' sub.example.com | sha256sum
 
 ### Карта R8 и символы ядра на backend
 
-Выпуск из `main` сразу после публикации (отдельный job `telemetry-upload`, файлы берёт из опубликованного релиза) загружает на backend карту R8 (`PUT /v1/upload/mapping/{versionCode}`) и индекс функций `libthrone.so` каждого ABI (`tools/gosymindex`, `PUT /v1/upload/symbols/{build_id}`, только если `HEAD` ответил, что его там нет). Скрипт — `buildScript/telemetry_upload.sh`. Не раньше публикации: карта сборки, которая потом не вышла, заняла бы её versionCode на backend. Нет `CROWN_TELEMETRY_URL` или `TELEMETRY_UPLOAD_TOKEN`, backend недоступен или ответил не 2xx — в запуске предупреждение, на выпуск это не влияет. Пропущенную карту можно загрузить вручную в Панели («Служебное» → «Выпуски»).
+Выпуск из `main` сразу после публикации (отдельный job `telemetry-upload`, файлы берёт из опубликованного релиза) загружает на backend карту R8 (`PUT /v1/upload/mapping/{versionCode}`) и индекс функций `libthrone.so` каждого ABI (`tools/gosymindex`, `PUT /v1/upload/symbols/{build_id}`, только если `HEAD` ответил, что его там нет). Скрипт — `buildScript/telemetry_upload.sh`. Не раньше публикации: карта сборки, которая потом не вышла, заняла бы её versionCode на backend. Нет `CROWN_TELEMETRY_URL` или `TELEMETRY_UPLOAD_TOKEN` — в запуске предупреждение. Backend недоступен или ответил не 2xx — job и запуск красные, но выпуск к этому моменту уже опубликован: «Re-run failed jobs» повторит только загрузку. Пропущенную карту можно загрузить вручную в Панели («Служебное» → «Выпуски»).
 
 ## Стек падения выпуска
 

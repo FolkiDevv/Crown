@@ -241,13 +241,17 @@ class TelemetryStore(private val sql: TelemetrySql) {
         removed
     }
 
-    /** The versionCode of the oldest queued event; null for an empty queue. Packets go oldest version first (C6). */
-    fun oldestVersion(): Long? =
-        sql.query("SELECT `vc` FROM `queue` ORDER BY `seq` LIMIT 1") { it.long(0) }.firstOrNull()
+    /**
+     * The versionCode of the oldest queued event; null for an empty queue. Packets go oldest version first (C6).
+     * [except]: the `seq` of events to pass over (a few).
+     */
+    fun oldestVersion(except: Collection<Long> = emptyList()): Long? =
+        sql.query("SELECT `vc` FROM `queue` WHERE `seq` NOT IN (${except.joinToString(",")}) ORDER BY `seq` LIMIT 1") { it.long(0) }.firstOrNull()
 
-    /** The oldest [limit] queued events of version [vc], oldest first. */
-    fun oldestOf(vc: Long, limit: Int): List<QueueRow> = sql.query(
-        "SELECT `seq`, `id`, `vc`, `t`, `mono`, `boot`, `body`, `size` FROM `queue` WHERE `vc` = ? ORDER BY `seq` LIMIT ?",
+    /** The oldest [limit] queued events of version [vc], oldest first, without [except]. */
+    fun oldestOf(vc: Long, limit: Int, except: Collection<Long> = emptyList()): List<QueueRow> = sql.query(
+        "SELECT `seq`, `id`, `vc`, `t`, `mono`, `boot`, `body`, `size` FROM `queue` " +
+            "WHERE `vc` = ? AND `seq` NOT IN (${except.joinToString(",")}) ORDER BY `seq` LIMIT ?",
         vc, limit,
     ) { QueueRow(it.long(0), it.string(1)!!, it.long(2), it.long(3), it.long(4), it.long(5).toInt(), it.string(6)!!, it.long(7).toInt()) }
 

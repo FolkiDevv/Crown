@@ -40,9 +40,10 @@ runs:
       with:
         go-version: '1.27.5'
         cache: false
-    - name: Go module cache
+    - name: Restore Go module cache
+      id: go-mod
       if: steps.cache.outputs.cache-hit != 'true'
-      uses: actions/cache@v6
+      uses: actions/cache/restore@v6
       with:
         path: ~/go/pkg/mod
         key: go-mod-crown-core-${{ runner.os }}-${{ env.CROWN_CORE_SHA }}
@@ -91,6 +92,15 @@ runs:
         OUT="$GITHUB_WORKSPACE/app/src/main/assets/schema/sing-box.json"
         mkdir -p "$(dirname "$OUT")"
         CGO_ENABLED=0 go run -trimpath -ldflags=-checklinkname=0 -tags "$TAGS,with_purego" ./cmd/schemagen -o "$OUT"
+    # 480 MB each: only the default branch's copy, the one every pull request can read.
+    - name: Save Go module cache
+      if: >-
+        steps.cache.outputs.cache-hit != 'true' && steps.go-mod.outputs.cache-hit != 'true' &&
+        github.ref_name == github.event.repository.default_branch
+      uses: actions/cache/save@v6
+      with:
+        path: ~/go/pkg/mod
+        key: ${{ steps.go-mod.outputs.cache-primary-key }}
     - name: Verify ThroneCore AAR and schema
       shell: bash
       run: |
@@ -112,9 +122,10 @@ runs:
         unzip -p app/libs/ThroneCore.aar jni/arm64-v8a/libthrone.so > "$RUNNER_TEMP/libthrone.so"
         grep -aq 'crown-auto-selector' "$RUNNER_TEMP/libthrone.so" \
           || { echo "::error::ThroneCore.aar has no crown-auto-selector: CROWN_CORE_REF is older than Crown's Auto needs"; exit 1; }
-        # ...and hears Android's network through Mobile.setDefaultNetwork / deviceWoke (CoreNetworkSignal)
+        # ...hears Android's network through Mobile.setDefaultNetwork / deviceWoke (CoreNetworkSignal), and gives what it
+        # learned to keep through Mobile.queryAutoMemory (AutoMemory)
         unzip -p "$RUNNER_TEMP/throne-core-classes.jar" io/throneproj/mobile/Mobile.class > "$RUNNER_TEMP/Mobile.class"
-        for call in setDefaultNetwork deviceWoke; do
+        for call in setDefaultNetwork deviceWoke queryAutoMemory; do
           grep -aq "$call" "$RUNNER_TEMP/Mobile.class" \
             || { echo "::error::ThroneCore.aar has no Mobile.$call: CROWN_CORE_REF is older than Crown's Auto needs"; exit 1; }
         done

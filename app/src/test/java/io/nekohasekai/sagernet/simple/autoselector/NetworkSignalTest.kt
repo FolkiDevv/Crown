@@ -1,7 +1,9 @@
 package io.nekohasekai.sagernet.simple.autoselector
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Crown#153: what the core's own auto-select hears from Android about the network and sleep. */
@@ -11,8 +13,8 @@ class NetworkSignalTest {
     private val minute = 60_000L
     private val signal = NetworkSignal(
         object : NetworkSignal.Core {
-            override fun setDefaultNetwork(handle: Long) {
-                calls += "network $handle"
+            override fun setDefaultNetwork(handle: Long, place: String) {
+                calls += if (place.isEmpty()) "network $handle" else "network $handle $place"
             }
 
             override fun deviceWoke() {
@@ -113,12 +115,79 @@ class NetworkSignalTest {
         assertEquals(listOf("network 0"), calls)
     }
 
+    /**
+     * A selector that starts before the first report runs without the signal: the first network goes at once, the next
+     * ones wait for a box.
+     */
+    @Test
+    fun onlyTheFirstNetworkGoesWithoutAWait() {
+        val first = signal.default(100L)!!
+        assertEquals(0L, signal.waitMs())
+        signal.readyWaitOver(100L, first, "home")
+        assertEquals(listOf("network 100 home"), calls)
+        signal.default(101L)
+        assertEquals(NetworkSignal.READY_WAIT_MS, signal.waitMs())
+    }
+
+    /** A start with no network at all (a boot before the Wi-Fi is up): the network that comes later is heard. */
+    @Test
+    fun aStartWithoutANetworkIsAReport() {
+        signal.none()
+        assertEquals(listOf("network 0"), calls)
+        connect(100L)
+        assertEquals(listOf("network 0", "network 100"), calls)
+    }
+
+    @Test
+    fun aNetworkAndroidHasNamedIsNotTakenForNone() {
+        signal.default(100L)
+        signal.none()
+        assertEquals(emptyList<String>(), calls)
+        signal.interfaceReady(100L)
+        signal.none()
+        assertEquals(listOf("network 100"), calls)
+    }
+
     @Test
     fun theSameNetworkBackIsReportedAgain() {
         connect(100L)
         signal.default(0L)
         connect(100L)
         assertEquals(listOf("network 100", "network 0", "network 100"), calls)
+    }
+
+    /** The address a network is told by comes after the network: the core hears the name, not of another network. */
+    @Test
+    fun aNameGoesToTheCoreWhenItIsKnown() {
+        signal.default(100L)
+        assertTrue(signal.interfaceReady(100L, place = ""))
+        assertFalse(signal.interfaceReady(100L, place = "home"))
+        assertFalse(signal.interfaceReady(100L, place = "home"))
+        assertFalse(signal.interfaceReady(100L, place = "")) // Android did not say this time
+        assertFalse(signal.interfaceReady(100L, place = "home and IPv4"))
+        assertEquals(listOf("network 100", "network 100 home", "network 100 home and IPv4"), calls)
+    }
+
+    @Test
+    fun aNameOfAnOldNetworkIsNotHeard() {
+        val first = signal.default(100L)!!
+        signal.interfaceReady(100L, first, "home")
+        signal.default(101L)
+        signal.interfaceReady(100L, first, "home, late")
+        signal.default(100L)
+        signal.interfaceReady(100L, first, "home, later still")
+        assertEquals(listOf("network 100 home"), calls)
+    }
+
+    /** The name is of the network that is lost: it comes back with it. */
+    @Test
+    fun aReturnBringsTheNameAgain() {
+        signal.default(100L)
+        signal.interfaceReady(100L, place = "home")
+        signal.default(0L)
+        val back = signal.default(100L)!!
+        signal.readyWaitOver(100L, back, "home")
+        assertEquals(listOf("network 100 home", "network 0", "network 100 home"), calls)
     }
 
     @Test

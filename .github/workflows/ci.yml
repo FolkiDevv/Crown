@@ -17,13 +17,31 @@ jobs:
   build:
     name: Unit tests and debug build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # the plan compares a pull request with its base
+          fetch-depth: 2
+      # Steps are skipped, not the job: it is a required check, and pr-review.yml waits for this workflow.
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash buildScript/ci_plan.sh | tee -a "$GITHUB_OUTPUT"
+      # buildScript/ci_plan.sh looks for this step by its name. --rerun: some tests read files Gradle does not know as
+      # their inputs, so their result never comes from the build cache.
       - name: Build
+        if: steps.plan.outputs.build != 'none'
         uses: ./.github/actions/android-build
         with:
-          tasks: app:testOssDebugUnitTest app:assembleOssDebug
+          tasks: app:testOssDebugUnitTest --rerun app:assembleOssDebug
+          only-fill-caches: ${{ steps.plan.outputs.build == 'cache' }}
   # The symbol index tool release.yml runs for the telemetry backend; the Go of the core (.github/actions/throne-core).
   gosymindex:
     name: gosymindex tests

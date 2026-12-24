@@ -70,6 +70,36 @@ woke after 5 min or more of deep sleep. A check made while the network is lost S
 - **WHEN** airplane mode goes on, then off
 - **THEN** the core logs the network lost, then back or changed, and no server is taken as failed afterwards
 
+### Requirement: Learning from experience
+The managed «Авто», «Авто · белые списки» and country selectors SHALL remember, for each physical network, the server
+that worked last and the servers that froze real traffic, and use it when they start or the network changes. The
+`:bg` process SHALL give the core a name of the network that is the same whenever the device is back in it (gateways and
+prefixes; one name for every mobile network), and SHALL keep the core's memory in a file outside every backup, written
+at most every 15 s while connected and when the core closes. The memory SHALL hold no names of networks or servers in
+the clear and SHALL NOT be sent anywhere; telemetry sends only the state of the switch. The switch in the settings
+SHALL be on by default and act from the next connection on; while off, nothing is learned and the file is left as it is.
+
+#### Scenario: Connect again after the process was killed
+- **GIVEN** «Авто» that left a server which froze real traffic in this network and stayed on another one
+- **WHEN** the `:bg` process is killed and the user connects again in the same network
+- **THEN** «Авто» starts from the server it stayed on, not from the one that froze
+
+#### Scenario: The first start of a process
+- **GIVEN** a `:bg` process that has just started (a boot, the tile, a restart after a kill)
+- **WHEN** it starts a core with one of these selectors
+- **THEN** the core has heard of the physical network, or that there is none, before the selector starts
+
+#### Scenario: Back in a known network
+- **GIVEN** «Авто» that stayed on server A on Wi-Fi and on server B on mobile data
+- **WHEN** the device returns to that Wi-Fi and A answers its check
+- **THEN** «Авто» moves to A, and the server card says that A worked in this network last time
+
+#### Scenario: Learning switched off
+- **GIVEN** a running «Авто» that learns
+- **WHEN** the user turns the switch off
+- **THEN** the connection keeps running, the app offers to reconnect, and from the next connection on the memory file
+  does not change
+
 ### Requirement: Failover time
 When the active node stops answering (connections refused, or accepted with no reply) while another candidate is
 confirmed working, the selector SHALL move new connections to that candidate within 20 s of the first failed
@@ -103,6 +133,9 @@ The user SHALL be able to pin a specific node, suspending automatic switching; t
 
 ### Requirement: Selector state visibility
 The auto-selector SHALL expose its current choice and last test results to the UI and connection notification, so the user can see which node is active and why.
+
+While the running core learns and no server is pinned, the simple interface's server card SHALL say why the selector is
+on its server for 15 min after a switch.
 
 #### Scenario: Selector status screen
 - **WHEN** the user opens the auto-selector status screen

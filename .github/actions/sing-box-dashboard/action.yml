@@ -2,17 +2,41 @@ name: Fetch sing-box dashboard
 description: >-
   Downloads the gh-pages build of SagerNet/sing-box-dashboard into app/src/main/assets/sb-dashboard/ (gitignored), the
   dashboard the app unpacks for the core's api service (bg/SingBoxDashboard.kt) instead of the core downloading it.
+  Cutting its emoji font takes over a minute, so the result is cached on the gh-pages commit and the scripts.
 runs:
   using: composite
   steps:
-    - name: Fetch sing-box dashboard
+    - name: Resolve sing-box dashboard
+      id: ref
       shell: bash
       run: |
         set -euo pipefail
+        for attempt in 1 2 3; do
+          SHA=$(git ls-remote https://github.com/SagerNet/sing-box-dashboard refs/heads/gh-pages | cut -f1) || SHA=
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] && break
+          sleep $((attempt * 5))
+        done
+        [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::cannot resolve gh-pages of SagerNet/sing-box-dashboard"; exit 1; }
+        echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+    - name: Restore sing-box dashboard
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: app/src/main/assets/sb-dashboard
+        key: sb-dashboard-${{ steps.ref.outputs.sha }}-${{ hashFiles('.github/actions/sing-box-dashboard/action.yml', 'buildScript/dashboard_css.py') }}
+    - name: Fetch sing-box dashboard
+      id: fetch
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SHA: ${{ steps.ref.outputs.sha }}
+      run: |
+        set -euo pipefail
+        COMPLETE=true
         DEST=app/src/main/assets/sb-dashboard
         rm -rf "$DEST"
         mkdir -p "$DEST"
-        curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/refs/heads/gh-pages \
+        curl -fsSL --retry 3 https://codeload.github.com/SagerNet/sing-box-dashboard/tar.gz/"$SHA" \
           | tar -xz --strip-components=1 -C "$DEST"
         # aapt leaves out dot files and directories starting with "_" without failing the build.
         find "$DEST" -type f -name '.*' -delete
@@ -37,9 +61,18 @@ runs:
             mv "$font.flags" "$font"
           else
             rm -f "$font.flags"
+            COMPLETE=false
             echo "::warning::cutting $font down to flags failed; the full font ships"
           fi
         done
         # Media range syntax needs Chromium 104; older Android System WebViews would miss the phone layout (#97).
         python3 buildScript/dashboard_css.py "$DEST"
         du -sh "$DEST"
+        echo "complete=$COMPLETE" >> "$GITHUB_OUTPUT"
+    # Not when the font was left whole: the next build tries again.
+    - name: Save sing-box dashboard
+      if: steps.cache.outputs.cache-hit != 'true' && steps.fetch.outputs.complete == 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: app/src/main/assets/sb-dashboard
+        key: ${{ steps.cache.outputs.cache-primary-key }}
