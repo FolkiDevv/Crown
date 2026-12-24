@@ -24,7 +24,7 @@ data class GeneratorSettings(
     val useMozillaCerts: Boolean = false,
 
     // ---- inbounds
-    /** core_dns_in_port (SettingsRepo.h:297). */
+    /** core_dns_in_port (SettingsRepo.h:297); unused in VPN mode. */
     val dnsInPort: Int = 5533,
     /** !disable_mixed_inbound (SettingsRepo.h:203); the proxy-only service mode always keeps the mixed inbound. */
     val mixedInboundEnabled: Boolean = true,

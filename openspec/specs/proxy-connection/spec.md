@@ -157,6 +157,13 @@ The setting «Allow other apps to control the VPN» (classic Settings › Genera
 - **WHEN** the user turned the setting on and an app sends `<applicationId>.action.CONNECT` with the id of an existing profile while the VPN is off and consent was given
 - **THEN** the app selects that profile and connects, as an explicit start; the same broadcast with an unknown id changes nothing
 
+### Requirement: No local DNS port in a VPN
+The core SHALL open its local DNS server port only in the proxy-only mode. In VPN mode apps use the tunnel's own DNS server, and a port on loopback would answer any app on the phone, including one kept outside the VPN.
+
+#### Scenario: Another app asks the DNS port
+- **WHEN** the VPN runs and an app sends a DNS query to `core_dns_in_port` on 127.0.0.1
+- **THEN** nothing answers, and apps inside the VPN still resolve names through the tunnel
+
 ### Requirement: VPN and proxy modes
 The service SHALL support VPN mode (TUN device capturing device traffic, with per-app allow/bypass lists) and proxy-only mode, selected by the user's service mode setting.
 

@@ -403,6 +403,7 @@ object SettingsRegistry {
     @JvmField val CORE_BOX_API_PORT = int("core_box_api_port", 9091) { it in -65535..65535 }
     /** Generated on first use when empty (SettingsRepo.cpp:15-19). */
     @JvmField val CORE_BOX_API_SECRET = string("core_box_api_secret", "")
+    /** Crown (touch point 43): only the proxy-only mode listens on it; a VPN's apps have the tun's DNS server. */
     @JvmField val CORE_DNS_IN_PORT = int("core_dns_in_port", 5533, SettingValidators::isPort)
     /** 0 XHTTP only, 1 XHTTP and Reality, 2 all VLESS (Const.hpp:70-75). */
     @JvmField val XRAY_VLESS_PREFERENCE = int("xray_vless_preference", 1) { it in 0..2 }
@@ -491,14 +492,14 @@ object SettingsRegistry {
     @JvmStatic
     fun listenerPort(listener: Listener, read: (String) -> String? = DataStore.configurationStore::getRaw): Int? {
         fun <T> value(setting: Setting<T>): T = read(setting.key)?.let(setting::decode) ?: setting.default
+        val vpn = (read(Key.SERVICE_MODE) ?: Key.MODE_VPN) == Key.MODE_VPN
         return when (listener) {
             Listener.MIXED -> {
                 // disable_mixed_inbound only applies in VPN mode (DataStore.mixedInboundDisabled).
-                val vpn = (read(Key.SERVICE_MODE) ?: Key.MODE_VPN) == Key.MODE_VPN
                 if (value(DISABLE_MIXED_INBOUND) && vpn || value(RANDOM_INBOUND_PORT)) null
                 else read(INBOUND_SOCKS_PORT.key)?.let(INBOUND_SOCKS_PORT::decode) ?: DataStore.inboundSocksPort
             }
-            Listener.DNS_IN -> value(CORE_DNS_IN_PORT).takeIf { it > 0 }
+            Listener.DNS_IN -> value(CORE_DNS_IN_PORT).takeIf { it > 0 && !vpn }
             Listener.CLASH_API -> value(CORE_BOX_CLASH_API).takeIf { it > 0 }
             Listener.BOX_API -> value(CORE_BOX_API_PORT).takeIf { it > 0 }
         }
