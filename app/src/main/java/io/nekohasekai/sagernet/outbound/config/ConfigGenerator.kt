@@ -1661,25 +1661,22 @@ class ConfigGenerator @JvmOverloads constructor(
     }
 
     /**
-     * buildServicesSection (:2186-2212): the core builds the traffic tracker from the mere presence of an api service;
-     * with a port it also serves the sing-box dashboard, the copy the app bundles and unpacks into [DASHBOARD_PATH]
-     * before the start, like the desktop.
+     * buildServicesSection (:2186-2212): the api service serves the sing-box dashboard, the copy the app bundles and
+     * unpacks into [DASHBOARD_PATH] before the start, like the desktop.
+     * Crown (touch point 42): the desktop also adds it on a random port for the traffic tracker alone. The Android core
+     * always has the tracker (core/mobile/log.go, PlatformLogWriter), so without the dashboard no port is opened.
      */
     private fun buildServicesSection(state: BuildState) {
-        if (state.forTest) return
-        val dashboard = settings.apiPort > 0
-        if (!dashboard && !settings.trafficStats) return
+        if (state.forTest || settings.apiPort <= 0) return
         val api = jsonObjectOf(
             "type" to "api",
             "listen" to "127.0.0.1",
-            "listen_port" to if (dashboard) settings.apiPort else 0,
+            "listen_port" to settings.apiPort,
             "secret" to settings.apiSecret,
-        )
-        if (dashboard) {
             // Defaults to "*", i.e. any page the user visits could reach loopback.
-            api["access_control_allow_origin"] = JsonArray.of("http://127.0.0.1:${settings.apiPort}")
-            api["dashboard"] = jsonObjectOf("enabled" to true, "path" to DASHBOARD_PATH)
-        }
+            "access_control_allow_origin" to JsonArray.of("http://127.0.0.1:${settings.apiPort}"),
+            "dashboard" to jsonObjectOf("enabled" to true, "path" to DASHBOARD_PATH),
+        )
         state.coreConfig["services"] = JsonArray.of(api)
     }
 

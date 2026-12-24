@@ -54,3 +54,10 @@ R8 renumbers the lines of a release build and inlines methods, so the mapping of
 #### Scenario: Crash report from a preview
 - **WHEN** a user sends the crash log of `v1.0.0-pre.12`
 - **THEN** `retrace` with the asset `Crown-1.0.0-pre.12-mapping.txt.gz` of that release gives the source lines and the inlined frames of the tag
+
+### Requirement: sing-box dashboard only on request
+The core SHALL listen for the sing-box API only while the user has turned the dashboard on, and it is off by default: any app on the phone can open that port and recognise the client by the page it gets. Traffic statistics SHALL work without it.
+
+#### Scenario: Dashboard left off
+- **WHEN** the VPN runs with default settings
+- **THEN** the core opens no API port, and the speed and traffic counters still update
