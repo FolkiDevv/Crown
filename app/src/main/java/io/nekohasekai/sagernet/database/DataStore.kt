@@ -318,8 +318,9 @@ object DataStore : OnPreferenceDataStoreChangeListener {
 
     /**
      * DatabaseManager::applyMigrations and SettingsRepo::load on the rows of [db]: simple_dl_url's old default moves to
-     * 5mb once ([MarkerEntity.SIMPLE_DL_URL_5MB]), the old graph window index becomes traffic_graph_seconds and the
-     * retired rows go. Runs as SagerDatabase.instance opens (so on raw SQL, never through the store) and after a restore.
+     * 5mb once ([MarkerEntity.SIMPLE_DL_URL_5MB]), the old graph window index becomes traffic_graph_seconds, a mixed
+     * inbound the user set up stays on and the retired rows go. Runs as SagerDatabase.instance opens (so on raw SQL,
+     * never through the store) and after a restore.
      */
     fun migrateSettings(db: SupportSQLiteDatabase) {
         fun read(key: String): String? =
@@ -346,6 +347,10 @@ object DataStore : OnPreferenceDataStoreChangeListener {
                     ?.let { SettingsRegistry.TRAFFIC_GRAPH_WINDOWS.getOrNull(it) }
                     ?.let { write(seconds.key, seconds.encode(it)) }
             }
+            // Crown (touch point 41): from when the mixed inbound was on by default; whoever set it up keeps it. Stored
+            // either way, so this decides once: what a proxy-only user changes later never opens the port in a VPN.
+            val mixedOff = SettingsRegistry.DISABLE_MIXED_INBOUND
+            if (read(mixedOff.key) == null) write(mixedOff.key, mixedOff.encode(!SettingsRegistry.usesMixedInbound(::read)))
             for (key in SettingsRegistry.RETIRED_KEYS) db.execSQL("DELETE FROM `settings` WHERE `key` = ?", arrayOf<Any?>(key))
             db.setTransactionSuccessful()
         } finally {

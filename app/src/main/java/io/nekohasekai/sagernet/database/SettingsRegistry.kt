@@ -166,7 +166,18 @@ object SettingsRegistry {
     /** Android adds the per-user offset on first use (DataStore.inboundSocksPort). */
     @JvmField val INBOUND_SOCKS_PORT = int("inbound_socks_port", 2080, SettingValidators::isPort)
     @JvmField val INBOUND_ADDRESS = string("inbound_address", LOOPBACK_ADDRESS) { it.isNotBlank() }
-    @JvmField val DISABLE_MIXED_INBOUND = bool("disable_mixed_inbound", false)
+    /**
+     * Crown (touch point 41): on (upstream and the desktop: off). Any app on the phone, one kept outside the VPN too,
+     * can connect to the mixed inbound, which tells it that a VPN client runs and what the exit address is.
+     */
+    @JvmField val DISABLE_MIXED_INBOUND = bool("disable_mixed_inbound", true)
+
+    /** Settings that only work with the mixed inbound: any of them turned on means the user relies on it. */
+    @JvmStatic
+    fun usesMixedInbound(read: (String) -> String?): Boolean =
+        read(INBOUND_ADDRESS.key)?.let { !isLoopbackAddress(it) } == true ||
+            read(INBOUND_AUTH.key)?.let(INBOUND_AUTH::decode) == true ||
+            read(Key.APPEND_HTTP_PROXY)?.let(SettingsStore::decodeBoolean) == true
     @JvmField val RANDOM_INBOUND_PORT = bool("random_inbound_port", false)
     @JvmField val INBOUND_AUTH = bool("inbound_auth", false)
     @JvmField val INBOUND_USER = string("inbound_user", "")
