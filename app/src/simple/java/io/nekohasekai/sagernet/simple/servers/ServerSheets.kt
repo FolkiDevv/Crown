@@ -1,7 +1,5 @@
 package io.nekohasekai.sagernet.simple.servers
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -70,6 +68,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatWriter
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.simple.FocusShapes
 import io.nekohasekai.sagernet.simple.focusRing
@@ -390,12 +389,7 @@ fun ShareDialog(request: ShareRequest, onDismiss: () -> Unit) {
 }
 
 private fun copy(context: Context, link: String) {
-    try {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("link", link))
-        Toast.makeText(context, R.string.simple_share_copied, Toast.LENGTH_SHORT).show()
-    } catch (e: Exception) {
-        Logs.w(e)
-    }
+    if (SagerNet.trySetPrimaryClip(link)) Toast.makeText(context, R.string.simple_share_copied, Toast.LENGTH_SHORT).show()
 }
 
 private fun send(context: Context, link: String) {
