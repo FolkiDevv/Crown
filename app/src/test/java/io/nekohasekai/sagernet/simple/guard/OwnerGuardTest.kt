@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class OwnerGuardTest {
@@ -102,7 +103,7 @@ class OwnerGuardTest {
     fun theSystemsDnsPassesUntilThisAndroidNamesTheApps() {
         var privateDns = false
         var remembered = 0
-        val dns = OwnerGuard.SystemDns(listOf("172.19.0.2"), appsNamed = false, { remembered++ }) { privateDns }
+        val dns = OwnerGuard.SystemDns(listOf("172.19.0.2"), appsNamed = false, { remembered++ }, { privateDns }, sdk = 30)
         assertTrue(dns.allows(UDP, "172.19.0.2", 53))
         assertFalse(dns.allows(UDP, "8.8.8.8", 53))
         assertFalse(dns.allows(TCP, "172.19.0.2", 443))
@@ -116,13 +117,23 @@ class OwnerGuardTest {
         assertFalse(dns.allows(UDP, "172.19.0.2", 53))
         assertEquals(1, remembered)
         // The next tunnel does not wait for an app's query again.
-        assertFalse(OwnerGuard.SystemDns(listOf("172.19.0.2"), appsNamed = true, {}) { false }.allows(UDP, "172.19.0.2", 53))
+        assertFalse(OwnerGuard.SystemDns(listOf("172.19.0.2"), appsNamed = true, {}, { false }, sdk = 30).allows(UDP, "172.19.0.2", 53))
 
         privateDns = true
         assertTrue(dns.allows(UDP, "172.19.0.2", 53))
         assertTrue(dns.allows(TCP, "8.8.8.8", 853))
         assertFalse(dns.allows(UDP, "8.8.8.8", 853))
         assertFalse(dns.allows(TCP, "8.8.8.8", 443))
+    }
+
+    /** Android 10 sends every system query as its own user; an app named there asked the tunnel's DNS by itself. */
+    @Test
+    fun anAppsOwnResolverDoesNotCutTheSystemsDnsOnAndroid10() {
+        val dns = OwnerGuard.SystemDns(listOf("172.19.0.2"), appsNamed = false, { fail("remembered") }, { false }, sdk = 29)
+        dns.onOwner(10123, "172.19.0.2", 53)
+        assertTrue(dns.allows(UDP, "172.19.0.2", 53))
+        assertFalse(dns.allows(UDP, "8.8.8.8", 53))
+        assertFalse(dns.allows(TCP, "8.8.8.8", 853))
     }
 
     private companion object {

@@ -62,13 +62,13 @@ object OwnerGuard {
         servers,
         appsNamed = DataStore.configurationStore.getString(KEY_NAMES_DNS_OWNERS) == Build.FINGERPRINT,
         onAppsNamed = { DataStore.configurationStore.putString(KEY_NAMES_DNS_OWNERS, Build.FINGERPRINT) },
-        privateDnsHost,
+        privateDnsHost = privateDnsHost,
     )
 
     /**
      * The system's DNS in a VPN that takes only chosen apps. netd is outside such a VPN, yet with Private DNS set to a
      * host name it sends those apps' queries from its own sockets (DNS over TLS, and the look-up of that host), and
-     * some Androids may do so with every query. [servers] are the tunnel's DNS addresses.
+     * some Androids do so with every query. [servers] are the tunnel's DNS addresses.
      *
      * An app outside the VPN looks the same as netd, so what passes here passes for it too. Refusing it would leave the
      * apps in the VPN without DNS, and Android does not tell which addresses its Private DNS host has.
@@ -79,12 +79,17 @@ object OwnerGuard {
         @Volatile private var appsNamed: Boolean,
         private val onAppsNamed: () -> Unit,
         private val privateDnsHost: () -> Boolean,
+        private val sdk: Int = Build.VERSION.SDK_INT,
     ) {
 
         private fun isPlain(address: String, port: Int) = port == DNS_PORT && address in servers
 
+        /**
+         * Before Android 11 netd never hands its sockets to the app that asked (resolv_tag_socket), so an app named
+         * there is one with a resolver of its own, as Chrome is, and says nothing of the system's queries.
+         */
         fun onOwner(uid: Int, address: String, port: Int) {
-            if (appsNamed || uid < Process.FIRST_APPLICATION_UID || !isPlain(address, port)) return
+            if (sdk < Build.VERSION_CODES.R || appsNamed || uid < Process.FIRST_APPLICATION_UID || !isPlain(address, port)) return
             appsNamed = true
             onAppsNamed()
         }

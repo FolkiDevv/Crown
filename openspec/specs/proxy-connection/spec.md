@@ -133,6 +133,10 @@ On Android 10 and later, when a per-app list is set or the user has another prof
 - **WHEN** an app excluded from the VPN binds a socket to the tunnel's interface and connects or sends a DNS query
 - **THEN** the connection is refused and the query gets no address, while apps in the VPN and the excluded app's own direct traffic are not affected
 
+#### Scenario: Android 10 sends every system query as its own user
+- **WHEN** only chosen apps use the VPN on Android 10 and one of them asks the tunnel's DNS with a resolver of its own, as Chrome does
+- **THEN** the system's DNS for the chosen apps keeps working, now and after a reconnect
+
 ### Requirement: External control actions
 The app SHALL support broadcast/Intent actions to stop the service, reload the running configuration, switch to the next or previous profile, and switch to a profile by id, invokable from the notification, widgets, the quick settings tile and the app's own launcher shortcuts (dynamic, and pinned ones the system starts on the app's behalf).
 
