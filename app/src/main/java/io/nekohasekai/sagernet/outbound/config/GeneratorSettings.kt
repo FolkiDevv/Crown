@@ -62,6 +62,8 @@ data class GeneratorSettings(
     val perAppBypass: Boolean = true,
     /** DataStore.individual split on newlines; the caller adds or removes its own package as it sees fit. */
     val perAppPackages: List<String> = emptyList(),
+    /** Crown (touch point 44): some app may be outside the VPN, so the tun refuses connections without a named owner. */
+    val ownerGuard: Boolean = false,
     /**
      * DataStore.appendHttpProxy (Android-only, off by default): `platform.http_proxy` points the VPN's system HTTP
      * proxy (VpnService.openTun) at the mixed inbound, only while that inbound is on and has no [mixedAuth].

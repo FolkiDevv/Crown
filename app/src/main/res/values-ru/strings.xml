@@ -2821,6 +2821,7 @@
     <string name="route_tester_resolve">Разрешение домена (Throne)</string>
     <string name="route_tester_dns_hijack">Перехват DNS (Throne)</string>
     <string name="route_tester_dns_in_guard">Защита входящего DNS (Throne)</string>
+    <string name="route_tester_outside_app">Приложения вне VPN (Crown)</string>
     <string name="route_tester_block_final">Блокировать остальное (Throne)</string>
     <string name="route_tester_action_route_to">Маршрут на %1$s</string>
     <string name="route_tester_action_bypass_to">Обход на %1$s</string>

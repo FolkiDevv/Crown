@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.update
 
+import io.nekohasekai.sagernet.simple.guard.OwnerGuard
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -181,5 +182,6 @@ class UpdateTransportTest {
         assertFalse(permitted(physical = false))
         assertFalse(UpdateRoutes.permitsRules("""{"route":{"rules":[{"action":"reject"}]}}"""))
         assertTrue(UpdateRoutes.permitsRules("""{"route":{"rules":[{"inbound":"dns-in","action":"reject"}]}}"""))
+        assertTrue(UpdateRoutes.permitsRules("""{"route":{"rules":[${OwnerGuard.rule()},${OwnerGuard.pingRule()}]}}"""))
     }
 }

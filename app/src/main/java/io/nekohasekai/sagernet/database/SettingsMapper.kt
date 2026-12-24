@@ -17,6 +17,7 @@ import io.nekohasekai.sagernet.route.RouteDns
 import io.nekohasekai.sagernet.route.RouteProfile
 import io.nekohasekai.sagernet.simple.autoselector.MemberCheckInput
 import io.nekohasekai.sagernet.simple.autoselector.MemberVerdictCache
+import io.nekohasekai.sagernet.simple.guard.OwnerGuard
 import io.throneproj.mobile.Mobile
 import java.util.concurrent.Callable
 import java.util.concurrent.LinkedBlockingQueue
@@ -91,6 +92,10 @@ object SettingsMapper {
             perAppEnabled = DataStore.proxyApps,
             perAppBypass = DataStore.bypass,
             perAppPackages = GeneratorSettings.splitLines(DataStore.individual),
+            ownerGuard = OwnerGuard.isNeeded(
+                perAppList = DataStore.proxyApps && DataStore.individual.isNotBlank(),
+                profiles = SagerNet.user.userProfiles.size,
+            ),
             httpProxyEnabled = DataStore.appendHttpProxy,
             httpProxyBypassDomains = GeneratorSettings.splitLines(DataStore.httpProxyBypass),
             remoteDns = routeDns.remoteDns,

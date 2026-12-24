@@ -16,6 +16,7 @@ import io.nekohasekai.sagernet.outbound.json.jsonObjectOf
 import io.nekohasekai.sagernet.outbound.types.AutoSelector
 import io.nekohasekai.sagernet.outbound.types.Custom
 import io.nekohasekai.sagernet.route.RouteProfile
+import io.nekohasekai.sagernet.simple.guard.OwnerGuard
 import io.nekohasekai.sagernet.ui.route.RouteJson
 import io.throneproj.mobile.Mobile
 import io.throneproj.mobile.RouteTestRequest
@@ -121,7 +122,8 @@ object RouteTester {
         setPort(request.int("port"))
         setNetwork(request.string("network"))
         setProtocol(request.string("protocol"))
-        setPackageName(request.string("package_name"))
+        // Crown (touch point 44): without an app named, the test is of one in the VPN, not of one kept outside it.
+        setPackageName(request.string("package_name").ifBlank { OwnerGuard.SOME_APP })
     }
 
     private fun response(

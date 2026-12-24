@@ -12,6 +12,8 @@ enum class RouteRuleOriginKind(val id: String) {
     RESOLVE("resolve"),
     DNS_HIJACK("dns_hijack"),
     DNS_INBOUND_REJECT("dns_inbound_reject"),
+    /** Crown (touch point 44): OwnerGuard. */
+    OUTSIDE_APP("outside_app"),
     AD_BLOCK("adblock"),
     BLOCK_FINAL("block_final");
 

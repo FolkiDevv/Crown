@@ -15,6 +15,7 @@ import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.outbound.config.Tags
 import io.nekohasekai.sagernet.route.OutboundIds
 import io.nekohasekai.sagernet.route.RouteProfile
+import io.nekohasekai.sagernet.simple.guard.OwnerGuard
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import io.throneproj.mobile.Mobile
 import kotlinx.coroutines.withTimeoutOrNull
@@ -179,9 +180,11 @@ internal object UpdateRoutes {
 
     internal fun permitsRules(config: String): Boolean {
         val rules = JSONObject(config).getJSONObject("route").getJSONArray("rules")
+        // Neither the DNS guard nor these are about this app's own requests.
+        val outsideApps = listOf(OwnerGuard.rule(), OwnerGuard.pingRule()).map { JSONObject(it.toString()).toString() }
         return (0 until rules.length()).none {
             val rule = rules.getJSONObject(it)
-            rule.optString("action") == "reject" && rule.optString("inbound") != Tags.DNS_IN
+            rule.optString("action") == "reject" && rule.optString("inbound") != Tags.DNS_IN && rule.toString() !in outsideApps
         }
     }
 

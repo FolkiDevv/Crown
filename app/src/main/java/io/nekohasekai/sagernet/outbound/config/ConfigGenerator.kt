@@ -17,6 +17,7 @@ import io.nekohasekai.sagernet.route.OutboundIds
 import io.nekohasekai.sagernet.route.RouteProfile
 import io.nekohasekai.sagernet.route.RuleSets
 import io.nekohasekai.sagernet.route.RuleType
+import io.nekohasekai.sagernet.simple.guard.OwnerGuard
 import io.nekohasekai.sagernet.validation.Empty
 import io.nekohasekai.sagernet.validation.Family
 import io.nekohasekai.sagernet.validation.Validation
@@ -1175,6 +1176,11 @@ class ConfigGenerator @JvmOverloads constructor(
                 dns.array("rules").filterNot(::referencesRuleSet).forEach { rules.add(it) }
                 dns["rules"] = rules
             }
+            if (guardsOwners(state)) {
+                val rules = JsonArray.of(OwnerGuard.rule())
+                if (dns.isArray("rules")) dns.array("rules").forEach { rules.add(it) }
+                dns["rules"] = rules
+            }
             state.coreConfig["dns"] = dns
             return
         }
@@ -1318,6 +1324,8 @@ class ConfigGenerator @JvmOverloads constructor(
         }
 
         val allRules = JsonArray()
+        // Crown (touch point 44): the tun hands queries to its own DNS address over before the route rules.
+        if (guardsOwners(state)) allRules.add(OwnerGuard.rule())
         for (rule in echRules) allRules.add(rule)
         for (rule in headRules) allRules.add(rule)
         for (rule in rules) allRules.add(rule)
@@ -1452,6 +1460,8 @@ class ConfigGenerator @JvmOverloads constructor(
         rules.add(fail)
     }
 
+    private fun guardsOwners(state: BuildState) = settings.vpnMode && settings.ownerGuard && !state.forTest
+
     /** buildRouteSection (:1957-2146) for a structured route profile. */
     private fun buildRouteSection(state: BuildState, route: RouteProfile) {
         val sourceIndexes = ArrayList<Int>()
@@ -1474,6 +1484,11 @@ class ConfigGenerator @JvmOverloads constructor(
                 jsonObjectOf("inbound" to bridgeTagFor(state.singIngressTags, i), "action" to "route", "outbound" to state.singIngressTags[i]),
                 RouteRuleOriginKind.XRAY_BRIDGE,
             )
+        }
+        // Crown (touch point 44): before anything answers an app that is outside the VPN.
+        if (guardsOwners(state)) {
+            append(OwnerGuard.rule(), RouteRuleOriginKind.OUTSIDE_APP)
+            if (state.endpoints.size > 0) append(OwnerGuard.pingRule(), RouteRuleOriginKind.OUTSIDE_APP)
         }
         append(jsonObjectOf("action" to "sniff"), RouteRuleOriginKind.SNIFF)
         if (settings.resolveDomainStrategy.isNotEmpty()) {
