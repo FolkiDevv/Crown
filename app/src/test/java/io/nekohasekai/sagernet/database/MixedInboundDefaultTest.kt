@@ -27,6 +27,12 @@ class MixedInboundDefaultTest {
     }
 
     @Test
+    fun aBackupNeitherCarriesNorChangesWhoMayUseThePort() {
+        val keys = setOf(Key.SERVICE_MODE, "disable_mixed_inbound", "inbound_auth", "inbound_user", "inbound_pass")
+        assertEquals(keys, SettingsRegistry.DEVICE_LOCAL_KEYS.intersect(keys))
+    }
+
+    @Test
     fun onlyAProxyWithAPasswordStaysOnAfterAnUpgrade() {
         fun keeps(vararg stored: Pair<String, String>) = SettingsRegistry.keepsMixedInbound(mapOf(*stored)::get)
         val password = arrayOf("inbound_auth" to "true", "inbound_user" to "me", "inbound_pass" to "secret")
