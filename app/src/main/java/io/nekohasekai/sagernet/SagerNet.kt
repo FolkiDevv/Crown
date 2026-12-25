@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.os.StrictMode
 import android.os.UserManager
@@ -209,7 +210,11 @@ class SagerNet : Application(),
         fun trySetPrimaryClip(clip: String): Boolean {
             if (clip.length > MAX_CLIP_CHARS) return false
             return try {
-                clipboard.setPrimaryClip(ClipData.newPlainText(null, clip))
+                val data = ClipData.newPlainText(null, clip)
+                // Crown (touch point 45): links and configs carry the server's credentials, so Android 13+ and the
+                // keyboards that follow it do not show them (ClipDescription.EXTRA_IS_SENSITIVE).
+                data.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+                clipboard.setPrimaryClip(data)
                 true
             } catch (e: RuntimeException) {
                 Logs.w(e)
