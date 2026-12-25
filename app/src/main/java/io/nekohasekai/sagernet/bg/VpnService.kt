@@ -11,6 +11,7 @@ import io.nekohasekai.sagernet.*
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.simple.data.DataGate
+import io.nekohasekai.sagernet.simple.guard.OwnerGuard
 import io.nekohasekai.sagernet.ui.VpnRequestActivity
 import io.nekohasekai.sagernet.utils.PlatformNotifications
 import io.throneproj.mobile.Mobile
@@ -48,6 +49,11 @@ class VpnService : BaseVpnService(),
 
     /** A pending setting change does not grant bypass until the interface was built with it. */
     internal val bypassEnabled: Boolean get() = connSpec?.bypass == true
+
+    /** Crown (touch point 44): the system's DNS in a VPN of chosen apps only, null in any other. */
+    @Volatile
+    internal var systemDns: OwnerGuard.SystemDns? = null
+        private set
 
     private class Retired(val fd: ParcelFileDescriptor, val spec: TunSpec?)
 
@@ -274,6 +280,9 @@ class VpnService : BaseVpnService(),
         // interface before the new one has its routes (Vpn.establish: jniReset after an async LinkProperties update),
         // and for that moment apps reach the network around the VPN. The builder is then dropped unused.
         val spec = tunSpec(options, allowed, denied, bypass, meteredNow)
+        systemDns = if (allowed.isEmpty()) null else OwnerGuard.systemDns(spec.dns) {
+            SagerNet.connectivity.run { Build.VERSION.SDK_INT >= 28 && getLinkProperties(activeNetwork)?.privateDnsServerName != null }
+        }
         val retired = retiredConn.get()
         if (retired != null) {
             Logs.i("VpnLifecycleTrace stage=tun-compare changed=${spec.diff(retired.spec)} ${spec.appCounts()}")

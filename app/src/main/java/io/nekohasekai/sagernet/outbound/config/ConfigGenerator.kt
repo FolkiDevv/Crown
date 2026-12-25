@@ -17,6 +17,7 @@ import io.nekohasekai.sagernet.route.OutboundIds
 import io.nekohasekai.sagernet.route.RouteProfile
 import io.nekohasekai.sagernet.route.RuleSets
 import io.nekohasekai.sagernet.route.RuleType
+import io.nekohasekai.sagernet.simple.guard.OwnerGuard
 import io.nekohasekai.sagernet.validation.Empty
 import io.nekohasekai.sagernet.validation.Family
 import io.nekohasekai.sagernet.validation.Validation
@@ -700,11 +701,17 @@ class ConfigGenerator @JvmOverloads constructor(
         state.coreConfig["certificate"] = jsonObjectOf("store" to if (settings.useMozillaCerts) "mozilla" else "system")
     }
 
-    /** buildInboundSection (:1118-1210): dns-in, mixed-in, tun-in, then the custom inbounds; bridges come later. */
+    /**
+     * buildInboundSection (:1118-1210): dns-in, mixed-in, tun-in, then the custom inbounds; bridges come later.
+     * Crown (touch point 43): no dns-in in a VPN, whose apps get the tun's DNS server. Any app on the phone could ask
+     * it, one kept outside the VPN too.
+     */
     private fun buildInboundSection(state: BuildState) {
         if (state.forTest) return
         val inbounds = JsonArray()
-        inbounds.add(jsonObjectOf("tag" to Tags.DNS_IN, "type" to "direct", "listen" to "127.0.0.1", "listen_port" to settings.dnsInPort))
+        if (!settings.vpnMode) {
+            inbounds.add(jsonObjectOf("tag" to Tags.DNS_IN, "type" to "direct", "listen" to "127.0.0.1", "listen_port" to settings.dnsInPort))
+        }
         if (settings.mixedInboundEnabled) {
             val mixed = jsonObjectOf(
                 "tag" to Tags.MIXED_IN,
@@ -1175,6 +1182,11 @@ class ConfigGenerator @JvmOverloads constructor(
                 dns.array("rules").filterNot(::referencesRuleSet).forEach { rules.add(it) }
                 dns["rules"] = rules
             }
+            if (guardsOwners(state)) {
+                val rules = JsonArray.of(OwnerGuard.rule())
+                if (dns.isArray("rules")) dns.array("rules").forEach { rules.add(it) }
+                dns["rules"] = rules
+            }
             state.coreConfig["dns"] = dns
             return
         }
@@ -1318,6 +1330,8 @@ class ConfigGenerator @JvmOverloads constructor(
         }
 
         val allRules = JsonArray()
+        // Crown (touch point 44): the tun hands queries to its own DNS address over before the route rules.
+        if (guardsOwners(state)) allRules.add(OwnerGuard.rule())
         for (rule in echRules) allRules.add(rule)
         for (rule in headRules) allRules.add(rule)
         for (rule in rules) allRules.add(rule)
@@ -1452,6 +1466,8 @@ class ConfigGenerator @JvmOverloads constructor(
         rules.add(fail)
     }
 
+    private fun guardsOwners(state: BuildState) = settings.vpnMode && settings.ownerGuard && !state.forTest
+
     /** buildRouteSection (:1957-2146) for a structured route profile. */
     private fun buildRouteSection(state: BuildState, route: RouteProfile) {
         val sourceIndexes = ArrayList<Int>()
@@ -1475,6 +1491,11 @@ class ConfigGenerator @JvmOverloads constructor(
                 RouteRuleOriginKind.XRAY_BRIDGE,
             )
         }
+        // Crown (touch point 44): before anything answers an app that is outside the VPN.
+        if (guardsOwners(state)) {
+            append(OwnerGuard.rule(), RouteRuleOriginKind.OUTSIDE_APP)
+            if (state.endpoints.size > 0) append(OwnerGuard.pingRule(), RouteRuleOriginKind.OUTSIDE_APP)
+        }
         append(jsonObjectOf("action" to "sniff"), RouteRuleOriginKind.SNIFF)
         if (settings.resolveDomainStrategy.isNotEmpty()) {
             append(
@@ -1483,7 +1504,7 @@ class ConfigGenerator @JvmOverloads constructor(
             )
         }
         append(jsonObjectOf("protocol" to "dns", "action" to "hijack-dns"), RouteRuleOriginKind.DNS_HIJACK)
-        if (!state.forTest) append(jsonObjectOf("inbound" to Tags.DNS_IN, "action" to "reject"), RouteRuleOriginKind.DNS_INBOUND_REJECT)
+        if (!state.forTest && !settings.vpnMode) append(jsonObjectOf("inbound" to Tags.DNS_IN, "action" to "reject"), RouteRuleOriginKind.DNS_INBOUND_REJECT)
         // Crown: the telemetry backend through the proxy ahead of the profile's rules (add-proactive-telemetry D6).
         // Named in the route tester as a profile rule without a place in the profile.
         if (!state.forTest) io.nekohasekai.sagernet.simple.telemetry.TelemetryRoute.rule(settings.telemetryHost)?.let {
@@ -1661,25 +1682,22 @@ class ConfigGenerator @JvmOverloads constructor(
     }
 
     /**
-     * buildServicesSection (:2186-2212): the core builds the traffic tracker from the mere presence of an api service;
-     * with a port it also serves the sing-box dashboard, the copy the app bundles and unpacks into [DASHBOARD_PATH]
-     * before the start, like the desktop.
+     * buildServicesSection (:2186-2212): the api service serves the sing-box dashboard, the copy the app bundles and
+     * unpacks into [DASHBOARD_PATH] before the start, like the desktop.
+     * Crown (touch point 42): the desktop also adds it on a random port for the traffic tracker alone. The Android core
+     * always has the tracker (core/mobile/log.go, PlatformLogWriter), so without the dashboard no port is opened.
      */
     private fun buildServicesSection(state: BuildState) {
-        if (state.forTest) return
-        val dashboard = settings.apiPort > 0
-        if (!dashboard && !settings.trafficStats) return
+        if (state.forTest || settings.apiPort <= 0) return
         val api = jsonObjectOf(
             "type" to "api",
             "listen" to "127.0.0.1",
-            "listen_port" to if (dashboard) settings.apiPort else 0,
+            "listen_port" to settings.apiPort,
             "secret" to settings.apiSecret,
-        )
-        if (dashboard) {
             // Defaults to "*", i.e. any page the user visits could reach loopback.
-            api["access_control_allow_origin"] = JsonArray.of("http://127.0.0.1:${settings.apiPort}")
-            api["dashboard"] = jsonObjectOf("enabled" to true, "path" to DASHBOARD_PATH)
-        }
+            "access_control_allow_origin" to JsonArray.of("http://127.0.0.1:${settings.apiPort}"),
+            "dashboard" to jsonObjectOf("enabled" to true, "path" to DASHBOARD_PATH),
+        )
         state.coreConfig["services"] = JsonArray.of(api)
     }
 

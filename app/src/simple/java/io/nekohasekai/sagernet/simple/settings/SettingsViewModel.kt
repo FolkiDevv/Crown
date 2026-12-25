@@ -15,6 +15,7 @@ import io.nekohasekai.sagernet.simple.autoselector.AutoMemory
 import io.nekohasekai.sagernet.simple.control.ExternalControl
 import io.nekohasekai.sagernet.simple.modes.TrafficModeApplier
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
+import io.nekohasekai.sagernet.ui.settings.SettingChecks
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import io.nekohasekai.sagernet.utils.Theme
 import kotlinx.coroutines.CoroutineScope
@@ -94,6 +95,7 @@ data class SettingsUiState(
     val alwaysOn: AlwaysOnVpn.State = AlwaysOnVpn.State.UNKNOWN,
     /** Advanced mode: «Разрешить управление VPN другим приложениям» ([ExternalControl], off by default). */
     val externalControl: Boolean = false,
+    val localProxy: LocalProxy = LocalProxy(),
 )
 
 /**
@@ -135,11 +137,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         val betaUpdates = DataStore.allowBetaUpdate
         val alwaysOn = AlwaysOnVpn.state()
         val externalControl = ExternalControl.isAllowed()
+        val localProxy = LocalProxy.stored()
         mutableState.update {
             it.copy(
                 autostart = autostart, autoUpdate = autoUpdate, autoLearning = autoLearning, nightMode = night,
                 updateWifi = updateWifi, updateCheck = updateCheck, betaUpdates = betaUpdates, alwaysOn = alwaysOn,
-                externalControl = externalControl,
+                externalControl = externalControl, localProxy = localProxy,
             )
         }
     }
@@ -244,6 +247,34 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         mutableState.update { it.copy(externalControl = on) }
         write { ExternalControl.setAllowed(on) }
     }
+
+    private val mutableMessages = MutableSharedFlow<String>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Why a change was refused. */
+    val messages: SharedFlow<String> = mutableMessages.asSharedFlow()
+
+    /**
+     * The core reads the proxy as it starts, so a running service reloads; the screen shows the change before that.
+     * [refusal] tells why the change cannot be made, "" when it can.
+     */
+    private fun changeProxy(refusal: () -> String = { "" }, change: () -> Unit) = write {
+        val refused = refusal()
+        if (refused.isNotEmpty()) {
+            mutableMessages.tryEmit(refused)
+            return@write
+        }
+        change()
+        publishStored()
+        TrafficModeApplier.settingsChanged()
+    }
+
+    fun setLocalProxy(on: Boolean) =
+        if (on) changeProxy({ SettingChecks.portConflict(LocalProxy.TURN_ON) }, LocalProxy::turnOn)
+        else changeProxy { DataStore.disableMixedInbound = true }
+
+    fun setLocalProxyPassword(on: Boolean) = changeProxy(change = if (on) LocalProxy::requirePassword else LocalProxy::dropPassword)
+
+    fun newLocalProxyPassword() = changeProxy(change = LocalProxy::newPassword)
 
     fun setAdvanced(on: Boolean) {
         SimpleUi.setAdvanced(store, on)

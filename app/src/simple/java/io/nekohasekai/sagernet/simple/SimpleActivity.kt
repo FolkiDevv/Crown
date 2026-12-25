@@ -122,6 +122,8 @@ import io.nekohasekai.sagernet.simple.servers.ServersActions
 import io.nekohasekai.sagernet.simple.servers.ServersEvent
 import io.nekohasekai.sagernet.simple.servers.ServersScreen
 import io.nekohasekai.sagernet.simple.servers.ServersViewModel
+import io.nekohasekai.sagernet.simple.settings.LocalProxyActions
+import io.nekohasekai.sagernet.simple.settings.LocalProxyScreen
 import io.nekohasekai.sagernet.simple.settings.SettingsActions
 import io.nekohasekai.sagernet.simple.settings.ClassicScreen
 import io.nekohasekai.sagernet.simple.settings.ClassicVisit
@@ -1366,6 +1368,7 @@ private fun SettingsSection(
     var telemetryOpen by rememberSaveable { mutableStateOf(false) }
     // «Изменения администратора» (C7): from «Телеметрия» or from the notification (RemoteHistoryRequest).
     var historyOpen by rememberSaveable { mutableStateOf(false) }
+    var proxyOpen by rememberSaveable { mutableStateOf(false) }
     val historyRequested by RemoteHistoryRequest.pending
     LaunchedEffect(historyRequested) {
         if (historyRequested) {
@@ -1382,6 +1385,7 @@ private fun SettingsSection(
             if (result == SnackbarResult.ActionPerformed) settings.reconnect()
         }
     }
+    LaunchedEffect(settings) { settings.messages.collect { snackbar.showSnackbar(it) } }
     val telemetry by rememberTelemetryStatus(active = settingsState.advanced || telemetryOpen)
     if (historyOpen) {
         RemoteHistoryScreen(onBack = { historyOpen = false })
@@ -1389,6 +1393,16 @@ private fun SettingsSection(
     }
     if (telemetryOpen) {
         TelemetryStatusScreen(telemetry, onBack = { telemetryOpen = false }, onOpenHistory = { historyOpen = true })
+        return
+    }
+    if (proxyOpen) {
+        LocalProxyScreen(
+            settingsState.localProxy,
+            settingsState.advanced,
+            LocalProxyActions(settings::setLocalProxy, settings::setLocalProxyPassword, settings::newLocalProxyPassword),
+            snackbar,
+            onBack = { proxyOpen = false },
+        )
         return
     }
     SectionScaffold(SimpleSection.SETTINGS, snackbar) { modifier ->
@@ -1412,6 +1426,7 @@ private fun SettingsSection(
                 openClassic = onOpenClassic,
                 openRepair = openRepair,
                 openTelemetry = { telemetryOpen = true },
+                openLocalProxy = { proxyOpen = true },
                 openVpnSettings = {
                     if (!AlwaysOnVpn.openSettings(context)) {
                         scope.launch { snackbar.showSnackbar(context.getString(R.string.vpn_settings_missing)) }

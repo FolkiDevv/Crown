@@ -166,7 +166,18 @@ object SettingsRegistry {
     /** Android adds the per-user offset on first use (DataStore.inboundSocksPort). */
     @JvmField val INBOUND_SOCKS_PORT = int("inbound_socks_port", 2080, SettingValidators::isPort)
     @JvmField val INBOUND_ADDRESS = string("inbound_address", LOOPBACK_ADDRESS) { it.isNotBlank() }
-    @JvmField val DISABLE_MIXED_INBOUND = bool("disable_mixed_inbound", false)
+    /**
+     * Crown (touch point 41): on (upstream and the desktop: off). Any app on the phone, one kept outside the VPN too,
+     * can connect to the mixed inbound, which tells it that a VPN client runs and what the exit address is.
+     */
+    @JvmField val DISABLE_MIXED_INBOUND = bool("disable_mixed_inbound", true)
+
+    /** Whether the mixed inbound stays on over the upgrade that closed it: it was on and asks for a password. */
+    @JvmStatic
+    fun keepsMixedInbound(read: (String) -> String?): Boolean =
+        read(DISABLE_MIXED_INBOUND.key)?.let(DISABLE_MIXED_INBOUND::decode) != true &&
+            read(INBOUND_AUTH.key)?.let(INBOUND_AUTH::decode) == true &&
+            !read(INBOUND_USER.key).isNullOrEmpty() && !read(INBOUND_PASS.key).isNullOrEmpty()
     @JvmField val RANDOM_INBOUND_PORT = bool("random_inbound_port", false)
     @JvmField val INBOUND_AUTH = bool("inbound_auth", false)
     @JvmField val INBOUND_USER = string("inbound_user", "")
@@ -397,12 +408,14 @@ object SettingsRegistry {
     @JvmField val CORE_BOX_CLASH_LISTEN_ADDR = string("core_box_clash_listen_addr", LOOPBACK_ADDRESS) { it.isNotBlank() }
     @JvmField val CORE_BOX_CLASH_API_SECRET = string("core_box_clash_api_secret", "")
     /**
-     * The sing-box API / dashboard port, sign-encoded like core_box_clash_api (at most 0 is off). Android serves the
-     * dashboard by default, where it stands in for the desktop's stats panels (desktop -9091).
+     * The sing-box API / dashboard port, sign-encoded like core_box_clash_api (at most 0 is off). Crown (touch
+     * point 42): off, as on the desktop (upstream Android: 9091). Any app on the phone gets the dashboard's page from
+     * this port without the secret, which tells it that a sing-box client runs.
      */
-    @JvmField val CORE_BOX_API_PORT = int("core_box_api_port", 9091) { it in -65535..65535 }
+    @JvmField val CORE_BOX_API_PORT = int("core_box_api_port", -9091) { it in -65535..65535 }
     /** Generated on first use when empty (SettingsRepo.cpp:15-19). */
     @JvmField val CORE_BOX_API_SECRET = string("core_box_api_secret", "")
+    /** Crown (touch point 43): only the proxy-only mode listens on it; a VPN's apps have the tun's DNS server. */
     @JvmField val CORE_DNS_IN_PORT = int("core_dns_in_port", 5533, SettingValidators::isPort)
     /** 0 XHTTP only, 1 XHTTP and Reality, 2 all VLESS (Const.hpp:70-75). */
     @JvmField val XRAY_VLESS_PREFERENCE = int("xray_vless_preference", 1) { it in 0..2 }
@@ -436,8 +449,8 @@ object SettingsRegistry {
     )
 
     /**
-     * Keys a backup never exports and a restore never overwrites (R10 §8.3). core_box_api_port is one: the desktop
-     * keeps it off by default and Android on, so neither side's backup should flip the other's dashboard.
+     * Keys a backup never exports and a restore never overwrites (R10 §8.3). core_box_api_port is one: neither
+     * side's backup should flip the other's dashboard.
      */
     @JvmField
     val DEVICE_LOCAL_KEYS: Set<String> = setOf(
@@ -451,6 +464,9 @@ object SettingsRegistry {
         io.nekohasekai.sagernet.simple.ServiceRestore.KEY_UNCONNECTED,
         // Crown (touch point 18): a backup file never lets other apps control this device's VPN.
         io.nekohasekai.sagernet.simple.control.ExternalControl.KEY_ALLOWED,
+        // Crown (touch point 41): nor opens the mixed inbound to them, or gives it a password somebody else knows. The
+        // proxy-only mode always opens it, and without its password a phone that had none would open it to everyone.
+        Key.SERVICE_MODE, DISABLE_MIXED_INBOUND.key, INBOUND_AUTH.key, INBOUND_USER.key, INBOUND_PASS.key,
     )
 
     /** A backup carries these, but every restore keeps this device's value. */
@@ -458,15 +474,16 @@ object SettingsRegistry {
     val RESTORE_KEPT_KEYS: Set<String> = setOf(BACKUP_PARTS.key)
 
     /**
-     * The desktop's Host scope (SettingsSchema.cpp) among the keys Android holds; core_box_api_port is in
-     * [DEVICE_LOCAL_KEYS]. A desktop backup's values never replace this phone's, as the desktop's API restore keeps the
-     * host's against another machine's archive; an Android backup restores them, as the desktop window does its own.
+     * The desktop's Host scope (SettingsSchema.cpp) among the keys Android holds; core_box_api_port and the
+     * mixed inbound's switch and password are in [DEVICE_LOCAL_KEYS]. A desktop backup's values never replace this
+     * phone's, as the desktop's API restore keeps the host's against another machine's archive; an Android backup
+     * restores them, as the desktop window does its own.
      */
     @JvmField
     val HOST_KEYS: Set<String> = setOf(
         LOG_LEVEL.key, XRAY_LOG_LEVEL.key, REMEMBER_ENABLE.key,
-        DISABLE_MIXED_INBOUND.key, INBOUND_ADDRESS.key, INBOUND_SOCKS_PORT.key, RANDOM_INBOUND_PORT.key,
-        CUSTOM_INBOUND.key, INBOUND_AUTH.key, INBOUND_USER.key, INBOUND_PASS.key,
+        INBOUND_ADDRESS.key, INBOUND_SOCKS_PORT.key, RANDOM_INBOUND_PORT.key,
+        CUSTOM_INBOUND.key,
         ENABLE_TUN_ROUTING.key, VPN_MTU.key, DISABLE_PRIVATE_RANGE_BYPASS.key, VPN_PRIVATE_RANGES.key, VPN_IPV6.key,
         VPN_TUN_IPV4_CIDR.key, VPN_TUN_IPV6_CIDR.key,
         ENABLE_NTP.key, NTP_SERVER_ADDRESS.key, NTP_SERVER_PORT.key, NTP_INTERVAL.key, NTP_OUTBOUND.key,
@@ -491,14 +508,14 @@ object SettingsRegistry {
     @JvmStatic
     fun listenerPort(listener: Listener, read: (String) -> String? = DataStore.configurationStore::getRaw): Int? {
         fun <T> value(setting: Setting<T>): T = read(setting.key)?.let(setting::decode) ?: setting.default
+        val vpn = (read(Key.SERVICE_MODE) ?: Key.MODE_VPN) == Key.MODE_VPN
         return when (listener) {
             Listener.MIXED -> {
                 // disable_mixed_inbound only applies in VPN mode (DataStore.mixedInboundDisabled).
-                val vpn = (read(Key.SERVICE_MODE) ?: Key.MODE_VPN) == Key.MODE_VPN
                 if (value(DISABLE_MIXED_INBOUND) && vpn || value(RANDOM_INBOUND_PORT)) null
                 else read(INBOUND_SOCKS_PORT.key)?.let(INBOUND_SOCKS_PORT::decode) ?: DataStore.inboundSocksPort
             }
-            Listener.DNS_IN -> value(CORE_DNS_IN_PORT).takeIf { it > 0 }
+            Listener.DNS_IN -> value(CORE_DNS_IN_PORT).takeIf { it > 0 && !vpn }
             Listener.CLASH_API -> value(CORE_BOX_CLASH_API).takeIf { it > 0 }
             Listener.BOX_API -> value(CORE_BOX_API_PORT).takeIf { it > 0 }
         }

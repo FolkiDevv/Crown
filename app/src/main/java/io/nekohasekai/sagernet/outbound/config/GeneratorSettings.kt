@@ -24,7 +24,7 @@ data class GeneratorSettings(
     val useMozillaCerts: Boolean = false,
 
     // ---- inbounds
-    /** core_dns_in_port (SettingsRepo.h:297). */
+    /** core_dns_in_port (SettingsRepo.h:297); unused in VPN mode. */
     val dnsInPort: Int = 5533,
     /** !disable_mixed_inbound (SettingsRepo.h:203); the proxy-only service mode always keeps the mixed inbound. */
     val mixedInboundEnabled: Boolean = true,
@@ -62,6 +62,8 @@ data class GeneratorSettings(
     val perAppBypass: Boolean = true,
     /** DataStore.individual split on newlines; the caller adds or removes its own package as it sees fit. */
     val perAppPackages: List<String> = emptyList(),
+    /** Crown (touch point 44): some app may be outside the VPN, so the tun refuses connections without a named owner. */
+    val ownerGuard: Boolean = false,
     /**
      * DataStore.appendHttpProxy (Android-only, off by default): `platform.http_proxy` points the VPN's system HTTP
      * proxy (VpnService.openTun) at the mixed inbound, only while that inbound is on and has no [mixedAuth].
@@ -113,11 +115,11 @@ data class GeneratorSettings(
     val enableDnsRouting: Boolean = true,
     /** enable_tun_routing (SettingsRepo.h:222): the route profile's direct ip_cidr values bypass the tun. */
     val enableTunRouting: Boolean = false,
-    /** enable_stats (SettingsRepo.h:118): route.find_process and the api service. */
+    /** enable_stats (SettingsRepo.h:118): route.find_process. */
     val trafficStats: Boolean = true,
     /**
      * core_box_api_port (SettingsRepo.h:298), sign-encoded: > 0 is the loopback port the api service serves the
-     * dashboard on, otherwise the service is only there for the stats. Android defaults to 9091 (on).
+     * dashboard on, otherwise there is no api service.
      */
     val apiPort: Int = -9091,
     /** core_box_api_secret (SettingsRepo.h:299): the api service's secret. */

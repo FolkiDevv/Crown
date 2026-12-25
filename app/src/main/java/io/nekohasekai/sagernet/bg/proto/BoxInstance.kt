@@ -63,8 +63,8 @@ abstract class BoxInstance(
     protected open fun buildConfig() {
         // random_inbound_port: a fresh port per start, saved so the app's own requests reach it (mainwindow_setup.cpp:193-196).
         if (DataStore.randomInboundPort) DataStore.inboundSocksPort = mkPort()
-        // The dashboard is on by default, so another app holding its port must not fail the start: it moves, and the
-        // dashboard screen follows the saved port.
+        // Another app holding the dashboard's port must not fail the start: it moves, and the dashboard screen follows
+        // the saved port.
         if (DataStore.apiDashboardEnabled && DataStore.coreBoxApiPort != replacedApiPort &&
             !isLoopbackPortFree(DataStore.coreBoxApiPort)
         ) {

@@ -96,6 +96,11 @@ for path in (
 for locale in ("values", "values-ru", "values-fa", "values-zh-rCN"):
     TOUCH_POINTS[f"app/src/main/res/{locale}/strings.xml"] += "; Crown#175: Wi-Fi preference and Install action"
 
+for path in ("bg/RouteTester", "outbound/config/RouteRuleOrigin", "ui/route/RouteTesterActivity"):
+    TOUCH_POINTS[f"app/src/main/java/io/nekohasekai/sagernet/{path}.kt"] = (
+        "44: the rule against apps outside the VPN (simple/guard/OwnerGuard) in the route tester"
+    )
+
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.
 FORK_IDENTITY_POINTS: dict[str, str] = {
     "buildSrc/src/main/kotlin/Helpers.kt": "crown: package, version and BuildConfig fields from fork.properties, APK name; 24: telemetry build values (CROWN_TELEMETRY_URL/_DOMAINS/_KEYS) checked into BuildConfig TELEMETRY_*",
@@ -112,6 +117,7 @@ FORK_IDENTITY_POINTS: dict[str, str] = {
     ".github/workflows/release.yml": "crown: every push to main publishes a preview or stable release (fork.properties RELEASE); 32: telemetry build secrets, the R8 mapping kept, mapping and symbols uploaded to the telemetry backend",
     ".github/workflows/ci.yml": "crown: pull requests, main and develop only, release plan check; 32: gosymindex tests",
     "README.md": "crown: the fork's README",
+    "app/src/main/java/io/nekohasekai/sagernet/database/MarkerEntity.kt": "41: a mixed inbound without a password goes off once",
     "app/src/main/java/io/nekohasekai/sagernet/database/DataStore.kt": "crown: daily update check on by default; Crown#175: updateWifi",
     "app/src/main/res/xml/settings_general.xml": "crown: daily update check switch on by default; Crown#175: updateWifi",
     "app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt": "crown: pre-releases looked for by default on a preview build",

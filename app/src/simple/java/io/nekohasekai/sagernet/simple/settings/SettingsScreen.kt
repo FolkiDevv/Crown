@@ -68,6 +68,7 @@ class SettingsActions(
     val setAutoUpdate: (Boolean) -> Unit,
     /** «Авто» learns from experience (AutoMemory). */
     val setAutoLearning: (Boolean) -> Unit,
+    val openLocalProxy: () -> Unit,
     val setNightMode: (NightMode) -> Unit,
     val setAdvanced: (Boolean) -> Unit,
     /** The daily update check and pre-releases (advanced mode, in-app updater builds). */
@@ -92,7 +93,7 @@ class SettingsActions(
 
 /**
  * The settings section (simple-ui "Короткие настройки упрощённого интерфейса", "Расширенный режим"): the traffic mode,
- * «Приложения без VPN», auto connect at boot, automatic subscription updates, the theme, the move to another device
+ * «Приложения без VPN», auto connect at boot, automatic subscription updates, «Локальный прокси», the theme, the move to another device
  * (the classic backup) and the advanced mode with its links to the classic screens and the classic interface. Nothing
  * technical shows while the advanced mode is off; the classic interface opens only after a warning, since it is meant
  * for a user support sends there.
@@ -144,6 +145,19 @@ fun SettingsScreen(
                 summary = stringResource(R.string.simple_settings_auto_learning_summary),
                 checked = settings.autoLearning,
                 onChange = actions.setAutoLearning,
+            )
+        }
+        item {
+            NavigationItem(
+                title = stringResource(R.string.simple_local_proxy),
+                summary = stringResource(
+                    when {
+                        settings.localProxy.open -> R.string.simple_local_proxy_on_open
+                        settings.localProxy.on -> R.string.simple_local_proxy_on
+                        else -> R.string.simple_local_proxy_off
+                    },
+                ),
+                onClick = actions.openLocalProxy,
             )
         }
         item {

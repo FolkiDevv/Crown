@@ -59,6 +59,8 @@ class InboundSettingsFragment : SettingsScreenFragment(R.xml.settings_inbound) {
         // dialog_basic_settings.cpp:255-256.
         gateText(dnsInPort.key, SettingChecks.listenPort(SettingsRegistry.Listener.DNS_IN), invalid = R.string.invalid_port, valid = SettingValidators::isPort)
         dnsInPort.setOnBindEditTextListener(EditTextPreferenceModifiers.Port)
+        // Crown (touch point 43): a VPN has no DNS server port.
+        dnsInPort.isVisible = DataStore.serviceMode == Key.MODE_PROXY
         // The address itself has no field: the LAN switch writes it, so a restored one that is not an IP marks the switch.
         validation.bind(KEY_ALLOW_LAN) {
             val address = DataStore.inboundAddress
@@ -76,7 +78,9 @@ class InboundSettingsFragment : SettingsScreenFragment(R.xml.settings_inbound) {
             true
         }
 
-        var mixedDisabled = DataStore.disableMixedInbound
+        // Crown (touch point 41): the proxy-only mode listens whatever the switch says, so its fields stay editable.
+        val proxyOnly = DataStore.serviceMode == Key.MODE_PROXY
+        var mixedDisabled = DataStore.mixedInboundDisabled
         fun updateHttpProxyState(authOn: Boolean = auth.isChecked, append: Boolean = appendHttpProxy.isChecked) {
             appendHttpProxy.isEnabled = !mixedDisabled && !authOn
             appendHttpProxy.summary = getString(
@@ -109,14 +113,14 @@ class InboundSettingsFragment : SettingsScreenFragment(R.xml.settings_inbound) {
             if (!disabled && refusedByPorts(disableMixed, SettingsRegistry.DISABLE_MIXED_INBOUND.key to "false")) {
                 return@setOnPreferenceChangeListener false
             }
-            if (disabled && DataStore.serviceMode == Key.MODE_PROXY) {
+            if (disabled && proxyOnly) {
                 Toast.makeText(
                     requireContext(),
                     getString(R.string.disable_mixed_inbound_proxy_toast, DataStore.inboundSocksPort),
                     Toast.LENGTH_LONG
                 ).show()
             }
-            updateMixedState(disabled)
+            updateMixedState(disabled && !proxyOnly)
             needReload()
             true
         }

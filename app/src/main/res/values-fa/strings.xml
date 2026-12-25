@@ -2686,6 +2686,7 @@
     <string name="route_tester_resolve">حل دامنه (Throne)</string>
     <string name="route_tester_dns_hijack">ربایش DNS (Throne)</string>
     <string name="route_tester_dns_in_guard">محافظ ورودی DNS (Throne)</string>
+    <string name="route_tester_outside_app">برنامه‌های خارج از VPN (Crown)</string>
     <string name="route_tester_block_final">مسدود کردن بقیه (Throne)</string>
     <string name="route_tester_action_route_to">مسیر به %1$s</string>
     <string name="route_tester_action_bypass_to">دورزدن به %1$s</string>

@@ -126,6 +126,17 @@ Outside the service process the stored service state MUST follow the bindings: a
 - **WHEN** the service process found the connected core different from the choice and reloaded it, and the new core still differs from the same choice
 - **THEN** it does not reload again and logs the difference
 
+### Requirement: Apps outside the VPN cannot use its tunnel
+On Android 10 and later, when a per-app list is set or the user has another profile, the core SHALL refuse TCP, UDP and DNS traffic from the tunnel whose owner Android does not name: such an app is outside the VPN and sends from the tunnel's interface to learn the exit address. Pings have no owner, so the tunnel SHALL answer them itself instead of passing them to a WireGuard server. The system's own DNS SHALL keep working in a VPN of chosen apps only, with Private DNS set to a host name too.
+
+#### Scenario: Excluded app sends from the tunnel interface
+- **WHEN** an app excluded from the VPN binds a socket to the tunnel's interface and connects or sends a DNS query
+- **THEN** the connection is refused and the query gets no address, while apps in the VPN and the excluded app's own direct traffic are not affected
+
+#### Scenario: Android 10 sends every system query as its own user
+- **WHEN** only chosen apps use the VPN on Android 10 and one of them asks the tunnel's DNS with a resolver of its own, as Chrome does
+- **THEN** the system's DNS for the chosen apps keeps working, now and after a reconnect
+
 ### Requirement: External control actions
 The app SHALL support broadcast/Intent actions to stop the service, reload the running configuration, switch to the next or previous profile, and switch to a profile by id, invokable from the notification, widgets, the quick settings tile and the app's own launcher shortcuts (dynamic, and pinned ones the system starts on the app's behalf).
 
@@ -157,9 +168,21 @@ The setting «Allow other apps to control the VPN» (classic Settings › Genera
 - **WHEN** the user turned the setting on and an app sends `<applicationId>.action.CONNECT` with the id of an existing profile while the VPN is off and consent was given
 - **THEN** the app selects that profile and connects, as an explicit start; the same broadcast with an unknown id changes nothing
 
+### Requirement: No local DNS port in a VPN
+The core SHALL open its local DNS server port only in the proxy-only mode. In VPN mode apps use the tunnel's own DNS server, and a port on loopback would answer any app on the phone, including one kept outside the VPN.
+
+#### Scenario: Another app asks the DNS port
+- **WHEN** the VPN runs and an app sends a DNS query to `core_dns_in_port` on 127.0.0.1
+- **THEN** nothing answers, and apps inside the VPN still resolve names through the tunnel
+
 ### Requirement: VPN and proxy modes
 The service SHALL support VPN mode (TUN device capturing device traffic, with per-app allow/bypass lists) and proxy-only mode, selected by the user's service mode setting.
 
 #### Scenario: VPN mode with per-app proxy
 - **WHEN** the user enables per-app proxy with an allow list and starts the VPN
 - **THEN** only traffic of the listed apps is routed through the tunnel
+
+#### Scenario: No open proxy port in VPN mode
+- **WHEN** the VPN starts and the user has not turned the mixed inbound on
+- **THEN** the core SHALL NOT listen on a local proxy port, since any app on the phone, including one kept outside the VPN, could connect to it and learn the exit address; the app's own requests go through the tunnel
+- **AND** the proxy-only mode SHALL keep the mixed inbound, and an upgrade SHALL turn a mixed inbound without a password off once and keep one with a login and a password on; a backup SHALL NOT carry or change the switch, the login, the password or the service mode
