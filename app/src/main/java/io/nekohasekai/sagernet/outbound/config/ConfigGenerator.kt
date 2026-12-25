@@ -701,11 +701,17 @@ class ConfigGenerator @JvmOverloads constructor(
         state.coreConfig["certificate"] = jsonObjectOf("store" to if (settings.useMozillaCerts) "mozilla" else "system")
     }
 
-    /** buildInboundSection (:1118-1210): dns-in, mixed-in, tun-in, then the custom inbounds; bridges come later. */
+    /**
+     * buildInboundSection (:1118-1210): dns-in, mixed-in, tun-in, then the custom inbounds; bridges come later.
+     * Crown (touch point 43): no dns-in in a VPN, whose apps get the tun's DNS server. Any app on the phone could ask
+     * it, one kept outside the VPN too.
+     */
     private fun buildInboundSection(state: BuildState) {
         if (state.forTest) return
         val inbounds = JsonArray()
-        inbounds.add(jsonObjectOf("tag" to Tags.DNS_IN, "type" to "direct", "listen" to "127.0.0.1", "listen_port" to settings.dnsInPort))
+        if (!settings.vpnMode) {
+            inbounds.add(jsonObjectOf("tag" to Tags.DNS_IN, "type" to "direct", "listen" to "127.0.0.1", "listen_port" to settings.dnsInPort))
+        }
         if (settings.mixedInboundEnabled) {
             val mixed = jsonObjectOf(
                 "tag" to Tags.MIXED_IN,
@@ -1498,7 +1504,7 @@ class ConfigGenerator @JvmOverloads constructor(
             )
         }
         append(jsonObjectOf("protocol" to "dns", "action" to "hijack-dns"), RouteRuleOriginKind.DNS_HIJACK)
-        if (!state.forTest) append(jsonObjectOf("inbound" to Tags.DNS_IN, "action" to "reject"), RouteRuleOriginKind.DNS_INBOUND_REJECT)
+        if (!state.forTest && !settings.vpnMode) append(jsonObjectOf("inbound" to Tags.DNS_IN, "action" to "reject"), RouteRuleOriginKind.DNS_INBOUND_REJECT)
         // Crown: the telemetry backend through the proxy ahead of the profile's rules (add-proactive-telemetry D6).
         // Named in the route tester as a profile rule without a place in the profile.
         if (!state.forTest) io.nekohasekai.sagernet.simple.telemetry.TelemetryRoute.rule(settings.telemetryHost)?.let {

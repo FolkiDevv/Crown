@@ -59,6 +59,8 @@ class InboundSettingsFragment : SettingsScreenFragment(R.xml.settings_inbound) {
         // dialog_basic_settings.cpp:255-256.
         gateText(dnsInPort.key, SettingChecks.listenPort(SettingsRegistry.Listener.DNS_IN), invalid = R.string.invalid_port, valid = SettingValidators::isPort)
         dnsInPort.setOnBindEditTextListener(EditTextPreferenceModifiers.Port)
+        // Crown (touch point 43): a VPN has no DNS server port.
+        dnsInPort.isVisible = DataStore.serviceMode == Key.MODE_PROXY
         // The address itself has no field: the LAN switch writes it, so a restored one that is not an IP marks the switch.
         validation.bind(KEY_ALLOW_LAN) {
             val address = DataStore.inboundAddress
