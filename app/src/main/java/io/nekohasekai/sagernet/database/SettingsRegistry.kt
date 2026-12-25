@@ -166,7 +166,18 @@ object SettingsRegistry {
     /** Android adds the per-user offset on first use (DataStore.inboundSocksPort). */
     @JvmField val INBOUND_SOCKS_PORT = int("inbound_socks_port", 2080, SettingValidators::isPort)
     @JvmField val INBOUND_ADDRESS = string("inbound_address", LOOPBACK_ADDRESS) { it.isNotBlank() }
-    @JvmField val DISABLE_MIXED_INBOUND = bool("disable_mixed_inbound", false)
+    /**
+     * Crown (touch point 41): on (upstream and the desktop: off). Any app on the phone, one kept outside the VPN too,
+     * can connect to the mixed inbound, which tells it that a VPN client runs and what the exit address is.
+     */
+    @JvmField val DISABLE_MIXED_INBOUND = bool("disable_mixed_inbound", true)
+
+    /** Whether the mixed inbound stays on over the upgrade that closed it: it was on and asks for a password. */
+    @JvmStatic
+    fun keepsMixedInbound(read: (String) -> String?): Boolean =
+        read(DISABLE_MIXED_INBOUND.key)?.let(DISABLE_MIXED_INBOUND::decode) != true &&
+            read(INBOUND_AUTH.key)?.let(INBOUND_AUTH::decode) == true &&
+            !read(INBOUND_USER.key).isNullOrEmpty() && !read(INBOUND_PASS.key).isNullOrEmpty()
     @JvmField val RANDOM_INBOUND_PORT = bool("random_inbound_port", false)
     @JvmField val INBOUND_AUTH = bool("inbound_auth", false)
     @JvmField val INBOUND_USER = string("inbound_user", "")
@@ -453,6 +464,9 @@ object SettingsRegistry {
         io.nekohasekai.sagernet.simple.ServiceRestore.KEY_UNCONNECTED,
         // Crown (touch point 18): a backup file never lets other apps control this device's VPN.
         io.nekohasekai.sagernet.simple.control.ExternalControl.KEY_ALLOWED,
+        // Crown (touch point 41): nor opens the mixed inbound to them, or gives it a password somebody else knows. The
+        // proxy-only mode always opens it, and without its password a phone that had none would open it to everyone.
+        Key.SERVICE_MODE, DISABLE_MIXED_INBOUND.key, INBOUND_AUTH.key, INBOUND_USER.key, INBOUND_PASS.key,
     )
 
     /** A backup carries these, but every restore keeps this device's value. */
@@ -460,15 +474,16 @@ object SettingsRegistry {
     val RESTORE_KEPT_KEYS: Set<String> = setOf(BACKUP_PARTS.key)
 
     /**
-     * The desktop's Host scope (SettingsSchema.cpp) among the keys Android holds; core_box_api_port is in
-     * [DEVICE_LOCAL_KEYS]. A desktop backup's values never replace this phone's, as the desktop's API restore keeps the
-     * host's against another machine's archive; an Android backup restores them, as the desktop window does its own.
+     * The desktop's Host scope (SettingsSchema.cpp) among the keys Android holds; core_box_api_port and the
+     * mixed inbound's switch and password are in [DEVICE_LOCAL_KEYS]. A desktop backup's values never replace this
+     * phone's, as the desktop's API restore keeps the host's against another machine's archive; an Android backup
+     * restores them, as the desktop window does its own.
      */
     @JvmField
     val HOST_KEYS: Set<String> = setOf(
         LOG_LEVEL.key, XRAY_LOG_LEVEL.key, REMEMBER_ENABLE.key,
-        DISABLE_MIXED_INBOUND.key, INBOUND_ADDRESS.key, INBOUND_SOCKS_PORT.key, RANDOM_INBOUND_PORT.key,
-        CUSTOM_INBOUND.key, INBOUND_AUTH.key, INBOUND_USER.key, INBOUND_PASS.key,
+        INBOUND_ADDRESS.key, INBOUND_SOCKS_PORT.key, RANDOM_INBOUND_PORT.key,
+        CUSTOM_INBOUND.key,
         ENABLE_TUN_ROUTING.key, VPN_MTU.key, DISABLE_PRIVATE_RANGE_BYPASS.key, VPN_PRIVATE_RANGES.key, VPN_IPV6.key,
         VPN_TUN_IPV4_CIDR.key, VPN_TUN_IPV6_CIDR.key,
         ENABLE_NTP.key, NTP_SERVER_ADDRESS.key, NTP_SERVER_PORT.key, NTP_INTERVAL.key, NTP_OUTBOUND.key,

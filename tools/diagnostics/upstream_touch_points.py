@@ -117,6 +117,7 @@ FORK_IDENTITY_POINTS: dict[str, str] = {
     ".github/workflows/release.yml": "crown: every push to main publishes a preview or stable release (fork.properties RELEASE); 32: telemetry build secrets, the R8 mapping kept, mapping and symbols uploaded to the telemetry backend",
     ".github/workflows/ci.yml": "crown: pull requests, main and develop only, release plan check; 32: gosymindex tests",
     "README.md": "crown: the fork's README",
+    "app/src/main/java/io/nekohasekai/sagernet/database/MarkerEntity.kt": "41: a mixed inbound without a password goes off once",
     "app/src/main/java/io/nekohasekai/sagernet/database/DataStore.kt": "crown: daily update check on by default; Crown#175: updateWifi",
     "app/src/main/res/xml/settings_general.xml": "crown: daily update check switch on by default; Crown#175: updateWifi",
     "app/src/main/java/io/nekohasekai/sagernet/database/SettingsRegistry.kt": "crown: pre-releases looked for by default on a preview build",

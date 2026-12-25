@@ -181,3 +181,8 @@ The service SHALL support VPN mode (TUN device capturing device traffic, with pe
 #### Scenario: VPN mode with per-app proxy
 - **WHEN** the user enables per-app proxy with an allow list and starts the VPN
 - **THEN** only traffic of the listed apps is routed through the tunnel
+
+#### Scenario: No open proxy port in VPN mode
+- **WHEN** the VPN starts and the user has not turned the mixed inbound on
+- **THEN** the core SHALL NOT listen on a local proxy port, since any app on the phone, including one kept outside the VPN, could connect to it and learn the exit address; the app's own requests go through the tunnel
+- **AND** the proxy-only mode SHALL keep the mixed inbound, and an upgrade SHALL turn a mixed inbound without a password off once and keep one with a login and a password on; a backup SHALL NOT carry or change the switch, the login, the password or the service mode

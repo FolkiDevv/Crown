@@ -8,6 +8,7 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupSort
 import io.nekohasekai.sagernet.database.GroupSortMethod
+import io.nekohasekai.sagernet.database.MarkerEntity
 import io.nekohasekai.sagernet.database.ProfileManager
 import io.nekohasekai.sagernet.database.ProxyGroup
 import io.nekohasekai.sagernet.database.RouteManager
@@ -585,6 +586,8 @@ object BackupRestore {
         // Database.cpp:357-359: without a markers table the backup predates the migrations, which then run again.
         db.execSQL("DELETE FROM `$MARKERS`")
         staged.markers?.let { insertRows(db, MARKERS, it) }
+        // Crown (touch point 41): this phone's mixed inbound is kept, and it was decided on as the database opened.
+        db.execSQL("INSERT OR IGNORE INTO `$MARKERS` (`key`) VALUES (?)", arrayOf<Any?>(MarkerEntity.OPEN_MIXED_INBOUND_OFF))
         DataStore.migrateSettings(db)
     }
 
