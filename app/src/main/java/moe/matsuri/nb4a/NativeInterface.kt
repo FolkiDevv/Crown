@@ -17,6 +17,7 @@ import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
+import io.nekohasekai.sagernet.simple.guard.OwnerGuard
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
 import io.nekohasekai.sagernet.utils.PackageCache
 import io.nekohasekai.sagernet.utils.WifiStateAccess
@@ -86,11 +87,19 @@ class NativeInterface : PlatformInterface {
             InetSocketAddress(sourceAddress, sourcePort),
             InetSocketAddress(destinationAddress, destinationPort),
         )
-        if (uid == Process.INVALID_UID) error("android: connection owner not found")
-        return ConnectionOwner().apply {
-            userId = uid
-            setAndroidPackageNames(packageNamesOf(uid).toStringIterator())
+        // Crown (touch point 44): the core refuses a connection without a named owner (OwnerGuard).
+        val systemDns = DataStore.vpnService?.systemDns
+        if (uid == Process.INVALID_UID) {
+            if (systemDns?.allows(ipProtocol, destinationAddress, destinationPort) != true) error("android: connection owner not found")
+            return owner(Process.ROOT_UID)
         }
+        systemDns?.onOwner(uid, destinationAddress, destinationPort)
+        return owner(uid)
+    }
+
+    private fun owner(uid: Int) = ConnectionOwner().apply {
+        userId = uid
+        setAndroidPackageNames(OwnerGuard.names(uid, packageNamesOf(uid)).toStringIterator())
     }
 
     // Below API 29 the core finds the owner's uid through procfs and asks for its packages here.

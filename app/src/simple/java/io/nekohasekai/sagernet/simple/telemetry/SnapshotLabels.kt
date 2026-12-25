@@ -8,6 +8,7 @@ import io.nekohasekai.sagernet.simple.ServiceRestore
 import io.nekohasekai.sagernet.simple.SimpleHooks
 import io.nekohasekai.sagernet.simple.autoselector.AutoMemory
 import io.nekohasekai.sagernet.simple.control.ExternalControl
+import io.nekohasekai.sagernet.simple.guard.OwnerGuard
 import io.nekohasekai.sagernet.simple.home.AutoRecheck
 import io.nekohasekai.sagernet.simple.modes.TrafficModes
 import io.nekohasekai.sagernet.simple.regime.RegimeStore
@@ -332,6 +333,7 @@ object SnapshotLabels {
         AutoMemory.KEY_LEARNING to send(SnapshotType.BOOL, true),
         SimpleHooks.KEY_CONNECTED_SINCE to skip(TIME),
         SimpleHooks.KEY_SERVICE_STARTS to skip(STATE),
+        OwnerGuard.KEY_NAMES_DNS_OWNERS to skip(STATE),
         TrafficModes.KEY_MODE to send(SnapshotType.STRING, null),
         TrafficModes.KEY_MODE_REV to skip(STATE),
         TrafficModes.KEY_APPS_SELECTED to skip("packages of a mode not in effect; the effective list is in `split_tunnel`"),

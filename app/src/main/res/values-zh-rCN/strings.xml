@@ -2728,6 +2728,7 @@
     <string name="route_tester_resolve">域名解析(Throne)</string>
     <string name="route_tester_dns_hijack">DNS 劫持(Throne)</string>
     <string name="route_tester_dns_in_guard">DNS 入站防护(Throne)</string>
+    <string name="route_tester_outside_app">VPN 之外的应用(Crown)</string>
     <string name="route_tester_block_final">阻止其余流量(Throne)</string>
     <string name="route_tester_action_route_to">路由到 %1$s</string>
     <string name="route_tester_action_bypass_to">绕过至 %1$s</string>

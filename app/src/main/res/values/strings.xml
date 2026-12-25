@@ -2841,6 +2841,7 @@
     <string name="route_tester_resolve">Domain resolve (Throne)</string>
     <string name="route_tester_dns_hijack">DNS hijack (Throne)</string>
     <string name="route_tester_dns_in_guard">DNS inbound guard (Throne)</string>
+    <string name="route_tester_outside_app">Apps outside the VPN (Crown)</string>
     <string name="route_tester_adblock" translatable="false">AdBlock</string>
     <string name="route_tester_block_final">Block the rest (Throne)</string>
     <string name="route_tester_action_route_to">Route to %1$s</string>

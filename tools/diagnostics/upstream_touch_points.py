@@ -96,6 +96,11 @@ for path in (
 for locale in ("values", "values-ru", "values-fa", "values-zh-rCN"):
     TOUCH_POINTS[f"app/src/main/res/{locale}/strings.xml"] += "; Crown#175: Wi-Fi preference and Install action"
 
+for path in ("bg/RouteTester", "outbound/config/RouteRuleOrigin", "ui/route/RouteTesterActivity"):
+    TOUCH_POINTS[f"app/src/main/java/io/nekohasekai/sagernet/{path}.kt"] = (
+        "44: the rule against apps outside the VPN (simple/guard/OwnerGuard) in the route tester"
+    )
+
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.
 FORK_IDENTITY_POINTS: dict[str, str] = {
     "buildSrc/src/main/kotlin/Helpers.kt": "crown: package, version and BuildConfig fields from fork.properties, APK name; 24: telemetry build values (CROWN_TELEMETRY_URL/_DOMAINS/_KEYS) checked into BuildConfig TELEMETRY_*",
