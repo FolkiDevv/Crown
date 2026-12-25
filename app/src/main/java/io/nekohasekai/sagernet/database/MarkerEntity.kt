@@ -23,6 +23,9 @@ data class MarkerEntity(
 
         /** Set once simple_dl_url's old 1mb default has moved to 5mb (DatabaseManager.cpp applyMigrations). */
         const val SIMPLE_DL_URL_5MB = "migration.simple_dl_url_5mb"
+
+        /** Crown: set once a mixed inbound without a password was turned off ([DataStore.migrateSettings]). */
+        const val OPEN_MIXED_INBOUND_OFF = "migration.crown_open_mixed_inbound_off"
     }
 
     @androidx.room.Dao

@@ -319,8 +319,8 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     /**
      * DatabaseManager::applyMigrations and SettingsRepo::load on the rows of [db]: simple_dl_url's old default moves to
      * 5mb once ([MarkerEntity.SIMPLE_DL_URL_5MB]), the old graph window index becomes traffic_graph_seconds, a mixed
-     * inbound the user set up stays on and the retired rows go. Runs as SagerDatabase.instance opens (so on raw SQL,
-     * never through the store) and after a restore.
+     * inbound without a password goes off once ([MarkerEntity.OPEN_MIXED_INBOUND_OFF]) and the retired rows go. Runs as
+     * SagerDatabase.instance opens (so on raw SQL, never through the store) and after a restore.
      */
     fun migrateSettings(db: SupportSQLiteDatabase) {
         fun read(key: String): String? =
@@ -333,13 +333,16 @@ object DataStore : OnPreferenceDataStoreChangeListener {
 
         db.beginTransaction()
         try {
-            val marked = db.query("SELECT 1 FROM `markers` WHERE `key` = ?", arrayOf<Any?>(MarkerEntity.SIMPLE_DL_URL_5MB))
-                .use { it.moveToFirst() }
-            if (!marked) {
+            fun marked(key: String) =
+                db.query("SELECT 1 FROM `markers` WHERE `key` = ?", arrayOf<Any?>(key)).use { it.moveToFirst() }
+
+            fun mark(key: String) = db.execSQL("INSERT OR IGNORE INTO `markers` (`key`) VALUES (?)", arrayOf<Any?>(key))
+
+            if (!marked(MarkerEntity.SIMPLE_DL_URL_5MB)) {
                 // Only the old default: a URL the user chose stays.
                 val url = SettingsRegistry.SIMPLE_DL_URL
                 if (read(url.key) == SettingsRegistry.OLD_SIMPLE_DL_URL) write(url.key, url.encodedDefault)
-                db.execSQL("INSERT OR IGNORE INTO `markers` (`key`) VALUES (?)", arrayOf<Any?>(MarkerEntity.SIMPLE_DL_URL_5MB))
+                mark(MarkerEntity.SIMPLE_DL_URL_5MB)
             }
             val seconds = SettingsRegistry.TRAFFIC_GRAPH_SECONDS
             if (read(seconds.key) == null) {
@@ -347,10 +350,13 @@ object DataStore : OnPreferenceDataStoreChangeListener {
                     ?.let { SettingsRegistry.TRAFFIC_GRAPH_WINDOWS.getOrNull(it) }
                     ?.let { write(seconds.key, seconds.encode(it)) }
             }
-            // Crown (touch point 41): from when the mixed inbound was on by default; whoever set it up keeps it. Stored
-            // either way, so this decides once: what a proxy-only user changes later never opens the port in a VPN.
-            val mixedOff = SettingsRegistry.DISABLE_MIXED_INBOUND
-            if (read(mixedOff.key) == null) write(mixedOff.key, mixedOff.encode(!SettingsRegistry.usesMixedInbound(::read)))
+            // Crown (touch point 41): from when the mixed inbound was on by default. Decided once, so one the user opens
+            // later without a password stays open.
+            if (!marked(MarkerEntity.OPEN_MIXED_INBOUND_OFF)) {
+                val mixedOff = SettingsRegistry.DISABLE_MIXED_INBOUND
+                write(mixedOff.key, mixedOff.encode(!SettingsRegistry.keepsMixedInbound(::read)))
+                mark(MarkerEntity.OPEN_MIXED_INBOUND_OFF)
+            }
             for (key in SettingsRegistry.RETIRED_KEYS) db.execSQL("DELETE FROM `settings` WHERE `key` = ?", arrayOf<Any?>(key))
             db.setTransactionSuccessful()
         } finally {

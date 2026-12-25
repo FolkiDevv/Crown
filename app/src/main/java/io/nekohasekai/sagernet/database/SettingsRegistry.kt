@@ -172,12 +172,12 @@ object SettingsRegistry {
      */
     @JvmField val DISABLE_MIXED_INBOUND = bool("disable_mixed_inbound", true)
 
-    /** Settings that only work with the mixed inbound: any of them turned on means the user relies on it. */
+    /** Whether the mixed inbound stays on over the upgrade that closed it: it was on and asks for a password. */
     @JvmStatic
-    fun usesMixedInbound(read: (String) -> String?): Boolean =
-        read(INBOUND_ADDRESS.key)?.let { !isLoopbackAddress(it) } == true ||
-            read(INBOUND_AUTH.key)?.let(INBOUND_AUTH::decode) == true ||
-            read(Key.APPEND_HTTP_PROXY)?.let(SettingsStore::decodeBoolean) == true
+    fun keepsMixedInbound(read: (String) -> String?): Boolean =
+        read(DISABLE_MIXED_INBOUND.key)?.let(DISABLE_MIXED_INBOUND::decode) != true &&
+            read(INBOUND_AUTH.key)?.let(INBOUND_AUTH::decode) == true &&
+            !read(INBOUND_USER.key).isNullOrEmpty() && !read(INBOUND_PASS.key).isNullOrEmpty()
     @JvmField val RANDOM_INBOUND_PORT = bool("random_inbound_port", false)
     @JvmField val INBOUND_AUTH = bool("inbound_auth", false)
     @JvmField val INBOUND_USER = string("inbound_user", "")

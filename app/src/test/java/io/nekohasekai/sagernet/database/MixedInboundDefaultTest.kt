@@ -27,17 +27,19 @@ class MixedInboundDefaultTest {
     }
 
     @Test
-    fun onlySettingsThatNeedThePortKeepItOnAfterAnUpgrade() {
-        fun uses(vararg stored: Pair<String, String>) = SettingsRegistry.usesMixedInbound(mapOf(*stored)::get)
-        assertTrue(uses("inbound_address" to SettingsRegistry.LAN_ADDRESS))
-        assertTrue(uses("inbound_auth" to "true"))
-        assertTrue(uses(Key.APPEND_HTTP_PROXY to "true"))
-        assertFalse(uses())
-        // Opening the settings screen stores the port, and the switches may have been turned off again.
+    fun onlyAProxyWithAPasswordStaysOnAfterAnUpgrade() {
+        fun keeps(vararg stored: Pair<String, String>) = SettingsRegistry.keepsMixedInbound(mapOf(*stored)::get)
+        val password = arrayOf("inbound_auth" to "true", "inbound_user" to "me", "inbound_pass" to "secret")
+        assertTrue(keeps(*password))
+        assertTrue(keeps(*password, "disable_mixed_inbound" to "false"))
+        assertFalse(keeps(*password, "disable_mixed_inbound" to "true"))
+        assertFalse(keeps(*password, "inbound_auth" to "false"))
+        assertFalse(keeps("inbound_auth" to "true", "inbound_user" to "me"))
+        assertFalse(keeps())
         assertFalse(
-            uses(
-                "inbound_socks_port" to "2080", "inbound_address" to SettingsRegistry.LOOPBACK_ADDRESS,
-                "inbound_auth" to "false", Key.APPEND_HTTP_PROXY to "false",
+            keeps(
+                "disable_mixed_inbound" to "false", "inbound_address" to SettingsRegistry.LAN_ADDRESS,
+                Key.APPEND_HTTP_PROXY to "true",
             )
         )
     }
