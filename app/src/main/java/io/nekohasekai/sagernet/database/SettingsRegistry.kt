@@ -397,10 +397,11 @@ object SettingsRegistry {
     @JvmField val CORE_BOX_CLASH_LISTEN_ADDR = string("core_box_clash_listen_addr", LOOPBACK_ADDRESS) { it.isNotBlank() }
     @JvmField val CORE_BOX_CLASH_API_SECRET = string("core_box_clash_api_secret", "")
     /**
-     * The sing-box API / dashboard port, sign-encoded like core_box_clash_api (at most 0 is off). Android serves the
-     * dashboard by default, where it stands in for the desktop's stats panels (desktop -9091).
+     * The sing-box API / dashboard port, sign-encoded like core_box_clash_api (at most 0 is off). Crown (touch
+     * point 42): off, as on the desktop (upstream Android: 9091). Any app on the phone gets the dashboard's page from
+     * this port without the secret, which tells it that a sing-box client runs.
      */
-    @JvmField val CORE_BOX_API_PORT = int("core_box_api_port", 9091) { it in -65535..65535 }
+    @JvmField val CORE_BOX_API_PORT = int("core_box_api_port", -9091) { it in -65535..65535 }
     /** Generated on first use when empty (SettingsRepo.cpp:15-19). */
     @JvmField val CORE_BOX_API_SECRET = string("core_box_api_secret", "")
     /** Crown (touch point 43): only the proxy-only mode listens on it; a VPN's apps have the tun's DNS server. */
@@ -437,8 +438,8 @@ object SettingsRegistry {
     )
 
     /**
-     * Keys a backup never exports and a restore never overwrites (R10 §8.3). core_box_api_port is one: the desktop
-     * keeps it off by default and Android on, so neither side's backup should flip the other's dashboard.
+     * Keys a backup never exports and a restore never overwrites (R10 §8.3). core_box_api_port is one: neither
+     * side's backup should flip the other's dashboard.
      */
     @JvmField
     val DEVICE_LOCAL_KEYS: Set<String> = setOf(

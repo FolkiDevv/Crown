@@ -115,11 +115,11 @@ data class GeneratorSettings(
     val enableDnsRouting: Boolean = true,
     /** enable_tun_routing (SettingsRepo.h:222): the route profile's direct ip_cidr values bypass the tun. */
     val enableTunRouting: Boolean = false,
-    /** enable_stats (SettingsRepo.h:118): route.find_process and the api service. */
+    /** enable_stats (SettingsRepo.h:118): route.find_process. */
     val trafficStats: Boolean = true,
     /**
      * core_box_api_port (SettingsRepo.h:298), sign-encoded: > 0 is the loopback port the api service serves the
-     * dashboard on, otherwise the service is only there for the stats. Android defaults to 9091 (on).
+     * dashboard on, otherwise there is no api service.
      */
     val apiPort: Int = -9091,
     /** core_box_api_secret (SettingsRepo.h:299): the api service's secret. */
