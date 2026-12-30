@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -176,13 +177,14 @@ private fun StepFrame(
                 ) { content(wide) }
                 if (main != null) {
                     if (wide) {
-                        Row(
+                        // Three buttons in a large font do not fit in one line of a phone.
+                        FlowRow(
                             Modifier
                                 .widthIn(max = 960.dp)
                                 .fillMaxWidth()
                                 .padding(horizontal = 24.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             second(Modifier)
                             main(Modifier)

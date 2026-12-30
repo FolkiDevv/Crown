@@ -15,6 +15,7 @@ import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.Parcel
 import android.os.PowerManager
 import android.provider.Settings as AndroidSettings
 import android.widget.Toast
@@ -78,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.core.os.BundleCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -246,8 +248,8 @@ class SimpleActivity : AppCompatActivity() {
     /** The connect button asked for a missing permission first ([requestStart]); a recreation keeps it. */
     private var connectAfter = false
 
-    /** The intent of this activity brought something to add that waits for the wizard's server step. */
-    private var importHeld = false
+    /** What another app sent to add (a file, several texts) waits here for the wizard's server step. */
+    private var heldImport: Intent? = null
 
     /** The question whether to send the log of a crash of this process (CrashReport); the marker keeps it. */
     private val crashPrompt = mutableStateOf<CrashReport.Prompt?>(null)
@@ -410,8 +412,10 @@ class SimpleActivity : AppCompatActivity() {
             handleImportIntent(intent)
         } else {
             connectAfter = savedInstanceState.getBoolean(STATE_CONNECT_AFTER)
-            importHeld = savedInstanceState.getBoolean(STATE_IMPORT_HELD)
-            if (importHeld) setup.holdsFile(true)
+            if (savedInstanceState.getBoolean(STATE_IMPORT_HELD)) {
+                heldImport = BundleCompat.getParcelable(savedInstanceState, STATE_HELD_IMPORT, Intent::class.java) ?: intent
+                setup.holdsFile(true)
+            }
             leftApp = savedInstanceState.getBoolean(STATE_LEFT_APP)
         }
     }
@@ -419,9 +423,21 @@ class SimpleActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_CONNECT_AFTER, connectAfter)
-        outState.putBoolean(STATE_IMPORT_HELD, importHeld)
+        outState.putBoolean(STATE_IMPORT_HELD, heldImport != null)
+        // Another app chose its size, and a state too large ends the app: then only the intent Android keeps is left.
+        heldImport?.takeIf { sizeOf(it) <= SetupStore.MAX_LINK }?.let { outState.putParcelable(STATE_HELD_IMPORT, it) }
         // Called before onStop below Android 9: count the leaving already, so a process killed meanwhile keeps it.
         outState.putBoolean(STATE_LEFT_APP, leftApp || leaving())
+    }
+
+    private fun sizeOf(intent: Intent): Int {
+        val parcel = Parcel.obtain()
+        return try {
+            intent.writeToParcel(parcel, 0)
+            parcel.dataSize()
+        } finally {
+            parcel.recycle()
+        }
     }
 
     private fun answerCrash(send: Boolean) {
@@ -462,7 +478,8 @@ class SimpleActivity : AppCompatActivity() {
     private fun showUpdate(intent: Intent?): Boolean {
         if (intent?.getBooleanExtra(UpdateNotifications.EXTRA_SHOW_UPDATE, false) != true) return false
         intent.removeExtra(UpdateNotifications.EXTRA_SHOW_UPDATE)
-        if (!BuildConfig.IN_APP_UPDATER) return false
+        // Not over the wizard, as in [checkUpdateOnEntry]: the first entry after it checks.
+        if (!BuildConfig.IN_APP_UPDATER || setup.state.value.open) return false
         requestedSection.value = SimpleSection.HOME
         UpdateActivity.start(this, handoff = true)
         return true
@@ -661,7 +678,7 @@ class SimpleActivity : AppCompatActivity() {
 
     /**
      * Before the wizard's server step nothing is added: a link is stored, so it also survives the end of the process,
-     * and anything else stays in this activity's intent, which Android keeps with the right to read its file.
+     * and anything else stays in its intent: Android keeps the right to read its file as long as this activity.
      */
     private fun holdImport(intent: Intent): Boolean {
         val text = when (intent.action) {
@@ -672,7 +689,7 @@ class SimpleActivity : AppCompatActivity() {
             else -> null
         }
         if (text != null && text.length <= SetupStore.MAX_LINK) {
-            importHeld = false
+            heldImport = null
             setup.holdLink(text)
             return true
         }
@@ -682,7 +699,7 @@ class SimpleActivity : AppCompatActivity() {
         if (!brought) return false
         // The last thing sent is the one offered.
         setup.linkTaken()
-        importHeld = true
+        heldImport = intent
         setup.holdsFile(true)
         return true
     }
@@ -690,12 +707,13 @@ class SimpleActivity : AppCompatActivity() {
     /** The wizard's server step is open: what waited for it is asked about now, else the clipboard is looked at. */
     private fun offerHeld() {
         val link = setup.offerLink()
+        val held = heldImport
         when {
             link != null -> add.importHeld(link, setup::linkTaken)
-            importHeld -> {
-                importHeld = false
+            held != null -> {
+                heldImport = null
                 setup.holdsFile(false)
-                handleImportIntent(intent)
+                handleImportIntent(held)
             }
 
             hasWindowFocus() -> lookAtClipboard()
@@ -1037,6 +1055,7 @@ class SimpleActivity : AppCompatActivity() {
         private const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
         private const val STATE_CONNECT_AFTER = "connect_after"
         private const val STATE_IMPORT_HELD = "import_held"
+        private const val STATE_HELD_IMPORT = "held_import"
         private const val STATE_LEFT_APP = "left_app"
 
         /** The clip last read in this process (ClipDescription.getTimestamp), see [clipboardText]. */
@@ -1236,7 +1255,7 @@ fun SimpleApp(
                         repair.close()
                         // In the wizard there is no such section yet: another subscription is what it can offer.
                         if (setupState.open) setup.addAnother()
-                        section = SimpleSection.SERVERS
+                        if (setupState.finished) section = SimpleSection.SERVERS
                     } else {
                         // The user goes to change what the checks look at: the run stops, the screen stays for «Проверить снова».
                         repair.stop()

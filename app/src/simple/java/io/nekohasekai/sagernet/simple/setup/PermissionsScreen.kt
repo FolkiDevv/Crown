@@ -52,7 +52,9 @@ internal fun permissionsSummary(state: SetupUiState): String {
     val missing = state.needed.filter { it !in state.granted }
     if (missing.isEmpty()) return stringResource(R.string.simple_setup_all_given)
     val names = missing.map { stringResource(it.texts.name) }
-    return stringResource(R.string.simple_setup_not_given, names.joinToString(", ") { it.replaceFirstChar(Char::lowercase) })
+    // «VPN-подключение» keeps its capitals.
+    val inside = names.joinToString(", ") { if (it.take(2).all(Char::isUpperCase)) it else it.replaceFirstChar(Char::lowercase) }
+    return stringResource(R.string.simple_setup_not_given, inside)
 }
 
 /** «Разрешения» in the settings: each with its state; a tap on a missing one asks Android for it. */

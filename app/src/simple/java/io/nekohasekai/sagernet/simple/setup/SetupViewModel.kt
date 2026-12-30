@@ -255,8 +255,8 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { TrafficModes.hasServers() }.onFailure { Logs.w(it) }.getOrDefault(false)
             }
             if (state.value.step == SetupStep.PERMISSIONS) {
-                // A waiting link is asked about first, also when there are servers.
-                if (servers && store.link == null) toCheck() else show(SetupStep.SERVER)
+                // A waiting link or file is asked about first, also when there are servers.
+                if (servers && state.value.linkHost == null) toCheck() else show(SetupStep.SERVER)
             }
         }
     }
@@ -355,6 +355,8 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
         val gate = RepairStopGate().also { runOwner.gate = it }
         // One after another with the runs of «Починка»: each reads the settings only after the other put its own back.
         checkJob = RepairLog.runs.launch(runOwner.scope) {
+            // As each run of «Починка»: what an earlier one could not put back is tried again first.
+            RepairLog.unrestored.retryUnlessCancelled()
             val journal = RepairLog.journal()
             lateinit var check: SetupCheck
             val checks = DeviceRepairChecks(getApplication(), environment.whenVpnAnswers { check.vpnConnected() }, journal, gate)
@@ -374,6 +376,7 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(NonCancellable) {
                     if (!passed && journal.restoreKeptBy(RepairStep.SITES_VPN).isNotEmpty()) checks.settle(false)
                 }
+                RepairLog.unrestored.keep(journal, checks)
                 publish { it.copy(checking = false) }
             }
             if (passed) {

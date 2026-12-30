@@ -410,7 +410,8 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
             !withContext(Dispatchers.IO) { SimpleImport.isAdded(plan) }
 
     private fun ask(plan: SimpleImport.Plan) {
-        onAnswered = null
+        // A newer link replaces the question about the one that waited: that one is no longer kept.
+        answered()
         confirming = plan
         val confirm = LinkConfirm(
             subscriptionHost = (plan as? SimpleImport.Plan.Subscription)?.let { hostOf(it.url) },
