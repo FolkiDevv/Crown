@@ -29,6 +29,7 @@ import io.nekohasekai.sagernet.simple.regime.NetworkRegimeWatcher
 import io.nekohasekai.sagernet.simple.regime.Regime
 import io.nekohasekai.sagernet.simple.servers.ServerCatalog
 import io.nekohasekai.sagernet.simple.servers.SubscriptionHealth
+import io.nekohasekai.sagernet.simple.setup.SetupPermissions
 import io.nekohasekai.sagernet.ui.test.TestSessionClient
 import io.nekohasekai.sagernet.utils.BatteryOptimizations
 import kotlinx.coroutines.Dispatchers
@@ -283,12 +284,7 @@ class DeviceRepairChecks(
 
     /** A VPN network among the networks while this app's service is off: another app's VPN. */
     private fun otherVpnActive(): Boolean {
-        if (!env.serviceOff()) return false
-        val connectivity = SagerNet.connectivity
-        @Suppress("DEPRECATION")
-        return connectivity.allNetworks.any {
-            connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        }
+        return env.serviceOff() && SetupPermissions.vpnNetworkPresent()
     }
 
     /** The direct DNS server of the app (`direct_dns`) for a trusted name, through the physical network. */

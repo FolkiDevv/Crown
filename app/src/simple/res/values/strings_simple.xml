@@ -203,10 +203,139 @@ The choice is not remembered: the next launch opens the new interface.</string>
         <item quantity="other">Another app asks to add %d servers. Add them only if you trust their source.</item>
     </plurals>
 
-    <!-- First start: running without battery optimization -->
-    <string name="simple_battery_prompt_title">Keep the VPN on in the background</string>
-    <string name="simple_battery_prompt_text">To save battery, Android may stop apps in the background, and then the VPN disconnects on its own after a while. Let the app run without battery optimization.</string>
-    <string name="simple_battery_prompt_allow">Allow</string>
+    <!-- First start: the wizard, the permissions, the hints -->
+    <string name="simple_setup_allow">Allow</string>
+    <string name="simple_setup_deny">Deny</string>
+    <string name="simple_setup_dont_allow">Don’t allow</string>
+    <string name="simple_setup_open_settings">Open settings</string>
+    <string name="simple_setup_next">Next</string>
+    <string name="simple_setup_try_again">Try again</string>
+    <string name="simple_setup_start">Start</string>
+    <string name="simple_setup_skip_notifications">Continue without notifications</string>
+    <!-- %1$d: the number of the step, %2$s: its name -->
+    <string name="simple_setup_step">Step %1$d of 3 · %2$s</string>
+    <string name="simple_setup_step_permissions">Permissions</string>
+    <string name="simple_setup_step_permissions_summary">Android asks about each one: agree</string>
+    <string name="simple_setup_step_server">Server</string>
+    <string name="simple_setup_step_server_summary">A link or a QR code from your VPN service</string>
+    <string name="simple_setup_step_check">Check</string>
+    <string name="simple_setup_step_check_summary">We turn on the VPN and open sites through it</string>
+    <string name="simple_setup_permission_count">Permission %1$d of %2$d</string>
+    <string name="simple_setup_welcome_title">Welcome to Crown</string>
+    <string name="simple_setup_welcome_text">Set everything up now, and one button is all you need later.</string>
+    <string name="simple_setup_link_waits">What you opened is saved. We add it at step two.</string>
+    <string name="simple_setup_link_waits_from">The subscription link from %1$s is saved. We add it at step two.</string>
+    <string name="simple_setup_for_someone">Setting up a phone for someone close to you? Go through every step yourself, and the phone won’t ask them questions later.</string>
+    <string name="simple_setup_other_vpn_warning">Another VPN is on now. Once you agree, Android turns it off.</string>
+    <string name="simple_setup_vpn_title">Allow the VPN connection</string>
+    <string name="simple_setup_vpn_why">Without it Crown can’t turn on.</string>
+    <string name="simple_setup_vpn_cue">A window like this opens. Tap OK</string>
+    <string name="simple_setup_vpn_name">VPN connection</string>
+    <string name="simple_setup_background_title">Allow work in the background</string>
+    <string name="simple_setup_background_why">Otherwise the VPN disconnects when the screen goes off.</string>
+    <string name="simple_setup_background_name">Background work</string>
+    <string name="simple_setup_background_summary">So the VPN stays on when the screen is off</string>
+    <string name="simple_setup_background_missing">Without it the VPN disconnects on its own</string>
+    <string name="simple_setup_dialog_cue">A window like this opens. Tap Allow</string>
+    <!-- Autostart texts. %1$s: the maker of the phone, %2$s: the name of this app in the list -->
+    <string name="simple_setup_autostart_title">Turn on autostart</string>
+    <string name="simple_setup_autostart_why">Otherwise %1$s closes Crown and the VPN disconnects.</string>
+    <string name="simple_setup_autostart_cue">Find %2$s in the list, turn the switch on and come back</string>
+    <string name="simple_setup_autostart_name">Autostart</string>
+    <string name="simple_setup_autostart_summary">So %1$s doesn’t close Crown</string>
+    <string name="simple_setup_autostart_missing">Without it %1$s closes Crown</string>
+    <!-- %1$s: the name of this app in the list -->
+    <string name="simple_setup_autostart_question">Is the switch next to %1$s on?</string>
+    <string name="simple_setup_autostart_question_text">Crown can’t see it: the phone doesn’t tell apps about autostart.</string>
+    <string name="simple_setup_autostart_on">Yes, it’s on</string>
+    <string name="simple_setup_autostart_reopen">Open again</string>
+    <string name="simple_setup_autostart_absent">There is no such switch</string>
+    <string name="simple_setup_install_title">Allow updates</string>
+    <string name="simple_setup_install_why">New versions install right from Crown, without a store.</string>
+    <string name="simple_setup_install_cue">Turn the switch on and come back</string>
+    <string name="simple_setup_install_switch">Allow from this source</string>
+    <string name="simple_setup_install_name">Installing updates</string>
+    <string name="simple_setup_install_summary">So new versions install without a store</string>
+    <string name="simple_setup_install_missing">Without it Crown stops updating</string>
+    <string name="simple_setup_notifications_title">Allow notifications</string>
+    <string name="simple_setup_notifications_why">You learn in advance that your subscription is ending.</string>
+    <string name="simple_setup_notifications_name">Notifications</string>
+    <string name="simple_setup_notifications_summary">Show that the VPN is on and when the subscription ends</string>
+    <string name="simple_setup_notifications_missing">You won’t know that the subscription is ending</string>
+    <string name="simple_setup_notifications_refused">Not allowed. You can turn notifications on later in the settings.</string>
+    <string name="simple_setup_refused_switch">Not on yet. You can’t go on without it.</string>
+    <!-- %1$s: the button of the system window -->
+    <string name="simple_setup_refused">Not allowed yet. To go on, tap “%1$s”.</string>
+    <string name="simple_setup_server_title">Add a server</string>
+    <string name="simple_setup_server_text">The fastest way is a link from your VPN service.</string>
+    <string name="simple_setup_server_added">Server added</string>
+    <string name="simple_setup_server_added_text">Now check the connection, or add another subscription.</string>
+    <string name="simple_setup_check">Check the connection</string>
+    <string name="simple_setup_add_later">Add later</string>
+    <string name="simple_setup_camera_refused">The code can’t be scanned without the camera. Try again or paste a link.</string>
+    <!-- Over the scanner while Android asks for the camera; the quoted button is Android’s -->
+    <string name="simple_setup_camera_hint">The camera is needed only now.</string>
+    <string name="simple_setup_camera_hint_once">The camera is needed only now. Choose “Only this time”.</string>
+    <string name="simple_setup_checking">Checking the connection</string>
+    <string name="simple_setup_checking_text">Turning the VPN on and opening sites through it.</string>
+    <string name="simple_setup_row_server">The server answers</string>
+    <string name="simple_setup_row_vpn">The VPN turns on</string>
+    <string name="simple_setup_row_sites">Sites open through the VPN</string>
+    <string name="simple_setup_row_russian">Russian sites open directly</string>
+    <string name="simple_setup_row_russian_closed">Didn’t answer. Abroad some of them are closed.</string>
+    <!-- The state of a line for a screen reader -->
+    <string name="simple_setup_state_waiting">Waiting</string>
+    <string name="simple_setup_state_running">Checking</string>
+    <string name="simple_setup_state_ok">OK</string>
+    <string name="simple_setup_state_warning">Not confirmed</string>
+    <string name="simple_setup_state_failed">Failed</string>
+    <string name="simple_setup_failed_internet">No Internet</string>
+    <string name="simple_setup_failed_internet_text">Turn on Wi-Fi or mobile data and check again. Repair helps to find the cause.</string>
+    <string name="simple_setup_failed_server">The server doesn’t answer</string>
+    <string name="simple_setup_failed_permission">Android didn’t allow the VPN</string>
+    <string name="simple_setup_failed_other_vpn">Another VPN is on</string>
+    <string name="simple_setup_failed_other_vpn_text">Crown turns on in its place.</string>
+    <string name="simple_setup_failed_vpn">The VPN didn’t turn on</string>
+    <string name="simple_setup_failed_sites">Sites don’t open</string>
+    <string name="simple_setup_failed_text">Repair looks for the cause and switches the server if others work.</string>
+    <string name="simple_setup_repair_failed">Repair didn’t help. The subscription may have ended, or the VPN service has an outage.</string>
+    <string name="simple_setup_allow_vpn">Allow the VPN</string>
+    <string name="simple_setup_take_vpn">Turn on Crown</string>
+    <string name="simple_setup_check_again">Check again</string>
+    <string name="simple_setup_add_another">Add another subscription</string>
+    <string name="simple_setup_check_later">Check later</string>
+    <string name="simple_setup_done_title">All set</string>
+    <string name="simple_setup_done_text">The VPN is on and sites open.</string>
+    <string name="simple_setup_tile">Quick settings button</string>
+    <string name="simple_setup_tile_summary">Turn the VPN on without opening Crown</string>
+    <string name="simple_setup_tile_added">Added</string>
+    <string name="simple_setup_to_home">Go to the main screen</string>
+    <!-- Cards on home. %1$s: the name of the permission -->
+    <string name="simple_setup_card_permission">Not allowed: %1$s</string>
+    <string name="simple_setup_card_check">The connection isn’t checked</string>
+    <string name="simple_setup_card_check_text">The check didn’t pass during the setup.</string>
+    <string name="simple_setup_card_check_action">Check</string>
+    <string name="simple_setup_connect_refused">The VPN is not on: allow background work first</string>
+    <!-- Settings -->
+    <string name="simple_setup_all_given">Everything is allowed</string>
+    <string name="simple_setup_not_given">Not allowed: %1$s</string>
+    <string name="simple_setup_required">Needed to work</string>
+    <string name="simple_setup_optional">Optional</string>
+    <string name="simple_setup_given">Allowed</string>
+    <string name="simple_setup_missing">Not allowed</string>
+    <string name="simple_setup_hints">Show the hints</string>
+    <string name="simple_setup_hints_summary">Where the main button and Repair are</string>
+    <!-- Hints over the real screens -->
+    <string name="simple_setup_hint_count">Hint %1$d of %2$d</string>
+    <string name="simple_setup_hint_skip">Skip</string>
+    <string name="simple_setup_hint_done">Got it</string>
+    <string name="simple_setup_hint_power">Turn the VPN on and off</string>
+    <string name="simple_setup_hint_power_on">This big button does it all. The VPN is on now.</string>
+    <string name="simple_setup_hint_power_off">This big button does it all. The VPN is off now.</string>
+    <string name="simple_setup_hint_settings">Sites don’t open?</string>
+    <string name="simple_setup_hint_settings_text">Tap Settings. Try it now.</string>
+    <string name="simple_setup_hint_repair">The “Something not working?” button</string>
+    <string name="simple_setup_hint_repair_text">Tap it, and Crown finds the cause and fixes what it can.</string>
 
     <!-- Servers section (batch 5) -->
     <string name="simple_servers_auto_summary">The best working server is picked for you</string>

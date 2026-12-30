@@ -149,30 +149,36 @@ fun Welcome(actions: AddActions, low: Boolean, modifier: Modifier = Modifier, fo
         Spacer(Modifier.height(if (low) 8.dp else 20.dp))
         AddMethods(actions, highlightFirst = true, focusFirst = focus)
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.Top) {
-            Icon(
-                Icons.Filled.Info,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Column {
-                Text(
-                    stringResource(R.string.simple_welcome_where_title),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    stringResource(R.string.simple_welcome_where_text),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        WhereToGetLink()
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Where a link comes from, for a user who has none yet. */
+@Composable
+fun WhereToGetLink() {
+    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.Top) {
+        Icon(
+            Icons.Filled.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(
+                stringResource(R.string.simple_welcome_where_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                stringResource(R.string.simple_welcome_where_text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

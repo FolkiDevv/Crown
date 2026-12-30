@@ -108,6 +108,13 @@ TOUCH_POINTS.update({
     "gradle/wrapper/gradle-wrapper.properties": "47: Gradle 9 for AGP 9",
 })  # 46, 47: Crown#196
 
+TOUCH_POINTS["app/src/main/java/io/nekohasekai/sagernet/ui/ScannerActivity.kt"] += "; 48: which answer to give Android about the camera"
+TOUCH_POINTS.update({
+    "app/src/main/java/io/nekohasekai/sagernet/utils/OemBackground.kt": "48: whether the vendor has an autostart screen",
+    "app/src/main/res/layout/layout_scanner.xml": "48: the camera hint",
+    "app/src/main/java/io/nekohasekai/sagernet/ui/VpnRequestActivity.kt": "48: the proxy mode chosen without starting the service",
+})  # 48: Crown#197
+
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.
 FORK_IDENTITY_POINTS: dict[str, str] = {
     "buildSrc/src/main/kotlin/Helpers.kt": "crown: package, version and BuildConfig fields from fork.properties, APK name; 24: telemetry build values (CROWN_TELEMETRY_URL/_DOMAINS/_KEYS) checked into BuildConfig TELEMETRY_*",

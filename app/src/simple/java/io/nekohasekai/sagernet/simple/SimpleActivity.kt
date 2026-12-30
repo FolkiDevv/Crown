@@ -3,15 +3,19 @@ package io.nekohasekai.sagernet.simple
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.StatusBarManager
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.Parcel
 import android.os.PowerManager
 import android.provider.Settings as AndroidSettings
 import android.widget.Toast
@@ -20,6 +24,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
@@ -38,7 +43,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import androidx.compose.material3.Icon as M3Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -74,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.core.os.BundleCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -85,6 +91,7 @@ import androidx.window.core.layout.WindowWidthSizeClass
 import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
+import io.nekohasekai.sagernet.bg.TileService
 import io.nekohasekai.sagernet.bg.VpnAuthClient
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.GroupRepo
@@ -93,9 +100,11 @@ import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.simple.add.AddActions
 import io.nekohasekai.sagernet.simple.data.DataGate
 import io.nekohasekai.sagernet.simple.add.AddBusyDialog
+import io.nekohasekai.sagernet.simple.add.AddDialog
 import io.nekohasekai.sagernet.simple.add.AddEvent
 import io.nekohasekai.sagernet.simple.add.AddResultDialog
 import io.nekohasekai.sagernet.simple.add.AddSheet
+import io.nekohasekai.sagernet.simple.add.AddUiState
 import io.nekohasekai.sagernet.simple.add.AddViewModel
 import io.nekohasekai.sagernet.simple.add.ClipboardOfferDialog
 import io.nekohasekai.sagernet.simple.add.CrownLinks
@@ -135,6 +144,19 @@ import io.nekohasekai.sagernet.simple.settings.TelemetryStatusScreen
 import io.nekohasekai.sagernet.simple.telemetry.RemoteChangeNotification
 import io.nekohasekai.sagernet.simple.telemetry.RemoteChangeSignal
 import io.nekohasekai.sagernet.simple.settings.rememberTelemetryStatus
+import io.nekohasekai.sagernet.simple.setup.LocalTourTargets
+import io.nekohasekai.sagernet.simple.setup.PermissionsScreen
+import io.nekohasekai.sagernet.simple.setup.SetupActions
+import io.nekohasekai.sagernet.simple.setup.SetupCards
+import io.nekohasekai.sagernet.simple.setup.SetupPermission
+import io.nekohasekai.sagernet.simple.setup.SetupScreen
+import io.nekohasekai.sagernet.simple.setup.SetupStep
+import io.nekohasekai.sagernet.simple.setup.SetupStore
+import io.nekohasekai.sagernet.simple.setup.SetupViewModel
+import io.nekohasekai.sagernet.simple.setup.Tour
+import io.nekohasekai.sagernet.simple.setup.TourStep
+import io.nekohasekai.sagernet.simple.setup.permissionsSummary
+import io.nekohasekai.sagernet.simple.setup.tourTarget
 import io.nekohasekai.sagernet.simple.subs.AnnouncementSheet
 import io.nekohasekai.sagernet.simple.subs.NoticeActions
 import io.nekohasekai.sagernet.simple.subs.NoticeCard
@@ -156,8 +178,10 @@ import io.nekohasekai.sagernet.update.UpdateManager
 import io.nekohasekai.sagernet.update.UpdateNotifications
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 import io.nekohasekai.sagernet.utils.BatteryOptimizations
+import io.nekohasekai.sagernet.utils.OemBackground
 import io.nekohasekai.sagernet.utils.Theme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -185,6 +209,7 @@ class SimpleActivity : AppCompatActivity() {
     private val settings: SettingsViewModel by viewModels()
     private val repair: RepairViewModel by viewModels()
     private val notices: NoticesViewModel by viewModels()
+    private val setup: SetupViewModel by viewModels()
 
     /**
      * A classic editor of a server or a subscription; it reports a change the running connection must take (it reloads
@@ -204,12 +229,27 @@ class SimpleActivity : AppCompatActivity() {
         repair.consentAnswered(result.resultCode == RESULT_OK)
     }
 
-    /** The battery prompt follows the notification permission, whatever the answer. */
-    private val notificationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { askBattery() }
+    /** The VPN consent asked for by the wizard or the settings. */
+    private val vpnConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        setup.returned(home.serviceOff)
+    }
 
-    /** The battery-optimization prompt is open ([askBattery]); a rotation keeps it. */
-    private val batteryPrompt = mutableStateOf(false)
+    /** The VPN consent that takes the VPN over from another app for the wizard's check. */
+    private val vpnTakeover = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) setup.vpnTaken()
+    }
+
+    /** A screen of Android where a permission is given; the connection that waited for it goes on. */
+    private val permissionScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { permissionAnswered() }
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { setup.returned(home.serviceOff) }
+
+    /** The connect button asked for a missing permission first ([requestStart]); a recreation keeps it. */
+    private var connectAfter = false
+
+    /** What another app sent to add (a file, several texts) waits here for the wizard's server step. */
+    private var heldImport: Intent? = null
 
     /** The question whether to send the log of a crash of this process (CrashReport); the marker keeps it. */
     private val crashPrompt = mutableStateOf<CrashReport.Prompt?>(null)
@@ -227,6 +267,10 @@ class SimpleActivity : AppCompatActivity() {
 
     /** The QR scanner returns the texts of its codes here; scanned by the user, they are added without a question. */
     private val scan = registerForActivityResult(ScannerActivity.Scan()) { texts ->
+        setup.cameraRefused(
+            texts == null && packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+        )
         texts?.let(add::importTexts)
     }
 
@@ -269,6 +313,14 @@ class SimpleActivity : AppCompatActivity() {
                     settings = settings,
                     repair = repair,
                     notices = notices,
+                    setup = setup,
+                    permissions = PermissionLaunchers(
+                        ask = ::askPermission,
+                        autostartAnswered = { setup.autostartAnswered(home.serviceOff) },
+                        takeVpn = ::takeVpnOver,
+                        addTile = if (Build.VERSION.SDK_INT >= 33) ::addTile else null,
+                    ),
+                    questionOpen = crashPrompt.value != null,
                     openRepairTarget = ::openRepairTarget,
                     launchers = AddLaunchers(::pasteClipboard, ::openScanner, ::chooseFile),
                     requestStart = ::requestStart,
@@ -281,11 +333,11 @@ class SimpleActivity : AppCompatActivity() {
                 val crash = crashPrompt.value
                 if (crash != null) {
                     CrashPromptDialog(crash, onSend = { answerCrash(true) }, onDismiss = { answerCrash(false) })
-                } else if (batteryPrompt.value) {
-                    BatteryPromptDialog(onAllow = ::allowBackground, onLater = { batteryPrompt.value = false })
                 } else {
-                    // A new version (on entry, after a check, from the notification), after the questions above.
-                    UpdatePrompt()
+                    // A new version (on entry, after a check, from the notification), after the question above and the
+                    // wizard: it may not be allowed to install anything yet.
+                    val setupState by setup.state.collectAsStateWithLifecycle()
+                    if (!setupState.open) UpdatePrompt()
                 }
             }
         }
@@ -293,6 +345,14 @@ class SimpleActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 repair.consentRequests.collect { askRepairConsent() }
+            }
+        }
+        // The wizard's server step opens with what another app sent before it, or with the clipboard.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                setup.state.map { it.step }.distinctUntilChanged().collect { step ->
+                    if (step == SetupStep.SERVER) offerHeld()
+                }
             }
         }
         // A VPN sign-in (OpenVPN, OpenConnect) the connection waits for opens over the interface, as in classic
@@ -317,7 +377,8 @@ class SimpleActivity : AppCompatActivity() {
                             modes.refresh()
                             // The new servers get their delay (and country by exit IP) without waiting for the next round,
                             // whichever section is shown: the user asked for them.
-                            servers.testAdded()
+                            // The wizard's own check tests them itself.
+                            if (!setup.state.value.adds) servers.testAdded()
                             // The import may have switched automatic subscription updates on (never set before).
                             settings.refresh()
                             // Its provider may have sent an announcement or a warning with the first download.
@@ -347,20 +408,36 @@ class SimpleActivity : AppCompatActivity() {
         }
         if (savedInstanceState == null) {
             // The end of a visit to a classic screen (EXTRA_SECTION) creates a new instance: not an entry.
-            if (!askNotificationsOnce() && sectionOf(intent) == null) askBattery()
-            if (sectionOf(intent) == null && !showUpdate(intent)) UpdateManager.checkOnEntry()
+            if (sectionOf(intent) == null && !showUpdate(intent)) checkUpdateOnEntry()
             handleImportIntent(intent)
         } else {
-            batteryPrompt.value = savedInstanceState.getBoolean(STATE_BATTERY_PROMPT)
+            connectAfter = savedInstanceState.getBoolean(STATE_CONNECT_AFTER)
+            if (savedInstanceState.getBoolean(STATE_IMPORT_HELD)) {
+                heldImport = BundleCompat.getParcelable(savedInstanceState, STATE_HELD_IMPORT, Intent::class.java) ?: intent
+                setup.holdsFile(true)
+            }
             leftApp = savedInstanceState.getBoolean(STATE_LEFT_APP)
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_BATTERY_PROMPT, batteryPrompt.value)
+        outState.putBoolean(STATE_CONNECT_AFTER, connectAfter)
+        outState.putBoolean(STATE_IMPORT_HELD, heldImport != null)
+        // Another app chose its size, and a state too large ends the app: then only the intent Android keeps is left.
+        heldImport?.takeIf { sizeOf(it) <= SetupStore.MAX_LINK }?.let { outState.putParcelable(STATE_HELD_IMPORT, it) }
         // Called before onStop below Android 9: count the leaving already, so a process killed meanwhile keeps it.
         outState.putBoolean(STATE_LEFT_APP, leftApp || leaving())
+    }
+
+    private fun sizeOf(intent: Intent): Int {
+        val parcel = Parcel.obtain()
+        return try {
+            intent.writeToParcel(parcel, 0)
+            parcel.dataSize()
+        } finally {
+            parcel.recycle()
+        }
     }
 
     private fun answerCrash(send: Boolean) {
@@ -401,7 +478,8 @@ class SimpleActivity : AppCompatActivity() {
     private fun showUpdate(intent: Intent?): Boolean {
         if (intent?.getBooleanExtra(UpdateNotifications.EXTRA_SHOW_UPDATE, false) != true) return false
         intent.removeExtra(UpdateNotifications.EXTRA_SHOW_UPDATE)
-        if (!BuildConfig.IN_APP_UPDATER) return false
+        // Not over the wizard, as in [checkUpdateOnEntry]: the first entry after it checks.
+        if (!BuildConfig.IN_APP_UPDATER || setup.state.value.open) return false
         requestedSection.value = SimpleSection.HOME
         UpdateActivity.start(this, handoff = true)
         return true
@@ -480,11 +558,11 @@ class SimpleActivity : AppCompatActivity() {
         settings.refresh()
         remoteChanges.start(this)
         clipboardCheck = true
-        // Each time the user comes back to the app, until it runs without battery optimization.
+        // Each time the user comes back to the app: a permission may have been taken away in Android's settings.
+        setup.refresh(home.serviceOff)
         if (leftApp) {
             leftApp = false
-            askBattery()
-            UpdateManager.checkOnEntry()
+            checkUpdateOnEntry()
         }
         // A subscription whose import was interrupted (process killed during its first download) updates itself again.
         lifecycleScope.launch {
@@ -520,6 +598,7 @@ class SimpleActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         ownLaunch = false
+        setup.refresh(home.serviceOff)
         // Same as MainActivity.onResume: MainActivity finishes before its onResume when it redirects here
         if (DataStore.hideFromRecentApps) excludeFromRecents()
     }
@@ -527,7 +606,14 @@ class SimpleActivity : AppCompatActivity() {
     /** Android lets only the focused app read the clipboard (10+). */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus || !clipboardCheck) return
+        if (hasFocus) lookAtClipboard()
+    }
+
+    private fun lookAtClipboard() {
+        if (!clipboardCheck) return
+        // The wizard offers it on its server step, after what another app sent.
+        val now = setup.state.value
+        if (!now.finished && (now.step != SetupStep.SERVER || now.linkHost != null)) return
         clipboardCheck = false
         lifecycleScope.launch {
             val none = withContext(Dispatchers.IO) {
@@ -550,6 +636,7 @@ class SimpleActivity : AppCompatActivity() {
     private fun handleImportIntent(intent: Intent?) {
         intent ?: return
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (setup.state.value.holdsImports && holdImport(intent)) return
         intent.getStringExtra(SimpleUi.EXTRA_UNREADABLE_FILE)?.let {
             if (SimpleUi.isOwn(intent)) add.fileUnreadable(it)
             return
@@ -586,6 +673,50 @@ class SimpleActivity : AppCompatActivity() {
                     .orEmpty().filterIsInstance<Uri>()
                 if (streams.size == 1) add.openFile(streams[0], external = true) else openClassicImport(intent, streams)
             }
+        }
+    }
+
+    /**
+     * Before the wizard's server step nothing is added: a link is stored, so it also survives the end of the process,
+     * and anything else stays in its intent: Android keeps the right to read its file as long as this activity.
+     */
+    private fun holdImport(intent: Intent): Boolean {
+        val text = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme?.lowercase() != "content" && it.scheme?.lowercase() != "file" }
+                ?.let { CrownLinks.viewLink(it.toString()) }
+
+            Intent.ACTION_SEND -> if (intent.hasExtra(Intent.EXTRA_STREAM)) null else intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        }
+        if (text != null && text.length <= SetupStore.MAX_LINK) {
+            heldImport = null
+            setup.holdLink(text)
+            return true
+        }
+        val brought = intent.action == Intent.ACTION_VIEW && intent.data != null || intent.action == Intent.ACTION_SEND ||
+            intent.action == Intent.ACTION_SEND_MULTIPLE || intent.hasExtra(MainActivity.EXTRA_IMPORT_TEXTS) ||
+            intent.hasExtra(SimpleUi.EXTRA_UNREADABLE_FILE)
+        if (!brought) return false
+        // The last thing sent is the one offered.
+        setup.linkTaken()
+        heldImport = intent
+        setup.holdsFile(true)
+        return true
+    }
+
+    /** The wizard's server step is open: what waited for it is asked about now, else the clipboard is looked at. */
+    private fun offerHeld() {
+        val link = setup.offerLink()
+        val held = heldImport
+        when {
+            link != null -> add.importHeld(link, setup::linkTaken)
+            held != null -> {
+                heldImport = null
+                setup.holdsFile(false)
+                handleImportIntent(held)
+            }
+
+            hasWindowFocus() -> lookAtClipboard()
         }
     }
 
@@ -774,7 +905,17 @@ class SimpleActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * The start asked for by the user. A permission the connection does not last without comes first when it was taken
+     * away; the VPN consent is asked for by the start itself.
+     */
     private fun requestStart() {
+        val missing = setup.state.value.missing.firstOrNull { it.toConnect && it != SetupPermission.VPN }
+        if (missing != null) {
+            connectAfter = true
+            askPermission(missing)
+            return
+        }
         try {
             connect.launch(null)
         } catch (_: ActivityNotFoundException) {
@@ -784,50 +925,120 @@ class SimpleActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * The notification permission (13+) once per install, as the classic first start asks it (FirstStartPrompts):
-     * without it Android hides the notification of the running VPN. Skipped when the classic UI asked already.
-     * True when the system request is shown: its answer then leads to [askBattery].
-     */
-    private fun askNotificationsOnce(): Boolean {
-        if (Build.VERSION.SDK_INT < 33 || SagerNet.isTv) return false
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-        ) return false
-        val prefs = getSharedPreferences(SimpleUi.PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_NOTIFICATIONS_ASKED, false)) return false
-        prefs.edit().putBoolean(KEY_NOTIFICATIONS_ASKED, true).apply()
-        if (classicFirstStartShown()) return false
-        return try {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            true
+    private fun permissionAnswered() {
+        setup.returned(home.serviceOff)
+        if (!connectAfter) return
+        connectAfter = false
+        if (setup.state.value.missing.none { it.toConnect && it != SetupPermission.VPN }) {
+            requestStart()
+        } else {
+            home.message(R.string.simple_setup_connect_refused)
+        }
+    }
+
+    /** Asks Android for a permission: from the wizard, the settings, the card on home or the connect button. */
+    private fun askPermission(permission: SetupPermission) {
+        setup.asked()
+        when (permission) {
+            SetupPermission.VPN -> askVpnConsent()
+            SetupPermission.BACKGROUND -> openPermissionScreen(permission, setup.permissions.backgroundIntent())
+            SetupPermission.INSTALL -> openPermissionScreen(permission, setup.permissions.installIntent())
+            SetupPermission.AUTOSTART -> {
+                // Before the vendor's screen: some of them end the app's processes.
+                setup.autostartOpened()
+                openPermissionScreen(permission, OemBackground.autostartIntent(this))
+            }
+
+            SetupPermission.NOTIFICATIONS -> askNotifications()
+        }
+    }
+
+    private fun openPermissionScreen(permission: SetupPermission, intent: Intent?) {
+        try {
+            if (intent != null) return permissionScreen.launch(intent)
+        } catch (e: ActivityNotFoundException) {
+            Logs.w(e)
+        } catch (e: SecurityException) {
+            Logs.w(e)
+        }
+        // There is nothing to turn on here: the user is not held back by it.
+        if (permission == SetupPermission.AUTOSTART) setup.autostartAnswered(home.serviceOff)
+        else setup.unavailable(permission, home.serviceOff)
+        if (connectAfter) permissionAnswered()
+    }
+
+    private fun askVpnConsent() {
+        val intent = try {
+            VpnService.prepare(this)
+        } catch (e: Exception) {
+            Logs.w(e)
+            return setup.returned(home.serviceOff)
+        } ?: return setup.vpnPrepared(home.serviceOff)
+        val missing = { VpnRequestActivity.showConsentUnavailable(this, start = false) { setup.returned(home.serviceOff) } }
+        try {
+            vpnConsent.launch(intent)
         } catch (_: ActivityNotFoundException) {
-            false
+            missing()
+        } catch (_: SecurityException) {
+            missing()
         }
     }
 
-    /**
-     * The battery-optimization exemption on the first start and on every entry until it is given («Не сейчас» only
-     * closes the prompt): Android otherwise stops or delays the VPN in the background and it disconnects after a
-     * while. Skipped when exempt and on Android TV (no such screen, as in «Починка»); a prompt left open closes once
-     * the exemption was given meanwhile (in Android's settings).
-     */
-    private fun askBattery() {
-        if (isFinishing || isDestroyed) return
-        batteryPrompt.value = !SagerNet.isTv && !BatteryOptimizations.isIgnoring(this) &&
-            BatteryOptimizations.requestIntent(this) != null
-    }
-
-    /** «Разрешить»: the system's own request (else the list of apps), where only the user decides. */
-    private fun allowBackground() {
-        batteryPrompt.value = false
-        if (!BatteryOptimizations.launch(this, BatteryOptimizations.requestIntent(this))) {
-            Logs.w("No screen for the battery-optimization exemption")
+    /** Android shows its request only until a refusal; after that the switch is in its settings. */
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val prefs = getSharedPreferences(SimpleUi.PREFS, Context.MODE_PRIVATE)
+        val refused = prefs.getBoolean(KEY_NOTIFICATIONS_ASKED, false) &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+        prefs.edit().putBoolean(KEY_NOTIFICATIONS_ASKED, true).apply()
+        if (refused) {
+            openPermissionScreen(
+                SetupPermission.NOTIFICATIONS,
+                Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName),
+            )
+            return
+        }
+        try {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } catch (e: ActivityNotFoundException) {
+            Logs.w(e)
+            setup.unavailable(SetupPermission.NOTIFICATIONS, home.serviceOff)
         }
     }
 
-    private fun classicFirstStartShown() = getSharedPreferences(CLASSIC_FIRST_START_PREFS, Context.MODE_PRIVATE)
-        .getBoolean(CLASSIC_FIRST_START_SHOWN, false)
+    /** «Включить Crown» on the wizard's check while another app's VPN is on: `prepare` takes it over, or its dialog does. */
+    private fun takeVpnOver() {
+        try {
+            val intent = VpnService.prepare(this) ?: return setup.vpnTaken()
+            vpnTakeover.launch(intent)
+        } catch (e: Exception) {
+            Logs.w(e)
+        }
+    }
+
+    @RequiresApi(33)
+    private fun addTile() {
+        val statusBar = getSystemService(StatusBarManager::class.java) ?: return
+        try {
+            statusBar.requestAddTileService(
+                ComponentName(this, TileService::class.java),
+                getString(R.string.app_name),
+                Icon.createWithResource(this, R.drawable.ic_throne_tile),
+                mainExecutor,
+            ) { result ->
+                if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+                    result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+                ) setup.tileAdded()
+            }
+        } catch (e: RuntimeException) {
+            Logs.w(e)
+        }
+    }
+
+    /** Not over the wizard: the new version would ask for a permission that it is still to explain. */
+    private fun checkUpdateOnEntry() {
+        if (!setup.state.value.open) UpdateManager.checkOnEntry()
+    }
 
     private fun excludeFromRecents() {
         try {
@@ -842,12 +1053,10 @@ class SimpleActivity : AppCompatActivity() {
         const val EXTRA_SECTION = "io.nekohasekai.sagernet.simple.SECTION"
 
         private const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
-        private const val STATE_BATTERY_PROMPT = "battery_prompt"
+        private const val STATE_CONNECT_AFTER = "connect_after"
+        private const val STATE_IMPORT_HELD = "import_held"
+        private const val STATE_HELD_IMPORT = "held_import"
         private const val STATE_LEFT_APP = "left_app"
-
-        /** FirstStartPrompts' own flag: the classic first start has asked for the permission. */
-        private const val CLASSIC_FIRST_START_PREFS = "first_start"
-        private const val CLASSIC_FIRST_START_SHOWN = "prompts_shown"
 
         /** The clip last read in this process (ClipDescription.getTimestamp), see [clipboardText]. */
         @Volatile
@@ -857,6 +1066,15 @@ class SimpleActivity : AppCompatActivity() {
 
 /** What only the activity can do for the add flow: read the clipboard, open the scanner, pick a file. */
 class AddLaunchers(val paste: () -> Unit, val scan: () -> Unit, val file: () -> Unit)
+
+/** What only the activity can ask of Android for the wizard, the settings and the card on home. */
+class PermissionLaunchers(
+    val ask: (SetupPermission) -> Unit,
+    val autostartAnswered: () -> Unit,
+    val takeVpn: () -> Unit,
+    /** null below Android 13. */
+    val addTile: (() -> Unit)?,
+)
 
 enum class SimpleSection(@StringRes val label: Int, val icon: ImageVector) {
     HOME(R.string.simple_nav_home, Icons.Filled.Home),
@@ -874,6 +1092,10 @@ fun SimpleApp(
     settings: SettingsViewModel,
     repair: RepairViewModel,
     notices: NoticesViewModel,
+    setup: SetupViewModel,
+    permissions: PermissionLaunchers,
+    /** A question of the activity is over the interface: the hints wait. */
+    questionOpen: Boolean,
     /** A system settings screen «Починка» leads to (only the user changes Android's settings). */
     openRepairTarget: (RepairAction) -> Unit,
     launchers: AddLaunchers,
@@ -934,7 +1156,11 @@ fun SimpleApp(
         )
     }
     LaunchedEffect(add) {
-        add.notices.collect { notice -> snackbar.showSnackbar(notice.resolve(context)) }
+        add.notices.collect { notice ->
+            // The wizard's check says so in its first line.
+            if (notice.plural == R.plurals.simple_add_servers_added && setup.state.value.adds) return@collect
+            snackbar.showSnackbar(notice.resolve(context))
+        }
     }
 
     // «Починка» (batch 7): from the settings' top button and the home banner; a run starts as it opens. Batch 8: it
@@ -997,6 +1223,22 @@ fun SimpleApp(
             Toast.makeText(context, R.string.simple_repair_export_failed, Toast.LENGTH_SHORT).show()
         }
     }
+    val setupState by setup.state.collectAsStateWithLifecycle()
+    // On the server step something was added: the wizard goes on to the check, which tells the summary in its first line.
+    var added by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(add) { add.added.collect { if (setup.state.value.adds) added = true } }
+    val adding by add.state.collectAsStateWithLifecycle()
+    LaunchedEffect(added, adding.busy, adding.confirm, adding.dialog) {
+        if (!added || adding.busy != null || adding.confirm != null) return@LaunchedEffect
+        val dialog = adding.dialog
+        if (dialog != null && dialog !is AddDialog.Summary) return@LaunchedEffect
+        added = false
+        // Left meanwhile: the summary shows as usual.
+        if (!setupState.adds) return@LaunchedEffect
+        if (dialog != null) add.dismissDialog()
+        setup.checkAdded((dialog as? AddDialog.Summary)?.summary)
+    }
+
     if (repairState.open) {
         val homeState by home.state.collectAsStateWithLifecycle()
         RepairScreen(
@@ -1011,7 +1253,9 @@ fun SimpleApp(
                 open = { target ->
                     if (target == RepairAction.SERVERS) {
                         repair.close()
-                        section = SimpleSection.SERVERS
+                        // In the wizard there is no such section yet: another subscription is what it can offer.
+                        if (setupState.open) setup.addAnother()
+                        if (setupState.finished) section = SimpleSection.SERVERS
                     } else {
                         // The user goes to change what the checks look at: the run stops, the screen stays for «Проверить снова».
                         repair.stop()
@@ -1020,6 +1264,77 @@ fun SimpleApp(
                 },
             ),
         )
+        return
+    }
+
+    val addState by add.state.collectAsStateWithLifecycle()
+    val homeState by home.state.collectAsStateWithLifecycle()
+    val settingsState by settings.state.collectAsStateWithLifecycle()
+    // The dialogs of the add flow, over any section and over the wizard.
+    val addDialogs = @Composable {
+        if (addSheet) AddSheet(addActions) { addSheet = false }
+        if (linkDialog) {
+            LinkDialog(onDismiss = { linkDialog = false }) { text ->
+                linkDialog = false
+                add.importText(text)
+            }
+        }
+        val busy = addState.busy
+        val dialog = addState.dialog
+        val offer = addState.offer
+        val confirm = addState.confirm
+        when {
+            busy != null -> AddBusyDialog(busy)
+            confirm != null -> LinkConfirmDialog(confirm, onAccept = add::confirmLink, onCancel = add::cancelLink)
+            // The wizard's check has it in its first line.
+            dialog is AddDialog.Summary && setupState.adds -> Unit
+            dialog != null -> AddResultDialog(
+                dialog,
+                canConnect = homeState.phase == ConnectionPhase.OFF && homeState.hasServers == true && !setupState.open,
+                onConnect = {
+                    add.dismissDialog()
+                    section = SimpleSection.HOME
+                    home.toggle(requestStart)
+                },
+                onDismiss = add::dismissDialog,
+            )
+
+            offer != null -> ClipboardOfferDialog(offer, onAccept = add::acceptOffer, onDecline = add::declineOffer)
+        }
+    }
+
+    if (setupState.open) {
+        LaunchedEffect(home) { home.messages.collect { snackbar.showSnackbar(context.getString(it)) } }
+        SetupScreen(
+            setup = setup,
+            state = setupState,
+            actions = SetupActions(
+                ask = permissions.ask,
+                autostartAnswered = permissions.autostartAnswered,
+                add = addActions,
+                checkShown = { setup.checkShown(repairEnvironment) },
+                checkAgain = { setup.startCheck(repairEnvironment) },
+                takeVpn = permissions.takeVpn,
+                openRepair = {
+                    setup.repairOpened()
+                    openRepair()
+                },
+                addAnother = {
+                    val wizard = !setupState.finished
+                    setup.addAnother()
+                    if (!wizard) {
+                        section = SimpleSection.SERVERS
+                        addSheet = true
+                    }
+                },
+                setAutoConnect = settings::setAutostart,
+                addTile = permissions.addTile,
+            ),
+            snackbar = snackbar,
+            hasServers = homeState.hasServers == true,
+            autoConnect = settingsState.autostart,
+        )
+        addDialogs()
         return
     }
 
@@ -1034,6 +1349,29 @@ fun SimpleApp(
     // section at a time with the button beside the cards, as the two panes would leave the button no room.
     val twoPane = adaptiveInfo.windowSizeClass.windowWidthSizeClass == WindowWidthSizeClass.EXPANDED &&
         adaptiveInfo.windowSizeClass.windowHeightSizeClass != WindowHeightSizeClass.COMPACT
+    // The hints over the real screens, once after the wizard and a first server, and again from the settings.
+    val tour = setupState.tour
+    val tourTargets = LocalTourTargets.current
+    tourTargets.step = tour
+    val showTour = {
+        routing = false
+        section = SimpleSection.HOME
+        setup.showTour(TourStep.POWER)
+    }
+    val tourWaits = tour == TourStep.WAITING && homeState.hasServers == true && !SagerNet.isTv && !questionOpen &&
+        !addSheet && !linkDialog && addState == AddUiState()
+    LaunchedEffect(tourWaits) {
+        if (!tourWaits) return@LaunchedEffect
+        // The section is drawn first, and a dialog that follows the last one goes before the hints.
+        delay(TOUR_DELAY_MS)
+        showTour()
+    }
+    LaunchedEffect(tour, section) {
+        if (tour == TourStep.SETTINGS && section == SimpleSection.SETTINGS) setup.showTour(TourStep.REPAIR)
+        // The process ended on the last hint: its button is in the settings.
+        if (tour == TourStep.REPAIR) section = SimpleSection.SETTINGS
+    }
+    val settingsTarget = Modifier.tourTarget(TourStep.SETTINGS)
     NavigationSuiteScaffold(
         layoutType = layoutType,
         navigationSuiteItems = {
@@ -1041,9 +1379,10 @@ fun SimpleApp(
                 item(
                     selected = item == section,
                     onClick = { section = item },
-                    icon = { Icon(item.icon, contentDescription = null) },
+                    icon = { M3Icon(item.icon, contentDescription = null) },
                     label = { Text(stringResource(item.label)) },
-                    modifier = Modifier.focusRing(FocusShapes.NavItem, outset = (-3).dp),
+                    modifier = (if (item == SimpleSection.SETTINGS) settingsTarget else Modifier)
+                        .focusRing(FocusShapes.NavItem, outset = (-3).dp),
                 )
             }
         },
@@ -1072,6 +1411,9 @@ fun SimpleApp(
                     showSnackbar = showSnackbar,
                     notices = notices,
                     noticeActions = noticeActions,
+                    setupCards = { cardModifier ->
+                        SetupCards(setupState, homeState.hasServers == true, permissions.ask, setup::openRecheck, cardModifier)
+                    },
                 )
             }
             val serversSection = @Composable { focus: Boolean, showSnackbar: Boolean ->
@@ -1097,8 +1439,14 @@ fun SimpleApp(
                     settings,
                     onOpenClassic,
                     openClassicScreen,
-                    openRepair,
+                    openRepair = {
+                        if (tour == TourStep.REPAIR) setup.showTour(TourStep.SEEN)
+                        openRepair()
+                    },
                     snackbar,
+                    setup,
+                    permissions,
+                    showHints = showTour.takeIf { homeState.hasServers == true && !SagerNet.isTv },
                 )
             }
         }
@@ -1106,35 +1454,19 @@ fun SimpleApp(
 
     if (routing) RoutingScreen(modes, snackbar) { routing = false }
 
-    // The add flow over any section.
-    val addState by add.state.collectAsStateWithLifecycle()
-    val homeState by home.state.collectAsStateWithLifecycle()
-    if (addSheet) AddSheet(addActions) { addSheet = false }
-    if (linkDialog) {
-        LinkDialog(onDismiss = { linkDialog = false }) { text ->
-            linkDialog = false
-            add.importText(text)
-        }
-    }
-    val busy = addState.busy
-    val dialog = addState.dialog
-    val offer = addState.offer
-    val confirm = addState.confirm
-    when {
-        busy != null -> AddBusyDialog(busy)
-        confirm != null -> LinkConfirmDialog(confirm, onAccept = add::confirmLink, onCancel = add::cancelLink)
-        dialog != null -> AddResultDialog(
-            dialog,
-            canConnect = homeState.phase == ConnectionPhase.OFF && homeState.hasServers == true,
-            onConnect = {
-                add.dismissDialog()
-                section = SimpleSection.HOME
-                home.toggle(requestStart)
-            },
-            onDismiss = add::dismissDialog,
-        )
+    addDialogs()
 
-        offer != null -> ClipboardOfferDialog(offer, onAccept = add::acceptOffer, onDecline = add::declineOffer)
+    if (tour.shown) {
+        val end = {
+            setup.showTour(TourStep.SEEN)
+            section = SimpleSection.HOME
+        }
+        Tour(
+            tour,
+            vpnOn = homeState.phase == ConnectionPhase.PROTECTED,
+            onNext = { if (tour == TourStep.POWER) setup.showTour(TourStep.SETTINGS) else end() },
+            onSkip = end,
+        )
     }
 
     // The whole announcement, from the home card, the subscription card or the notification.
@@ -1147,6 +1479,9 @@ fun SimpleApp(
         )
     }
 }
+
+/** The home screen settles before the first hint covers it. */
+private const val TOUR_DELAY_MS = 700L
 
 private fun Notice.resolve(context: Context): String =
     if (plural != 0) context.resources.getQuantityString(plural, count, count) else context.getString(text)
@@ -1163,6 +1498,8 @@ private fun HomeSection(
     showSnackbar: Boolean,
     notices: NoticesViewModel,
     noticeActions: NoticeActions,
+    /** A permission that is gone, the check that was put off. */
+    setupCards: @Composable (Modifier) -> Unit,
 ) {
     val state by home.state.collectAsStateWithLifecycle()
     val noticesState by notices.state.collectAsStateWithLifecycle()
@@ -1200,6 +1537,7 @@ private fun HomeSection(
                 },
                 modifier = Modifier.weight(1f),
                 focus = focus,
+                hint = setupCards,
                 notice = noticesState.home?.let { notice ->
                     { noticeModifier -> NoticeCard(notice, noticeActions, noticeModifier) }
                 },
@@ -1282,7 +1620,7 @@ private fun ServersSection(
         snackbar.takeIf { showSnackbar },
         actions = {
             IconButton(onClick = onAdd, modifier = Modifier.focusRing(FocusShapes.Pill, outset = (-3).dp)) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.simple_add_server))
+                M3Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.simple_add_server))
             }
         },
     ) { modifier ->
@@ -1358,6 +1696,10 @@ private fun SettingsSection(
     openClassicScreen: (ClassicScreen) -> Unit,
     openRepair: () -> Unit,
     snackbar: SnackbarHostState,
+    setup: SetupViewModel,
+    permissions: PermissionLaunchers,
+    /** «Показать подсказки»; null where there is nothing to show them on. */
+    showHints: (() -> Unit)?,
 ) {
     val state by modes.state.collectAsStateWithLifecycle()
     val settingsState by settings.state.collectAsStateWithLifecycle()
@@ -1369,6 +1711,8 @@ private fun SettingsSection(
     // «Изменения администратора» (C7): from «Телеметрия» or from the notification (RemoteHistoryRequest).
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var proxyOpen by rememberSaveable { mutableStateOf(false) }
+    var permissionsOpen by rememberSaveable { mutableStateOf(false) }
+    val setupState by setup.state.collectAsStateWithLifecycle()
     val historyRequested by RemoteHistoryRequest.pending
     LaunchedEffect(historyRequested) {
         if (historyRequested) {
@@ -1405,11 +1749,20 @@ private fun SettingsSection(
         )
         return
     }
+    if (permissionsOpen) {
+        PermissionsScreen(
+            setupState, permissions.ask, permissions.autostartAnswered, setup::autostartQuestionClosed, snackbar,
+            onBack = { permissionsOpen = false },
+        )
+        return
+    }
     SectionScaffold(SimpleSection.SETTINGS, snackbar) { modifier ->
         SettingsScreen(
             state = state,
             settings = settingsState,
             telemetry = telemetry,
+            permissions = permissionsSummary(setupState),
+            permissionsMissing = setupState.missing.isNotEmpty(),
             actions = SettingsActions(
                 openRouting = openRouting,
                 dismissFallback = modes::dismissFallback,
@@ -1427,6 +1780,8 @@ private fun SettingsSection(
                 openRepair = openRepair,
                 openTelemetry = { telemetryOpen = true },
                 openLocalProxy = { proxyOpen = true },
+                openPermissions = { permissionsOpen = true }.takeIf { setupState.needed.isNotEmpty() },
+                showHints = showHints,
                 openVpnSettings = {
                     if (!AlwaysOnVpn.openSettings(context)) {
                         scope.launch { snackbar.showSnackbar(context.getString(R.string.vpn_settings_missing)) }
@@ -1442,28 +1797,6 @@ private fun SettingsSection(
             modifier = modifier,
         )
     }
-}
-
-/**
- * The request to run without battery optimization (simple-ui «Работа в фоне без оптимизации батареи»):
- * otherwise Android stops or delays the VPN in the background and it disconnects on its own after a while.
- */
-@Composable
-private fun BatteryPromptDialog(onAllow: () -> Unit, onLater: () -> Unit) {
-    val button = Modifier.focusRing(FocusShapes.Pill)
-    AlertDialog(
-        onDismissRequest = onLater,
-        title = { Text(stringResource(R.string.simple_battery_prompt_title)) },
-        text = { Text(stringResource(R.string.simple_battery_prompt_text)) },
-        confirmButton = {
-            TextButton(onClick = onAllow, modifier = button.focusWhenShown()) {
-                Text(stringResource(R.string.simple_battery_prompt_allow))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onLater, modifier = button) { Text(stringResource(R.string.simple_offer_later)) }
-        },
-    )
 }
 
 /** A crash of the app closed it last time: send the log (CrashReport). */

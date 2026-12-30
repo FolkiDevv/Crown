@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -57,6 +58,8 @@ import io.nekohasekai.sagernet.simple.rememberFocusWhenShown
 import io.nekohasekai.sagernet.simple.unavailable
 import io.nekohasekai.sagernet.simple.modes.ModesUiState
 import io.nekohasekai.sagernet.simple.modes.TrafficMode
+import io.nekohasekai.sagernet.simple.setup.TourStep
+import io.nekohasekai.sagernet.simple.setup.tourTarget
 import io.nekohasekai.sagernet.simple.telemetry.SenderStatus
 import io.nekohasekai.sagernet.utils.AlwaysOnVpn
 
@@ -69,6 +72,10 @@ class SettingsActions(
     /** «Авто» learns from experience (AutoMemory). */
     val setAutoLearning: (Boolean) -> Unit,
     val openLocalProxy: () -> Unit,
+    /** «Разрешения»; null where the device asks for none. */
+    val openPermissions: (() -> Unit)?,
+    /** «Показать подсказки»; null without servers and on Android TV. */
+    val showHints: (() -> Unit)?,
     val setNightMode: (NightMode) -> Unit,
     val setAdvanced: (Boolean) -> Unit,
     /** The daily update check and pre-releases (advanced mode, in-app updater builds). */
@@ -107,6 +114,9 @@ fun SettingsScreen(
     actions: SettingsActions,
     /** The telemetry status for its row in the advanced block; null hides the row. */
     telemetry: SenderStatus? = null,
+    /** The state of the permissions in one line. */
+    permissions: String = "",
+    permissionsMissing: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var themeDialog by rememberSaveable { mutableStateOf(false) }
@@ -167,6 +177,16 @@ fun SettingsScreen(
                 onClick = actions.openVpnSettings,
             )
         }
+        actions.openPermissions?.let { open ->
+            item {
+                NavigationItem(
+                    title = stringResource(R.string.simple_setup_step_permissions),
+                    summary = permissions,
+                    summaryIsError = permissionsMissing,
+                    onClick = open,
+                )
+            }
+        }
 
         item { SectionDivider() }
         item { Header(R.string.simple_settings_general) }
@@ -178,6 +198,16 @@ fun SettingsScreen(
             ) { themeDialog = true }
         }
         item { ClassicScreenItem(ClassicScreen.BACKUP, actions.openClassicScreen) }
+        actions.showHints?.let { show ->
+            item {
+                NavigationItem(
+                    title = stringResource(R.string.simple_setup_hints),
+                    summary = stringResource(R.string.simple_setup_hints_summary),
+                    arrow = false,
+                    onClick = show,
+                )
+            }
+        }
         item {
             SwitchItem(
                 title = stringResource(R.string.simple_settings_advanced),
@@ -252,6 +282,7 @@ private fun RepairEntry(onClick: () -> Unit, modifier: Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
+            .tourTarget(TourStep.REPAIR)
             .focusRing(FocusShapes.Card),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primary,
@@ -367,13 +398,14 @@ internal fun NavigationItem(
     enabled: Boolean = true,
     arrow: Boolean = true,
     asCard: Boolean = false,
+    summaryIsError: Boolean = false,
     onClick: () -> Unit,
 ) {
     ListItem(
         colors = if (asCard) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
             else ListItemDefaults.colors(),
         headlineContent = { Text(title) },
-        supportingContent = { Text(summary) },
+        supportingContent = { Text(summary, color = if (summaryIsError) MaterialTheme.colorScheme.error else Color.Unspecified) },
         trailingContent = if (arrow) {
             { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
         } else {

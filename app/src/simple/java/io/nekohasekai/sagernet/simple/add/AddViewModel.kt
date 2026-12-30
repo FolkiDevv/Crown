@@ -103,6 +103,10 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
     private val eventChannel = Channel<AddEvent>(Channel.BUFFERED)
     val events: Flow<AddEvent> = eventChannel.receiveAsFlow()
 
+    /** Something was added; the wizard waits for the end of the import with it, apart from the one-off [events]. */
+    private val addedChannel = Channel<Unit>(Channel.CONFLATED)
+    val added: Flow<Unit> = addedChannel.receiveAsFlow()
+
     /** One import at a time; a second request waits for the first. */
     private val imports = Mutex()
 
@@ -130,9 +134,37 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * A link of another app that waited for the wizard's server step, always asked about as in [importText]. [taken]: the
+     * user answered, or there is nothing to ask; until then the link stays stored.
+     */
+    fun importHeld(text: String, taken: () -> Unit) {
+        viewModelScope.launch {
+            imports.withLock {
+                val plan = reading { SimpleImport.plan(text) }
+                if (asks(plan)) {
+                    ask(plan)
+                    onAnswered = taken
+                } else {
+                    taken()
+                    perform(plan, fromClipboard = false)
+                }
+            }
+        }
+    }
+
+    /** The end of [importHeld]'s question. */
+    private var onAnswered: (() -> Unit)? = null
+
+    private fun answered() {
+        onAnswered?.invoke()
+        onAnswered = null
+    }
+
     /** «Добавить» on [AddUiState.confirm]. */
     fun confirmLink() {
         val plan = confirming ?: return
+        answered()
         confirming = null
         mutableState.update { it.copy(confirm = null) }
         viewModelScope.launch { imports.withLock { perform(plan, fromClipboard = false) } }
@@ -140,6 +172,7 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
 
     /** «Отмена» on [AddUiState.confirm]: nothing is added. */
     fun cancelLink() {
+        answered()
         confirming = null
         mutableState.update { it.copy(confirm = null) }
     }
@@ -316,6 +349,7 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
                 if (auto) enabled.add(Enabled.AUTO_SERVER)
                 if (updateHours > 0) enabled.add(Enabled.AUTO_UPDATE)
                 if (auto) enabled.add(Enabled.AUTO_MODE)
+                addedChannel.trySend(Unit)
                 eventChannel.send(AddEvent.Added)
                 val (summary, servers) = withContext(Dispatchers.IO) {
                     SimpleImport.summary(result.gid, enabled, updateHours)
@@ -362,6 +396,7 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
         mutableState.update { it.copy(busy = AddBusy.SERVERS) }
         val count = withContext(Dispatchers.IO) { SimpleImport.addServers(getApplication(), plan) }
         if (count > 0) {
+            addedChannel.trySend(Unit)
             eventChannel.send(AddEvent.Added)
             notice(Notice(plural = R.plurals.simple_add_servers_added, count = count))
         } else {
@@ -375,6 +410,8 @@ class AddViewModel(application: Application) : AndroidViewModel(application) {
             !withContext(Dispatchers.IO) { SimpleImport.isAdded(plan) }
 
     private fun ask(plan: SimpleImport.Plan) {
+        // A newer link replaces the question about the one that waited: that one is no longer kept.
+        answered()
         confirming = plan
         val confirm = LinkConfirm(
             subscriptionHost = (plan as? SimpleImport.Plan.Subscription)?.let { hostOf(it.url) },
