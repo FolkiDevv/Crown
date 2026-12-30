@@ -33,7 +33,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.simple.ConnectRing
 import io.nekohasekai.sagernet.simple.FocusShapes
 import io.nekohasekai.sagernet.simple.ServiceRestore
 import io.nekohasekai.sagernet.simple.focusRing
@@ -259,7 +259,7 @@ private fun ConnectButton(
         phase == ConnectionPhase.DISCONNECTING
     Box(Modifier.size(if (small) 144.dp else 184.dp), contentAlignment = Alignment.Center) {
         if (busy) {
-            CircularProgressIndicator(Modifier.fillMaxSize(), strokeWidth = 4.dp)
+            ConnectRing(Modifier.fillMaxSize())
         }
         // Not disabled while disconnecting: a remote's focus would leave it (Focus.kt unavailable).
         val disconnecting = phase == ConnectionPhase.DISCONNECTING

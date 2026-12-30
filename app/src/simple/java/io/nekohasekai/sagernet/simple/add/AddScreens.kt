@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.simple.BusyIndicator
 import io.nekohasekai.sagernet.simple.FocusShapes
 import io.nekohasekai.sagernet.simple.ServiceDetail
 import io.nekohasekai.sagernet.simple.focusRing
@@ -245,7 +245,7 @@ fun AddBusyDialog(busy: AddBusy) {
         confirmButton = {},
         text = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(32.dp))
+                BusyIndicator(32.dp)
                 Spacer(Modifier.width(20.dp))
                 Text(
                     stringResource(

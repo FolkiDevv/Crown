@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.ProxyEntity
+import io.nekohasekai.sagernet.simple.BusyIndicator
 import io.nekohasekai.sagernet.simple.FocusShapes
 import io.nekohasekai.sagernet.simple.focusRing
 import io.nekohasekai.sagernet.simple.focusWhenShown
@@ -523,7 +523,7 @@ private fun SubscriptionCardView(
             }
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 if (card.refreshing) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    BusyIndicator(24.dp)
                 } else {
                     IconButton(onClick = onUpdate, modifier = Modifier.focusRing(FocusShapes.Pill, outset = (-3).dp)) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.simple_sub_update))

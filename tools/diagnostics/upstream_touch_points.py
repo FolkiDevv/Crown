@@ -101,6 +101,13 @@ for path in ("bg/RouteTester", "outbound/config/RouteRuleOrigin", "ui/route/Rout
         "44: the rule against apps outside the VPN (simple/guard/OwnerGuard) in the route tester"
     )
 
+TOUCH_POINTS.update({
+    "app/src/main/java/io/nekohasekai/sagernet/widget/StatsBar.kt": "46: a screen without the status bar hides it at once",
+    "buildSrc/build.gradle.kts": "47: AGP 9 for Material 3 1.5",
+    "gradle.properties": "47: AGP 9, android.nonFinalResIds dropped",
+    "gradle/wrapper/gradle-wrapper.properties": "47: Gradle 9 for AGP 9",
+})  # 46, 47: Crown#196
+
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.
 FORK_IDENTITY_POINTS: dict[str, str] = {
     "buildSrc/src/main/kotlin/Helpers.kt": "crown: package, version and BuildConfig fields from fork.properties, APK name; 24: telemetry build values (CROWN_TELEMETRY_URL/_DOMAINS/_KEYS) checked into BuildConfig TELEMETRY_*",

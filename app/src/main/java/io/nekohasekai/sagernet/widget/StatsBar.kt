@@ -287,7 +287,9 @@ class StatsBar @JvmOverloads constructor(
     }
 
     private fun applyTransition(transition: Transition) {
-        if (transition == Transition.HideImmediate && hasPendingDelayedHide()) return
+        // Crown: on a screen without the bar the hide does not wait for the delayed one, which needs a second layout pass:
+        // without it the bar stayed over that screen.
+        if (transition == Transition.HideImmediate && allowShow && hasPendingDelayedHide()) return
         cancelPendingTransition()
         if (!isLaidOut || height == 0) {
             pendingTransition = transition

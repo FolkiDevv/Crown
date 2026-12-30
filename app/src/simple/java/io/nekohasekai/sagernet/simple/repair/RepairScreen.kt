@@ -35,7 +35,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +59,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.simple.BusyIndicator
 import io.nekohasekai.sagernet.simple.FocusShapes
 import io.nekohasekai.sagernet.simple.ServiceDetail
 import io.nekohasekai.sagernet.simple.focusRing
@@ -290,7 +290,7 @@ private fun StatusIcon(state: StepState) {
                 .border(2.dp, colors.outlineVariant, CircleShape)
         )
 
-        StepState.Running -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        StepState.Running -> BusyIndicator(20.dp)
         is StepState.Done -> when (state.result.status) {
             StepStatus.OK -> Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = colors.primary)
             StepStatus.WARN -> Icon(Icons.Filled.Warning, contentDescription = null, tint = warningColor())
