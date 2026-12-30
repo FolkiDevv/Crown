@@ -15,6 +15,23 @@
         android:layout_height="match_parent"
         app:frameRatio="0.85" />
 
+    <!-- crown: shown while Android asks for the camera; large and light, as the window of Android dims it -->
+    <TextView
+        android:id="@+id/cameraHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginHorizontal="24dp"
+        android:layout_marginTop="40dp"
+        android:background="@drawable/simple_camera_hint_background"
+        android:gravity="center"
+        android:paddingHorizontal="20dp"
+        android:paddingVertical="14dp"
+        android:textColor="@android:color/black"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <ImageButton
         android:id="@+id/ivFlashlight"
         android:layout_width="56dp"

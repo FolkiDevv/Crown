@@ -30,12 +30,19 @@ object OemBackground {
 
     private val manufacturer get() = Build.MANUFACTURER.lowercase(Locale.ROOT)
 
+    /** Crown: the vendor's autostart list, null where there is none (Samsung's screen is about the battery only). */
+    fun autostartIntent(context: Context): Intent? =
+        if (manufacturer == "samsung") null else intents(context).firstOrNull()
+
+    private fun intents(context: Context): List<Intent> = components[manufacturer].orEmpty()
+        .mapNotNull { ComponentName.unflattenFromString(it) }
+        .map { Intent().setComponent(it) }
+        .filter { it.resolveActivity(context.packageManager) != null }
+
     /** Opens the vendor screen when one resolves and starts, else the dontkillmyapp.com page of the vendor. */
     fun open(context: Context) {
-        for (name in components[manufacturer].orEmpty()) {
-            val component = ComponentName.unflattenFromString(name) ?: continue
-            val intent = Intent().setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (intent.resolveActivity(context.packageManager) == null) continue
+        for (intent in intents(context)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
                 context.startActivity(intent)
                 return

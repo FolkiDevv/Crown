@@ -196,10 +196,139 @@
         <item quantity="other">Другое приложение просит добавить %d сервера. Добавляйте, только если доверяете её источнику.</item>
     </plurals>
 
-    <!-- Первый запуск: работа без оптимизации батареи -->
-    <string name="simple_battery_prompt_title">Чтобы VPN не отключался в фоне</string>
-    <string name="simple_battery_prompt_text">Ради экономии заряда Android может останавливать приложения в фоне — тогда VPN через какое-то время отключается сам. Разрешите приложению работать без оптимизации батареи.</string>
-    <string name="simple_battery_prompt_allow">Разрешить</string>
+    <!-- Первый запуск: мастер, разрешения, подсказки -->
+    <string name="simple_setup_allow">Разрешить</string>
+    <string name="simple_setup_deny">Запретить</string>
+    <string name="simple_setup_dont_allow">Не разрешать</string>
+    <string name="simple_setup_open_settings">Открыть настройки</string>
+    <string name="simple_setup_next">Дальше</string>
+    <string name="simple_setup_try_again">Попробовать ещё раз</string>
+    <string name="simple_setup_start">Начать</string>
+    <string name="simple_setup_skip_notifications">Дальше без уведомлений</string>
+    <!-- %1$d: номер шага, %2$s: его название -->
+    <string name="simple_setup_step">Шаг %1$d из 3 · %2$s</string>
+    <string name="simple_setup_step_permissions">Разрешения</string>
+    <string name="simple_setup_step_permissions_summary">Android спросит о каждом — соглашайтесь</string>
+    <string name="simple_setup_step_server">Сервер</string>
+    <string name="simple_setup_step_server_summary">Ссылка или QR-код от VPN-сервиса</string>
+    <string name="simple_setup_step_check">Проверка</string>
+    <string name="simple_setup_step_check_summary">Включим VPN и откроем через него сайты</string>
+    <string name="simple_setup_permission_count">Разрешение %1$d из %2$d</string>
+    <string name="simple_setup_welcome_title">Добро пожаловать в Crown</string>
+    <string name="simple_setup_welcome_text">Настроим всё сейчас, и дальше хватит одной кнопки.</string>
+    <string name="simple_setup_link_waits">То, что вы открыли, сохранено. Добавим на втором шаге.</string>
+    <string name="simple_setup_link_waits_from">Ссылка на подписку с сайта %1$s сохранена. Добавим её на втором шаге.</string>
+    <string name="simple_setup_for_someone">Настраиваете телефон близкому человеку? Пройдите все шаги сами: потом телефон не будет задавать ему вопросов.</string>
+    <string name="simple_setup_other_vpn_warning">Сейчас включён другой VPN. Когда вы согласитесь, Android его отключит.</string>
+    <string name="simple_setup_vpn_title">Разрешите VPN-подключение</string>
+    <string name="simple_setup_vpn_why">Без него Crown не включится.</string>
+    <string name="simple_setup_vpn_cue">Откроется такое окно. Нажмите «ОК»</string>
+    <string name="simple_setup_vpn_name">VPN-подключение</string>
+    <string name="simple_setup_background_title">Разрешите работать в фоне</string>
+    <string name="simple_setup_background_why">Иначе VPN отключится, когда экран погаснет.</string>
+    <string name="simple_setup_background_name">Работа в фоне</string>
+    <string name="simple_setup_background_summary">Чтобы VPN не отключался, когда экран погас</string>
+    <string name="simple_setup_background_missing">Без неё VPN будет отключаться сам</string>
+    <string name="simple_setup_dialog_cue">Откроется такое окно. Нажмите «Разрешить»</string>
+    <!-- Автозапуск. %1$s: производитель телефона, %2$s: имя приложения в списке -->
+    <string name="simple_setup_autostart_title">Включите автозапуск</string>
+    <string name="simple_setup_autostart_why">Иначе телефон %1$s закроет Crown и VPN отключится.</string>
+    <string name="simple_setup_autostart_cue">Найдите «%2$s» в списке, включите переключатель и вернитесь назад</string>
+    <string name="simple_setup_autostart_name">Автозапуск</string>
+    <string name="simple_setup_autostart_summary">Чтобы телефон %1$s не закрывал Crown</string>
+    <string name="simple_setup_autostart_missing">Без него %1$s будет закрывать Crown</string>
+    <!-- %1$s: имя приложения в списке -->
+    <string name="simple_setup_autostart_question">Переключатель у «%1$s» включён?</string>
+    <string name="simple_setup_autostart_question_text">Сам Crown этого не видит: телефон не сообщает приложениям об автозапуске.</string>
+    <string name="simple_setup_autostart_on">Да, включён</string>
+    <string name="simple_setup_autostart_reopen">Открыть ещё раз</string>
+    <string name="simple_setup_autostart_absent">Такого переключателя нет</string>
+    <string name="simple_setup_install_title">Разрешите обновления</string>
+    <string name="simple_setup_install_why">Новые версии ставятся прямо из Crown, без магазина.</string>
+    <string name="simple_setup_install_cue">Включите переключатель и вернитесь назад</string>
+    <string name="simple_setup_install_switch">Разрешить установку из этого источника</string>
+    <string name="simple_setup_install_name">Установка обновлений</string>
+    <string name="simple_setup_install_summary">Чтобы новые версии ставились без магазина</string>
+    <string name="simple_setup_install_missing">Без неё Crown перестанет обновляться</string>
+    <string name="simple_setup_notifications_title">Разрешите уведомления</string>
+    <string name="simple_setup_notifications_why">Вы заранее узнаете, что подписка заканчивается.</string>
+    <string name="simple_setup_notifications_name">Уведомления</string>
+    <string name="simple_setup_notifications_summary">Видно, что VPN включён и когда кончается подписка</string>
+    <string name="simple_setup_notifications_missing">Не узнаете, что подписка заканчивается</string>
+    <string name="simple_setup_notifications_refused">Не разрешено. Включить уведомления можно и потом в настройках.</string>
+    <string name="simple_setup_refused_switch">Пока не включено. Без этого дальше не пройти.</string>
+    <!-- %1$s: кнопка системного окна -->
+    <string name="simple_setup_refused">Пока не разрешено. Чтобы продолжить, нажмите «%1$s».</string>
+    <string name="simple_setup_server_title">Добавьте сервер</string>
+    <string name="simple_setup_server_text">Быстрее всего — по ссылке от вашего VPN-сервиса.</string>
+    <string name="simple_setup_server_added">Сервер добавлен</string>
+    <string name="simple_setup_server_added_text">Осталось проверить подключение или добавить другую подписку.</string>
+    <string name="simple_setup_check">Проверить подключение</string>
+    <string name="simple_setup_add_later">Добавить позже</string>
+    <string name="simple_setup_camera_refused">Без камеры код не отсканировать. Попробуйте ещё раз или вставьте ссылку.</string>
+    <!-- Над сканером, пока Android спрашивает про камеру; в кавычках кнопка Android -->
+    <string name="simple_setup_camera_hint">Камера нужна только сейчас.</string>
+    <string name="simple_setup_camera_hint_once">Камера нужна только сейчас. Выберите «Только в этот раз».</string>
+    <string name="simple_setup_checking">Проверяем подключение</string>
+    <string name="simple_setup_checking_text">Включаем VPN и открываем через него сайты.</string>
+    <string name="simple_setup_row_server">Сервер отвечает</string>
+    <string name="simple_setup_row_vpn">VPN включается</string>
+    <string name="simple_setup_row_sites">Сайты открываются через VPN</string>
+    <string name="simple_setup_row_russian">Российские сайты открываются напрямую</string>
+    <string name="simple_setup_row_russian_closed">Не ответили. За границей часть из них закрыта.</string>
+    <!-- Состояние строки для программы чтения с экрана -->
+    <string name="simple_setup_state_waiting">Ожидает</string>
+    <string name="simple_setup_state_running">Проверяется</string>
+    <string name="simple_setup_state_ok">Готово</string>
+    <string name="simple_setup_state_warning">Не подтверждено</string>
+    <string name="simple_setup_state_failed">Не получилось</string>
+    <string name="simple_setup_failed_internet">Нет интернета</string>
+    <string name="simple_setup_failed_internet_text">Включите Wi-Fi или мобильный интернет. «Починка» поможет найти причину.</string>
+    <string name="simple_setup_failed_server">Сервер не отвечает</string>
+    <string name="simple_setup_failed_permission">Android не разрешил VPN-подключение</string>
+    <string name="simple_setup_failed_other_vpn">Включён другой VPN</string>
+    <string name="simple_setup_failed_other_vpn_text">Crown включится вместо него.</string>
+    <string name="simple_setup_failed_vpn">VPN не включился</string>
+    <string name="simple_setup_failed_sites">Сайты не открываются</string>
+    <string name="simple_setup_failed_text">«Починка» поищет причину и сменит сервер, если другие работают.</string>
+    <string name="simple_setup_repair_failed">«Починка» не помогла. Возможно, подписка закончилась или у VPN-сервиса сбой.</string>
+    <string name="simple_setup_allow_vpn">Разрешить VPN</string>
+    <string name="simple_setup_take_vpn">Включить Crown</string>
+    <string name="simple_setup_check_again">Проверить ещё раз</string>
+    <string name="simple_setup_add_another">Добавить другую подписку</string>
+    <string name="simple_setup_check_later">Проверить позже</string>
+    <string name="simple_setup_done_title">Всё готово</string>
+    <string name="simple_setup_done_text">VPN включён, сайты открываются.</string>
+    <string name="simple_setup_tile">Кнопка в шторке</string>
+    <string name="simple_setup_tile_summary">Включать VPN, не открывая Crown</string>
+    <string name="simple_setup_tile_added">Добавлена</string>
+    <string name="simple_setup_to_home">На главную</string>
+    <!-- Карточки на главной. %1$s: название разрешения -->
+    <string name="simple_setup_card_permission">Нет разрешения: %1$s</string>
+    <string name="simple_setup_card_check">Осталось проверить подключение</string>
+    <string name="simple_setup_card_check_text">При настройке проверка не прошла.</string>
+    <string name="simple_setup_card_check_action">Проверить</string>
+    <string name="simple_setup_connect_refused">VPN не включён: сначала разрешите работу в фоне</string>
+    <!-- Настройки -->
+    <string name="simple_setup_all_given">Всё разрешено</string>
+    <string name="simple_setup_not_given">Не разрешено: %1$s</string>
+    <string name="simple_setup_required">Нужны для работы</string>
+    <string name="simple_setup_optional">По желанию</string>
+    <string name="simple_setup_given">Разрешено</string>
+    <string name="simple_setup_missing">Не разрешено</string>
+    <string name="simple_setup_hints">Показать подсказки</string>
+    <string name="simple_setup_hints_summary">Где главная кнопка и «Починка»</string>
+    <!-- Подсказки поверх настоящих экранов -->
+    <string name="simple_setup_hint_count">Подсказка %1$d из %2$d</string>
+    <string name="simple_setup_hint_skip">Пропустить</string>
+    <string name="simple_setup_hint_done">Понятно</string>
+    <string name="simple_setup_hint_power">Включить и выключить VPN</string>
+    <string name="simple_setup_hint_power_on">Всё делает эта большая кнопка. Сейчас VPN включён.</string>
+    <string name="simple_setup_hint_power_off">Всё делает эта большая кнопка. Сейчас VPN выключен.</string>
+    <string name="simple_setup_hint_settings">Сайты не открываются?</string>
+    <string name="simple_setup_hint_settings_text">Нажмите «Настройки». Попробуйте сейчас.</string>
+    <string name="simple_setup_hint_repair">Кнопка «Что-то не работает?»</string>
+    <string name="simple_setup_hint_repair_text">Нажмите её, и Crown сам найдёт причину и исправит, что сможет.</string>
 
     <!-- Раздел «Серверы» (батч 5) -->
     <string name="simple_servers_auto_summary">Лучший рабочий сервер выбирается сам</string>

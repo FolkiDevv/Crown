@@ -81,6 +81,8 @@ import io.nekohasekai.sagernet.simple.modes.TrafficMode
 import io.nekohasekai.sagernet.simple.regime.WhitelistZone
 import io.nekohasekai.sagernet.simple.servers.CountryFromName
 import io.nekohasekai.sagernet.simple.servers.CountryLabels
+import io.nekohasekai.sagernet.simple.setup.TourStep
+import io.nekohasekai.sagernet.simple.setup.tourTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -257,7 +259,7 @@ private fun ConnectButton(
     val status = stringResource(phase.label())
     val busy = phase == ConnectionPhase.CONNECTING || phase == ConnectionPhase.RECONNECTING ||
         phase == ConnectionPhase.DISCONNECTING
-    Box(Modifier.size(if (small) 144.dp else 184.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.tourTarget(TourStep.POWER).size(if (small) 144.dp else 184.dp), contentAlignment = Alignment.Center) {
         if (busy) {
             ConnectRing(Modifier.fillMaxSize())
         }
