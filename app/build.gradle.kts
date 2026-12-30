@@ -2,7 +2,6 @@
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
     id("com.google.devtools.ksp")
     id("kotlin-parcelize")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -46,19 +45,19 @@ android {
         generateLocaleConfig = true
     }
     sourceSets.named("main") {
-        assets.srcDir(generatedLicenseAssets)
+        assets.directories.add(generatedLicenseAssets.get().asFile.path)
         // simple UI (openspec simple-ui-redesign, design.md D2)
-        java.srcDir("src/simple/java")
-        res.srcDir("src/simple/res")
-        assets.srcDir("src/simple/assets")
+        kotlin.directories.add("src/simple/java")
+        res.directories.add("src/simple/res")
+        assets.directories.add("src/simple/assets")
     }
     // Crown: the unit tests check the telemetry build values with the code the build itself runs (add-proactive-telemetry D2).
     sourceSets.named("test") {
-        java.srcDir("../buildSrc/src/main/kotlin/telemetry")
+        kotlin.directories.add("../buildSrc/src/main/kotlin/telemetry")
     }
     // Crown (touch point 25): the telemetry queue probe exists only in debug builds (add-proactive-telemetry C2).
     sourceSets.named("debug") {
-        java.srcDir("src/simple/debug/java")
+        kotlin.directories.add("src/simple/debug/java")
         manifest.srcFile("src/simple/debug/AndroidManifest.xml")
     }
 }
@@ -113,13 +112,13 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     // simple UI (openspec simple-ui-redesign, design.md D1)
-    implementation(platform("androidx.compose:compose-bom:2025.05.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.material3:material3-adaptive-navigation-suite")
-    implementation("androidx.compose.material3.adaptive:adaptive-layout:1.1.0")
-    implementation("androidx.compose.material3.adaptive:adaptive-navigation:1.1.0")
+    implementation("androidx.compose.material3.adaptive:adaptive-layout")
+    implementation("androidx.compose.material3.adaptive:adaptive-navigation")
     implementation("androidx.activity:activity-compose:1.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
 }
