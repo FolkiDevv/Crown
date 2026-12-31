@@ -1,14 +1,11 @@
 import com.android.build.api.dsl.ApplicationExtension
-import com.android.build.gradle.AbstractAppExtension
-import com.android.build.gradle.internal.api.BaseVariantOutputImpl
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import crown.telemetry.TelemetryBuildValues
 import org.gradle.api.GradleException
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.getByName
 import org.gradle.kotlin.dsl.getByType
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 import java.util.Base64
 import java.util.Properties
 
@@ -72,15 +69,26 @@ fun Project.telemetryBuildValues(): TelemetryBuildValues {
 
 fun Project.setupCommon() {
     android.apply {
-        buildToolsVersion = "35.0.1"
-        compileSdk = 36
+        buildToolsVersion = "36.0.0"
+        // material3 1.5 and compose-ui 1.13 are compiled against API 37.1
+        compileSdk {
+            version = release(37) { minorApiLevel = 1 }
+        }
         defaultConfig {
             minSdk = 24
             targetSdk = 35
         }
         buildTypes {
             getByName("release") {
-                isMinifyEnabled = true
+                // nkmr_minify=0: a release build without R8
+                val minify = System.getenv("nkmr_minify") != "0"
+                isMinifyEnabled = minify
+                isShrinkResources = minify
+            }
+            getByName("debug") {
+                applicationIdSuffix = "debug"
+                isDebuggable = true
+                isJniDebuggable = true
             }
         }
         compileOptions {
@@ -112,24 +120,7 @@ fun Project.setupCommon() {
                 )
             )
         }
-        (this as? AbstractAppExtension)?.apply {
-            buildTypes {
-                getByName("release") {
-                    isShrinkResources = true
-                    if (System.getenv("nkmr_minify") == "0") {
-                        isShrinkResources = false
-                        isMinifyEnabled = false
-                    }
-                }
-                getByName("debug") {
-                    applicationIdSuffix = "debug"
-                    debuggable(true)
-                    jniDebuggable(true)
-                }
-            }
-        }
     }
-    extensions.getByType<KotlinAndroidProjectExtension>().compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
 }
 
 /**
@@ -192,8 +183,6 @@ fun Project.setupApp() {
     setupAppCommon()
 
     android.apply {
-        this as AbstractAppExtension
-
         buildTypes {
             getByName("release") {
                 proguardFiles(
@@ -224,13 +213,12 @@ fun Project.setupApp() {
         }
 
         // <ARTIFACT_NAME>-<versionName>[-<flavor>]-<abi>[-<buildType>][-unsigned].apk; oss release = Crown-<versionName>-<abi>.apk
-        applicationVariants.all {
-            val variant = this
-            outputs.all {
-                this as BaseVariantOutputImpl
-                outputFileName = "${fork.artifactName}-${variant.versionName}" + outputFileName.removePrefix(project.name)
+        project.extensions.getByType<ApplicationAndroidComponentsExtension>().onVariants { variant ->
+            variant.outputs.forEach { output ->
+                val version = output.versionName.get()
+                output.outputFileName.set(output.outputFileName.get().replaceFirst(project.name, "${fork.artifactName}-$version")
                     .replace("-release", "")
-                    .replace("-oss", "")
+                    .replace("-oss", ""))
             }
         }
 

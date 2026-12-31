@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.simple.BusyIndicator
 import io.nekohasekai.sagernet.simple.FocusShapes
 import io.nekohasekai.sagernet.simple.ServiceDetail
 import io.nekohasekai.sagernet.simple.focusRing
@@ -149,30 +149,36 @@ fun Welcome(actions: AddActions, low: Boolean, modifier: Modifier = Modifier, fo
         Spacer(Modifier.height(if (low) 8.dp else 20.dp))
         AddMethods(actions, highlightFirst = true, focusFirst = focus)
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.Top) {
-            Icon(
-                Icons.Filled.Info,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Column {
-                Text(
-                    stringResource(R.string.simple_welcome_where_title),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    stringResource(R.string.simple_welcome_where_text),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        WhereToGetLink()
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Where a link comes from, for a user who has none yet. */
+@Composable
+fun WhereToGetLink() {
+    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.Top) {
+        Icon(
+            Icons.Filled.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(
+                stringResource(R.string.simple_welcome_where_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                stringResource(R.string.simple_welcome_where_text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -245,7 +251,7 @@ fun AddBusyDialog(busy: AddBusy) {
         confirmButton = {},
         text = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(32.dp))
+                BusyIndicator(32.dp)
                 Spacer(Modifier.width(20.dp))
                 Text(
                     stringResource(

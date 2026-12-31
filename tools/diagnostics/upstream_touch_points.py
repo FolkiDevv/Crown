@@ -101,6 +101,20 @@ for path in ("bg/RouteTester", "outbound/config/RouteRuleOrigin", "ui/route/Rout
         "44: the rule against apps outside the VPN (simple/guard/OwnerGuard) in the route tester"
     )
 
+TOUCH_POINTS.update({
+    "app/src/main/java/io/nekohasekai/sagernet/widget/StatsBar.kt": "46: a screen without the status bar hides it at once",
+    "buildSrc/build.gradle.kts": "47: AGP 9 for Material 3 1.5",
+    "gradle.properties": "47: AGP 9, android.nonFinalResIds dropped",
+    "gradle/wrapper/gradle-wrapper.properties": "47: Gradle 9 for AGP 9",
+})  # 46, 47: Crown#196
+
+TOUCH_POINTS["app/src/main/java/io/nekohasekai/sagernet/ui/ScannerActivity.kt"] += "; 48: which answer to give Android about the camera"
+TOUCH_POINTS.update({
+    "app/src/main/java/io/nekohasekai/sagernet/utils/OemBackground.kt": "48: whether the vendor has an autostart screen",
+    "app/src/main/res/layout/layout_scanner.xml": "48: the camera hint",
+    "app/src/main/java/io/nekohasekai/sagernet/ui/VpnRequestActivity.kt": "48: the proxy mode chosen without starting the service",
+})  # 48: Crown#197
+
 # openspec/specs/repository-governance, requirement "Идентичность форка Crown". Keep both in sync.
 FORK_IDENTITY_POINTS: dict[str, str] = {
     "buildSrc/src/main/kotlin/Helpers.kt": "crown: package, version and BuildConfig fields from fork.properties, APK name; 24: telemetry build values (CROWN_TELEMETRY_URL/_DOMAINS/_KEYS) checked into BuildConfig TELEMETRY_*",

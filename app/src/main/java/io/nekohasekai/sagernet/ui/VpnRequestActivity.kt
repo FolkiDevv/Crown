@@ -96,15 +96,16 @@ class VpnRequestActivity : AppCompatActivity() {
         /**
          * Some TV, AOSP and vendor builds ship without VpnDialogs, so the consent screen cannot open. The app op can
          * still be granted over adb (VpnService.prepare then returns null), or the proxy mode used instead.
+         * [start]: the proxy mode chosen here starts at once (crown: the wizard asks before there is a server to run).
          */
-        fun showConsentUnavailable(context: Context, onDismiss: () -> Unit = {}) {
+        fun showConsentUnavailable(context: Context, start: Boolean = true, onDismiss: () -> Unit = {}) {
             val command = "adb shell appops set ${context.packageName} ACTIVATE_VPN allow"
             MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.vpn_dialog_missing_title)
                 .setMessage(context.getString(R.string.vpn_dialog_missing_message, context.packageName))
                 .setPositiveButton(R.string.vpn_dialog_use_proxy) { _, _ ->
                     DataStore.serviceMode = Key.MODE_PROXY
-                    SagerNet.startService()
+                    if (start) SagerNet.startService()
                 }
                 .setNeutralButton(R.string.vpn_dialog_copy_command) { _, _ -> SagerNet.trySetPrimaryClip(command) }
                 .setNegativeButton(android.R.string.cancel, null)

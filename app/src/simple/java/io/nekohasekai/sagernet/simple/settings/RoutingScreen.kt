@@ -224,7 +224,7 @@ private fun AppPicker(state: ModesUiState, selected: Boolean, cancel: () -> Unit
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text(stringResource(R.string.search_apps)) })
-        if (rows == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (rows == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
         LazyColumn(Modifier.weight(1f)) {
             items(rows.orEmpty().filter { row ->
                 row.label.contains(query, true) || row.packages.any { it.contains(query, true) }

@@ -49,6 +49,7 @@ class ScannerActivity : ThemedActivity(),
         setContentView(binding.root)
         binding.ivFlashlight.applyInsetMargin(bottom = true, horizontal = true)
         binding.ivPhotoLibrary.applyInsetMargin(bottom = true, horizontal = true)
+        binding.cameraHint.applyInsetMargin(top = true, horizontal = true)
         binding.ivPhotoLibrary.setOnClickListener {
             startFilesForResult(importCodeFile, "image/*")
         }
@@ -197,6 +198,11 @@ class ScannerActivity : ThemedActivity(),
             cameraScan.startCamera()
         } else {
             LogUtils.d("checkPermissionResult != PERMISSION_GRANTED")
+            // crown: which answer to choose, over the black screen behind the system's question
+            binding.cameraHint.setText(
+                if (Build.VERSION.SDK_INT >= 30) R.string.simple_setup_camera_hint_once else R.string.simple_setup_camera_hint
+            )
+            binding.cameraHint.isVisible = true
             PermissionUtils.requestPermission(
                 this, Manifest.permission.CAMERA, CAMERA_PERMISSION_REQUEST_CODE
             )
@@ -229,6 +235,7 @@ class ScannerActivity : ThemedActivity(),
                 Manifest.permission.CAMERA, permissions, grantResults
             )
         ) {
+            binding.cameraHint.isVisible = false
             startCamera()
         } else {
             finish()
